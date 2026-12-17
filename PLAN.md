@@ -90,20 +90,40 @@ approached, and it means a sleeping or expired backend degrades to "offline mode
 
 ---
 
-## 3. The four decisions
+## 3. The four decisions — **taken**
 
-1. **Backend: Supabase vs Google Drive.** At 3–4 accounts the generosity argument for Drive
-   mostly evaporates, while its structural flaw stays: a static page **cannot hold a refresh
-   token**, so Drive sign-in lapses roughly hourly. Supabase Auth renews its session
-   silently. Supabase's real costs: 1 GB file storage, 5 GB egress/month, 500 MB database,
-   no automatic backups, and **automatic pause after ~7 days of low activity**.
-2. **Account isolation.** Today's single global localStorage blob + merge-foreign-writes
-   logic would leak account A's notes into account B's session on the same browser. Choose
-   hard wipe on sign-out vs. per-account local profiles; and decide now whether notes are
-   strictly private per account or ever **shared** between the 3–4 accounts.
-3. **Media.** Image downscale cap and dedupe (the thing that keeps you inside a free tier),
-   and how YouTube links behave: printable thumbnail/title cards vs. real `<iframe>` embeds
-   (which cannot survive the PDF print pipeline).
-4. **Operations.** Which Google account owns the cloud project; whether to add a keep-alive
-   ping and a "storage went to sleep → click Resume" banner; and whether `Export all` /
-   `Restore all` ships in v1 (recommended — it is what makes leaving cheap).
+Owner's brief: "go with what you think is best to let me use the app for free", 3–4 accounts,
+$0, non-technical, every existing feature must keep working.
+
+1. **Backend → Supabase.** A static page cannot hold an OAuth refresh token (Google rejects
+   the secret-less PKCE exchange for *Web application* clients), so Drive sign-in would lapse
+   roughly hourly on every device; Supabase Auth renews its session silently. Provisioned:
+   project `g-note`, ref `sqknldphrozmkimneioh`, Free plan, `eu-west-1`. See `CLOUD.md`.
+2. **Account isolation → per-account local profiles, strictly private notes.** Every local
+   key and the IndexedDB image store become namespaced by account id, so signing out of A and
+   into B on the same browser can never show or upload A's notes. Sign-out clears credentials
+   before any in-flight request and refuses cloud writes while signed out. No sharing between
+   accounts in v1; the schema leaves room for it (one extra policy) if it's ever wanted.
+3. **Media → downscale on paste, dedupe by hash, IndexedDB stays the render cache.** Cap
+   ~2000 px, WebP/JPEG q≈0.8 (typically 150–400 KB) so 1 GB of storage and 5 GB/month of
+   egress are never approached; bytes upload to Storage, base64 never leaves the device.
+   `![alt](gnote-img:<id>)` is unchanged. **YouTube → printable thumbnail/title cards** with
+   auto-linkified `youtube.com`/`youtu.be` URLs, not `<iframe>` embeds: an iframe cannot
+   survive the print pipeline (blank box in the PDF), needs CSP changes, and breaks offline.
+4. **Operations →** the owner creates and permanently owns the Google Cloud project (guide in
+   `CLOUD.md` §4); the app detects a paused/asleep project and shows a "click Resume" banner
+   rather than failing silently; a free keep-alive ping is added; and **`Export all` /
+   `Restore all` ships in v1**, because Free has no automatic backups and cheap exit is the
+   real protection against any provider changing its terms.
+
+## 4. Progress
+
+- [x] Replica imported byte-identically from `g-note@1a2bc84` (66 files, sha1-verified)
+- [x] Supabase project created, auth configured (email auto-confirm on), schema + RLS applied
+- [x] RLS verified by simulating a signed-in JWT in SQL; policies confirmed in `pg_policies`
+- [x] `vendor/supabase.min.js` (supabase-js 2.120.1 UMD) vendored
+- [x] Headless cloud test suite written (`tools/tests/test_cloud_schema.mjs`)
+- [x] Live preview of the imported app running
+- [ ] App integration: auth UI, per-account local namespacing, sync engine, image upload,
+      YouTube cards, Export-all/Restore-all, regenerated `deploy/`, updated README + `sw.js`
+- [ ] Owner completes `CLOUD.md` §4 to switch on "Continue with Google"
