@@ -93,6 +93,7 @@ assert ''.join(parts) == app_js
 lib_map = {
     'vendor/html2canvas.min.js': 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',
     'vendor/jspdf.umd.min.js':   'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js',
+    'vendor/supabase.min.js':    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
 }
 def _cdn(part):
     for local, cdn in lib_map.items():
@@ -116,6 +117,8 @@ shell = shell.replace('<script src="vendor/purify.min.js"></script>',
                       '<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>')
 shell = shell.replace('<script src="vendor/katex.min.js"></script>',
                       '<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>')
+shell = shell.replace('<script src="vendor/supabase.min.js"></script>',
+                      '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>')
 scripts2 = list(re.finditer(r'<script(?:[^>]*)>([\s\S]*?)</script>', shell))
 last = scripts2[-1]
 assert last.group(1) == app_js

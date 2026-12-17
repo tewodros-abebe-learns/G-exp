@@ -12,6 +12,29 @@
 <link rel="stylesheet" href="sheet.css">
 </head>
 <body>
+<script>
+/* First-paint state. The stylesheet draws both side panels open, and the theme
+   light, until the app script at the bottom of the page gets a chance to run —
+   so on a phone (where they start closed) every refresh painted the drawers open
+   and then slid them away, and dark-mode users got a white flash first. This
+   runs before any markup is parsed and only sets two class names and a theme
+   attribute. */
+(function(){
+  var root = document.documentElement, body = document.body;
+  var get = function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } };
+  var narrow = false;
+  try { narrow = window.matchMedia("(max-width: 1180px)").matches; } catch(e){}
+  var design = get("cheatsheet-studio.design"), outline = get("cheatsheet-studio.outline");
+  if (design === "closed" || (design === null && narrow)) body.classList.add("design-closed");
+  if (outline === "closed" || (outline === null && narrow)) body.classList.add("outline-closed");
+  root.classList.add("booting");                 /* hold the slide animations until settled */
+  try {
+    var raw = get("cs-studio:settings:v1");
+    var theme = raw ? JSON.parse(raw).uiTheme : null;
+    if (theme === "dark") root.dataset.theme = "dark";
+  } catch(e){}
+})();
+</script>
 <header class="app-header">
   <div class="brand-wrap">
     <div class="logo-mark" aria-hidden="true">G/</div>
@@ -32,8 +55,18 @@
       <span class="btn-label">Notes</span>
     </button>
 
+    <button class="btn" id="btn-cloud" title="Sign in to sync your notes across devices" aria-haspopup="dialog">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M7.5 18.5h9a3.75 3.75 0 0 0 .42-7.48A5.75 5.75 0 0 0 6.4 10.4a4.05 4.05 0 0 0 1.1 8.1Z"/></svg>
+      <span class="btn-label">Cloud</span>
+    </button>
+
     <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
       <svg class="icon" viewBox="0 0 24 24"><path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6 8.9 8.9 0 1 0 20.4 14.6Z"/></svg>
+    </button>
+
+    <button class="btn" id="btn-outline" aria-expanded="true" aria-controls="outline-pane" title="Show or hide the document outline">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/></svg>
+      <span class="btn-label">Outline</span>
     </button>
 
     <button class="btn" id="btn-design" aria-expanded="true" title="Show or hide design controls">
@@ -53,7 +86,7 @@
           <li><b>Tables:</b> normal Markdown (GFM) tables. Narrow (2–3 col) tables fit best; wide tables auto-shrink/wrap.</li>
           <li><b>Images:</b> <code>![caption](https://…)</code>, or use the image button, or <b>paste / drag an image</b> into the editor — it embeds automatically and shows up as a short <code>![name](gnote-img:…)</code> tag in the editor (the preview and the PDF still show the full image).</li>
           <li><b>Links:</b> <code>[text](https://…)</code> — clickable in the exported PDF.</li>
-          <li><b>Breaks:</b> <code>&lt;!-- column-break --&gt;</code> and <code>&lt;!-- page-break --&gt;</code> on their own line force a new column/page; <code>&lt;!-- keep-topic --&gt;</code> above a section keeps that whole section in one column (the ▤ button in the editor inserts it at your cursor line).</li>
+          <li><b>Breaks:</b> <code>&lt;!-- column-break --&gt;</code> and <code>&lt;!-- page-break --&gt;</code> on their own line force a new column/page (with one column a column break starts a new page); <code>&lt;!-- keep-topic --&gt;</code> above a section keeps that whole section in one column (the ▤ button in the editor inserts it at your cursor line).</li>
           <li><b>Raw HTML</b> (e.g. an inline <code>&lt;svg&gt;</code> diagram) passes through after sanitising.</li>
         </ul>
         <h3>Design controls</h3>
@@ -68,6 +101,7 @@
         </ul>
         <h3>Getting a perfect PDF</h3>
         <p>Click <b>Export</b> (above the preview), then in the print dialog choose <b>Save as PDF</b>, paper <b id="help-paper">A4</b>, <b>Margins: None</b>, <b>Scale: 100%</b>, enable <b>Background graphics</b>, disable headers/footers. The PDF keeps selectable text, vector math and clickable links.</p>
+        <p>If a saved file ever opens empty or shows 0 KB, the write came from the browser/OS rather than this page — use <b>Share</b> instead: it builds the PDF inside the page, so the file is always complete. Share is a raster copy (capped resolution), while Export keeps vector text.</p>
         <h3>GPAI formula block (copy the pattern)</h3>
         <pre>### The Net Force Formula
 $$\vec{F}=m\vec{a}$$
@@ -85,6 +119,23 @@ $$\vec{F}=m\vec{a}$$
 </header>
 
 <main>
+  <!-- ================= Outline ================= -->
+  <nav class="outline-pane" id="outline-pane" aria-label="Document outline">
+    <div class="outline-head">
+      <div class="outline-head-row">
+        <span class="outline-head-left">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/></svg>
+          <span class="outline-kicker">Outline</span>
+        </span>
+        <button type="button" class="btn small ghost icon-only outline-close" id="btn-close-outline" aria-label="Close outline" title="Close outline">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
+        </button>
+      </div>
+      <div class="outline-count" id="outline-count">No headings yet</div>
+    </div>
+    <div class="outline-list" id="outline-list"></div>
+  </nav>
+
   <!-- ================= Content ================= -->
   <section class="editor-pane" aria-label="Markdown editor">
     <div class="pane-head">
@@ -102,6 +153,9 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="m16 7 4 4-4 4"/><path d="M20 11h-9a6 6 0 0 0 0 12h3"/></svg>
         </button>
         <span class="act-sep" aria-hidden="true"></span>
+        <button class="btn small ghost icon-only" id="btn-find" title="Find in editor (Ctrl+F)" aria-label="Find in editor" aria-expanded="false">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        </button>
         <button class="btn small ghost" id="btn-sample" title="Load the built-in Unit 4 sample">
           <svg class="icon" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
           <span class="btn-label">Sample</span>
@@ -127,11 +181,33 @@ $$\vec{F}=m\vec{a}$$
       </div>
     </div>
 
-    <textarea id="editor" spellcheck="false" placeholder="Paste Markdown + LaTeX here…" aria-label="Cheat sheet Markdown and LaTeX content"></textarea>
+    <div class="editor-search" id="editor-search" role="search" aria-label="Find in editor">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input class="editor-search-input" id="editor-search-input" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Find in editor…" aria-label="Find text in the editor" enterkeyhint="search">
+      <span class="editor-search-count" id="editor-search-count" aria-live="polite" aria-atomic="true">0/0</span>
+      <button type="button" class="btn small ghost icon-only" id="editor-search-case" title="Match case" aria-label="Match case" aria-pressed="false">Aa</button>
+      <button type="button" class="btn small ghost icon-only" id="editor-search-prev" title="Previous match (Shift+Enter)" aria-label="Previous match">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
+      <button type="button" class="btn small ghost icon-only" id="editor-search-next" title="Next match (Enter)" aria-label="Next match">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <button type="button" class="btn small ghost icon-only" id="editor-search-close" title="Close find (Esc)" aria-label="Close find bar">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
+      </button>
+    </div>
+
+    <div class="editor-body">
+      <div class="editor-highlights" id="editor-highlights" aria-hidden="true"></div>
+      <textarea id="editor" spellcheck="false" placeholder="Paste Markdown + LaTeX here…" aria-label="Cheat sheet Markdown and LaTeX content"></textarea>
+    </div>
 
     <div class="editor-footer">
-      <span class="dot" aria-hidden="true"></span>
-      <span>Saved in this browser · Paste or drop images &amp; .md files</span>
+      <span class="dot" id="save-dot" aria-hidden="true"></span>
+      <span id="save-state" role="status">Saved in this browser · Paste or drop images &amp; .md files</span>
+      <span id="net-state" class="net-pill" hidden>Offline — everything still works</span>
+      <span id="cloud-state" class="net-pill" role="status" data-state="off" title="Cloud sync" hidden></span>
       <span class="editor-meta" id="editor-meta">0 lines</span>
     </div>
   </section>
@@ -166,6 +242,7 @@ $$\vec{F}=m\vec{a}$$
         <div class="field">
           <div class="field-head"><label>Columns</label></div>
           <div class="segmented" id="seg-cols" role="group" aria-label="Number of columns">
+            <button type="button" data-value="1" title="One column — full-width lines, good for prose and long equations">1</button>
             <button type="button" data-value="2">2</button>
             <button type="button" data-value="3">3</button>
             <button type="button" data-value="4">4</button>
@@ -222,8 +299,9 @@ $$\vec{F}=m\vec{a}$$
             <button type="button" data-value="sans">Sans</button>
             <button type="button" data-value="georgia">Georgia</button>
             <button type="button" data-value="jakarta">Jakarta</button>
+            <button type="button" data-value="google" title="Google Sans — geometric sans, bundled locally">Google Sans</button>
           </div>
-          <div class="field-hint">Serif is the exact GPAI original (Liberation Serif). Formulas always typeset in KaTeX.</div>
+          <div class="field-hint">Serif is the exact GPAI original (Liberation Serif). Formulas always typeset in KaTeX; fonts are bundled, so every face works offline and in the PDF.</div>
         </div>
 
         <div class="field">
@@ -397,12 +475,18 @@ $$\vec{F}=m\vec{a}$$
   <section class="preview-pane" id="preview-pane" aria-label="Rendered sheet preview">
     <div class="preview-toolbar">
       <span class="spacer"></span>
+      <div class="toolbar-actions">
+      <button class="btn" id="btn-share" title="Send the finished PDF to someone">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m8 7 4-3 4 3"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
+        <span class="btn-label">Share</span>
+      </button>
       <button class="btn primary" id="btn-print" title="Open print dialog to save as PDF">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
         <span class="btn-label">Export</span>
       </button>
+      </div>
     </div>
-    <div class="pages" id="pages"></div>
+    <div class="pages-scaler" id="pages-scaler"><div class="pages" id="pages"></div></div>
   </section>
 </main>
 <dialog id="notesdlg" aria-label="Your notes">
@@ -419,6 +503,58 @@ $$\vec{F}=m\vec{a}$$
   </div>
 </dialog>
 
+<dialog id="askdlg" aria-labelledby="askdlg-title" aria-describedby="askdlg-msg">
+  <form method="dialog" class="ask-card">
+    <h2 id="askdlg-title">Please confirm</h2>
+    <p id="askdlg-msg"></p>
+    <div class="ask-actions">
+      <button type="submit" value="cancel" class="btn small ghost" id="ask-cancel">Cancel</button>
+      <button type="submit" value="ok" class="btn small primary" id="ask-ok">Continue</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="clouddlg" aria-labelledby="clouddlg-title">
+  <form method="dialog" class="ask-card cloud-card">
+    <h2 id="clouddlg-title">Sync your notes</h2>
+
+    <div id="cloud-signedout">
+      <p class="cloud-lede">Sign in and your notes, images and links follow you to any
+        device. There is no server of ours — your data lives in your own Supabase project,
+        and the app keeps working with no connection at all.</p>
+      <label class="cloud-field"><span>Email</span>
+        <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" placeholder="you@example.com">
+      </label>
+      <label class="cloud-field"><span>Password</span>
+        <input id="cloud-pass" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+      </label>
+      <p class="cloud-err" id="cloud-err" role="alert" hidden></p>
+      <div class="cloud-actions">
+        <button type="button" class="btn small ghost" id="cloud-close">Close</button>
+        <button type="button" class="btn small" id="cloud-signup">Create account</button>
+        <button type="button" class="btn small primary" id="cloud-signin">Sign in</button>
+      </div>
+      <button type="button" class="btn small cloud-google" id="cloud-google" hidden>Continue with Google</button>
+      <p class="cloud-lede" id="cloud-google-note" style="margin-top:10px" hidden></p>
+    </div>
+
+    <div id="cloud-signedin" hidden>
+      <div class="cloud-acct">
+        <div id="cloud-avatar" class="cloud-avatar" aria-hidden="true"></div>
+        <div><b id="cloud-name"></b><span id="cloud-acct-email"></span></div>
+      </div>
+      <p class="cloud-counts" id="cloud-counts"></p>
+      <div class="cloud-row">
+        <button type="button" class="btn small" id="cloud-syncnow">Sync now</button>
+        <button type="button" class="btn small" id="cloud-exportall">Export all</button>
+        <button type="button" class="btn small" id="cloud-restoreall">Restore all</button>
+        <button type="button" class="btn small ghost" id="cloud-close2">Close</button>
+        <button type="button" class="btn small danger" id="cloud-signout">Sign out</button>
+      </div>
+      <input type="file" id="cloud-restore-file" accept=".json,application/json" hidden>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="errors">
   <h3 style="margin-top:0">Rendering problems</h3>
   <p style="font-size:13px;color:#555">These formulas/items could not be rendered cleanly. Fix them in the editor — usually an unclosed <code>$</code>, a missing brace, or a LaTeX command KaTeX doesn't support.</p>
@@ -430,6 +566,9 @@ $$\vec{F}=m\vec{a}$$
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/lib/marked.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<!-- Cloud storage (Supabase). Optional by design: if this file is missing the
+     whole app still runs exactly as before, local-only. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script>
 /* G/note. online build: the app code ships as 4 text parts (byte-identical
    to the single <script> in the downloadable offline build). Fetch, join

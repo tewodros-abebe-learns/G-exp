@@ -8,14 +8,14 @@ so the match is real: the exported PDF embeds the same LiberationSerif + KaTeX f
 
 ## Use it
 
-- **Live:** **https://g-note-beta.vercel.app** — no account, nothing you paste leaves your browser.
+- **Live:** **https://g-note-beta.vercel.app** — works with no account at all, and nothing you paste leaves your browser unless you sign in and ask it to.
 - **Offline / anywhere:** unzip `g-note.zip`, keep `index.html` and `vendor/` together, and open `index.html` in Chrome/Edge (or serve the folder with any static server, e.g. `python3 -m http.server`). All libraries and fonts are vendored — no internet needed.
 
 The two versions run the *identical* app code. The folder version (`index.html` + `vendor/`) is fully self-contained; the deployed version loads the same pinned library versions and metric-identical fonts from CDN (see *Deployment* below).
 
-## Notes, autosave, undo — no account, no database
+## Notes, autosave, undo — local first
 
-Everything is stored **in your browser** (synchronous `localStorage`, plus IndexedDB for image bytes), so work survives refreshes, tab closes and restarts:
+Everything is stored **in your browser** (synchronous `localStorage`, plus IndexedDB for image bytes), so work survives refreshes, tab closes and restarts — with or without an account:
 
 - **Autosave:** every keystroke is mirrored to storage immediately; the notes library and undo history are written a beat later and force-flushed when the tab hides/closes. Nothing is ever "pending" when you refresh.
 - **Notes library:** the **Notes** button (top bar) lists your notes — create, open, rename (inline, or via the name box above the editor) and delete. The open note's name also becomes the exported **PDF / .md filename**. Your existing single-note save is adopted automatically as the first note.
@@ -23,6 +23,21 @@ Everything is stored **in your browser** (synchronous `localStorage`, plus Index
 - **Images without the base64 wall:** pasted/dropped/inserted images are stored in the browser and appear in the editor as a short `![name](gnote-img:…)` tag — easy to move or delete like any line. The preview and the exported PDF still show the full image (tags are expanded right before rendering). **Save .md** writes a fully self-contained file with the image data inlined; importing such a file migrates its blobs back into tags.
 - **Dark mode:** the moon button themes the interface (persisted per browser). The sheet and the PDF always keep exactly the colours you designed — dark mode never leaks into print.
 - Corrupt/foreign storage values are normalised or ignored safely; if storage is full or blocked you get one clear toast and **Save .md** still works.
+
+## Cloud sync (optional) — **Cloud** button, top bar
+
+Sign in and your notes, images and links follow you to any device. Sign out — or never sign in at all — and the app is exactly the local-first app above. The browser store stays the live copy: typing, undo, rendering, Export and offline editing never wait on a network.
+
+- **No server of ours.** The app is still a static page. Your data lives in a [Supabase](https://supabase.com) project (Postgres + Storage) on the **Free** plan, reached directly from the browser with the publishable key. That key is public by design and grants nothing on its own: **Row Level Security** limits every request to `owner_id = auth.uid()`, so each account can only ever read or write its own rows and image folder.
+- **Sign in** with email + password (no confirmation email needed), or with **Continue with Google** once the one-time OAuth setup in `CLOUD.md` §4 is done. Supabase renews the session silently, so you sign in once and stay signed in.
+- **Several accounts on one browser are isolated.** Every local key and the IndexedDB image store are namespaced per account, so signing out of one and into another can never show — or upload — the previous person's notes. This is verified by `tools/tests/test_cloud_local.mjs`.
+- **Sync is debounced, not per keystroke.** Local storage is written on every keystroke as before; the cloud is pushed after ~2 s of idle, on reconnect, and when another device changes something (Supabase Realtime). Unsent changes are journaled locally, so closing the tab mid-sync loses nothing.
+- **Conflicts cannot destroy work.** Each write carries the server revision it was based on. If another device moved first, the write affects 0 rows, the newer version wins the note, and your version is kept beside it as a separate `(unsent edits …)` note.
+- **Deletes are tombstones**, so a note deleted on one device does not come back from another.
+- **Images** upload as real bytes to a private `gnote-images/<account>/<id>` storage object; the `![name](gnote-img:…)` tag in the editor is unchanged, and the browser keeps its own cached copy so previews and PDFs stay instant and offline-capable.
+- **Export all / Restore all** (in the Cloud panel) writes a single self-contained `.json` archive of every note and image, and reads one back. Supabase's Free plan has **no automatic backups**, so this is your insurance — and it means you are never locked in.
+
+Free-tier limits worth knowing: **1 GB** of image storage, 5 GB/month of egress, and a project that **pauses after ~7 days of no activity** (the app says so plainly instead of failing silently; press *Resume* in the Supabase dashboard). Full details, the exact schema and the Google OAuth click-sheet are in **`CLOUD.md`**; the reasoning behind these choices is in **`PLAN.md`**.
 
 ## What you can paste
 
@@ -110,10 +125,13 @@ Two origin-related notes:
 ## Files
 
 - `index.html` — the whole app (UI + renderer + paginator + notes/autosave/undo); the canonical source.
-- `vendor/` — Marked, DOMPurify, KaTeX (JS/CSS/fonts), Liberation Serif + Sans, Plus Jakarta Sans, Playfair Display (woff2). Liberation fonts are freely licensed (SIL OFL / Liberation license); KaTeX/Marked/DOMPurify are MIT.
+- `vendor/` — Marked, DOMPurify, KaTeX (JS/CSS/fonts), supabase-js (UMD, for optional cloud sync), Liberation Serif + Sans, Plus Jakarta Sans, Playfair Display (woff2). Liberation fonts are freely licensed (SIL OFL / Liberation license); KaTeX/Marked/DOMPurify/supabase-js are MIT.
+- `CLOUD.md` — the Supabase project record: URL and publishable key, the exact schema and RLS policies, how they were verified, the free-tier limits, and the one-time Google OAuth click-sheet.
+- `PLAN.md` — why Supabase rather than Google Drive, and the four design decisions behind the cloud edition.
 - `GITHUB_HANDOFF_PROMPT.md` — copy-paste instructions for pushing this app to GitHub and importing it into Vercel (Framework: Other, no build).
 - `deploy/` — the generated online build (regenerate with `tools/build_online.py`; don't hand-edit). Publish it with `vercel deploy --prod` or a dashboard drag-and-drop.
 - `tools/build_online.py` — turns `index.html` into `deploy/` and prints a SHA-1 manifest.
 - `tools/tests/` — Playwright suites: `test_final_audit_a.py` (multi-page, multi-image, feature-collision, hostile-content), `test_final_audit_b.py` (preference matrix, import/export edges, per-note isolation, responsive 320→1500px, storage-blocked boot), plus the persistence/undo/notes/dark/images, flow-modes/UI, new-features, and deploy-build regressions. Serve the folder over `python3 -m http.server 8000` (deploy on `:8010`) and run them from `tools/tests/`.
+  Two cloud suites need no browser and no Playwright — run them with plain `node`: `tools/tests/test_cloud_local.mjs` loads the real `index.html` under jsdom and asserts the 42 original features still work **plus** per-account isolation, the signed-out no-op guarantees, image namespacing, cloud error mapping and Export-all/Restore-all; `tools/tests/test_cloud_schema.mjs` loads the same vendored `vendor/supabase.min.js` and asserts the live project's RLS, `rev` conflict guard, tombstones and private image storage over real HTTP.
 - `vercel.json` — static-deployment headers for Vercel; not needed for local/offline use.
 - `DEMO_from_tool.pdf` / `.png` — output of the built-in Unit-4 sample at GPAI defaults, produced by this tool's own print pipeline in headless Chromium.

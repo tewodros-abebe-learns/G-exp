@@ -1,373 +1,3 @@
-- **Special cases:** $\theta=0^\circ \Rightarrow W=FS$ (maximum); $\theta=90^\circ \Rightarrow W=0$; $\theta=180^\circ \Rightarrow W=-FS$ (e.g. friction).
-
-### Kinetic Energy Formula
-$$E_k = \tfrac{1}{2}mv^2$$
-- **Components:** $E_k$ in Joules (J); $m$ in kg; $v$ in m/s.
-- **Application:** Motion-based energy of a moving body. Doubling $v$ quadruples $E_k$.
-
-## Gravitational Potential Energy
-Gravitational potential energy ($E_p$) is the stored energy possessed by an object due to its vertical position relative to a reference level, working against the downward pull of gravity.
-
-### Gravitational Potential Energy Formula
-$$E_p = mgh$$
-- **Components:**
-  - $E_p$: Gravitational potential energy, measured in Joules (J).
-  - $m$: Mass of the object, measured in kilograms (kg).
-  - $g$: Acceleration due to gravity, in metres per second squared ($\mathrm{m/s^2}$).
-  - $h$: Vertical height above the reference level, measured in metres (m).
-- **Application:** Applied to calculate stored energy based on height and mass.
-
-## Mechanical Energy
-Mechanical energy is the total sum of an object's kinetic and potential energies:
-$$E_{\text{mechanical}} = E_k + E_p$$
-
-## Power
-Power is defined as the rate at which work is done or the rate at which energy is being transferred. It is a scalar quantity.
-
-### Power Formula
-$$P = \frac{W}{t} \qquad \text{or} \qquad P = \frac{E}{t}$$
-- **Components:**
-  - $P$: Power, measured in Watts (W) or Joules per second ($\mathrm{J/s}$).
-  - $W$: Work done, measured in Joules (J). $E$: Energy transferred, in Joules (J).
-  - $t$: Time taken for the transfer/work, measured in seconds (s).
-- **Application:** Used to measure how rapidly work is performed or how quickly energy is consumed/produced by machines, motors, or pumps.
-- **Definition of 1 Watt:** $1\ \mathrm{W} = 1\ \mathrm{J/s}$. It represents the power developed when $1\ \mathrm{J}$ of energy is transferred in $1\ \mathrm{s}$.
-
-## Comprehensive Unit Synthesis
-1. **Systematic Classification of Forces:** Mechanical systems are driven by forces classified into contact forces (requiring physical touch — friction, normal force, tension, spring forces) and non-contact forces (field forces acting through space — gravity, magnetism).
-2. **Work–Energy Connection:** Work ($W = F_{\parallel}S$) is the mechanical process of translating forces into energy transfers, changing either kinetic energy ($E_k=\tfrac{1}{2}mv^2$) or potential energy ($E_p=mgh$).
-3. **The Temporal Element (Power):** Performing the same work in half the time requires doubling the power output ($P=W/t$).
-
-### Formula index (table demo)
-| Formula | Use it when |
-|---|---|
-| $\vec{F}=m\vec{a}$ | Net force / acceleration |
-| $W=mg$ | Weight of a mass |
-| $E_k=\frac12 mv^2$ | Energy of motion |
-| $E_p=mgh$ | Stored energy of height |
-| $P=\dfrac{W}{t}$ | Rate of doing work |
-
-## KEY NOTES
-1. **Zero Work Conditions:**
-   1. If displacement is zero, work is zero — holding a heavy book still for two hours does $W=0$.
-   2. If force is perpendicular to displacement, work is zero — the lifting force does no work when carrying a bucket horizontally.
-- **Friction Extremes:** $f_{\text{static}} > f_{\text{kinetic}}$ for the same surfaces.
-- **Misconception:** Action–reaction pairs never cancel — they act on different bodies.
-- **Unit Conversions:** Always convert mass to kg ($200\ \mathrm{g}=0.2\ \mathrm{kg}$).
-- **Links work too:** see the [KaTeX supported functions](https://katex.org/docs/supported.html) reference.
-
-> **How to test this tool:** edit anything on the left and watch pagination update. Paste an image into the editor, add your own display formulas and Markdown tables, drag the Font slider, then **Download PDF (Print)**.
-`;
-
-/* ---------------- settings ---------------- */
-const defaultSettings = {
-  cols:3, paper:"a4", margin:10, columnGap:4.8,
-  font:6.5, lineHeight:1.24, density:"1.24",
-  wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0,
-  listGap:0.14, listIndent:1.35, headingBefore:0.95, headingAfter:0.4,
-  firstLineIndent:0, mathSpacing:0.35, tablePadding:0.22,
-  bodyWeight:400, emphasisWeight:700, headingWeight:700,
-  fontFamily:"serif", sheetBg:"#ffffff",
-  rules:true, justify:true, hyphens:true, pageno:false, footer:"", zoom:1, zoomMode:"fit",
-  uiTheme:"light", topicFit:false
-};
-
-const STYLE_PRESETS = {
-  gpai: {
-    cols:3, paper:"a4", margin:10, columnGap:4.8, font:6.5, lineHeight:1.24,
-    wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0, listGap:0.14,
-    listIndent:1.35, headingBefore:0.95, headingAfter:0.4, firstLineIndent:0,
-    mathSpacing:0.35, tablePadding:0.22, bodyWeight:400, emphasisWeight:700,
-    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff",
-    rules:true, justify:true, hyphens:true
-  },
-  compact: {
-    cols:3, paper:"a4", margin:8.5, columnGap:4, font:6.25, lineHeight:1.14,
-    wordSpacing:-0.01, letterSpacing:-0.005, paragraphSpacing:0.2, listGap:0.06,
-    listIndent:1.15, headingBefore:0.65, headingAfter:0.25, firstLineIndent:0,
-    mathSpacing:0.22, tablePadding:0.14, bodyWeight:400, emphasisWeight:700,
-    headingWeight:700, rules:true, justify:true, hyphens:true
-  },
-  readable: {
-    cols:3, paper:"a4", margin:11, columnGap:5.5, font:7.25, lineHeight:1.38,
-    wordSpacing:0.01, letterSpacing:0, paragraphSpacing:0.6, listGap:0.22,
-    listIndent:1.45, headingBefore:1.05, headingAfter:0.45, firstLineIndent:0,
-    mathSpacing:0.45, tablePadding:0.3, bodyWeight:400, emphasisWeight:700,
-    headingWeight:700, rules:true, justify:true, hyphens:true
-  },
-  spacious: {
-    cols:3, paper:"a4", margin:12.5, columnGap:6.5, font:8, lineHeight:1.5,
-    wordSpacing:0.02, letterSpacing:0.005, paragraphSpacing:0.85, listGap:0.32,
-    listIndent:1.6, headingBefore:1.25, headingAfter:0.55, firstLineIndent:0,
-    mathSpacing:0.6, tablePadding:0.38, bodyWeight:400, emphasisWeight:700,
-    headingWeight:700, rules:true, justify:false, hyphens:true
-  }
-};
-
-let storedSettings = {};
-try { storedSettings = JSON.parse(lsGet(LS_SETTINGS) || "{}") || {}; } catch(e) { storedSettings = {}; }
-let S = { ...defaultSettings, ...storedSettings };
-// v1 used a `density` select. Migrate it to the precise line-height slider.
-// (density is kept in storage so older settings remain understandable.)
-if (storedSettings.lineHeight == null && storedSettings.density != null) {
-  const migrated = parseFloat(storedSettings.density);
-  if (Number.isFinite(migrated)) S.lineHeight = migrated;
-}
-S = normalizeSettings(S);
-
-const RANGE_FIELDS = [
-  ["#opt-margin", "margin", "#val-margin", v => trimNum(v, 1) + "mm"],
-  ["#opt-colgap", "columnGap", "#val-colgap", v => trimNum(v, 1) + "mm"],
-  ["#opt-font", "font", "#val-font", v => trimNum(v, 2) + "pt"],
-  ["#opt-line", "lineHeight", "#val-line", v => trimNum(v, 2) + "×"],
-  ["#opt-word", "wordSpacing", "#val-word", v => signedEm(v)],
-  ["#opt-sentence", "sentenceSpacing", "#val-sentence", v => em(v)],
-  ["#opt-letter", "letterSpacing", "#val-letter", v => signedEm(v, 3)],
-  ["#opt-paragraph", "paragraphSpacing", "#val-paragraph", v => em(v)],
-  ["#opt-list-gap", "listGap", "#val-list-gap", v => em(v)],
-  ["#opt-list-indent", "listIndent", "#val-list-indent", v => em(v)],
-  ["#opt-heading-before", "headingBefore", "#val-heading-before", v => em(v)],
-  ["#opt-heading-after", "headingAfter", "#val-heading-after", v => em(v)],
-  ["#opt-first-indent", "firstLineIndent", "#val-first-indent", v => em(v)],
-  ["#opt-math-gap", "mathSpacing", "#val-math-gap", v => em(v)],
-  ["#opt-table-pad", "tablePadding", "#val-table-pad", v => em(v)],
-  ["#opt-body-weight", "bodyWeight", "#val-body-weight", v => weightLabel(v)],
-  ["#opt-emphasis-weight", "emphasisWeight", "#val-emphasis-weight", v => String(Math.round(v))],
-  ["#opt-heading-weight", "headingWeight", "#val-heading-weight", v => String(Math.round(v))],
-  ["#opt-zoom", "zoom", "#val-zoom", v => Math.round(v * 100) + "%"]
-];
-
-function normalizeSettings(raw){
-  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
-  const out = { ...defaultSettings };
-  const ranges = {
-    margin:[8,15], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
-    wordSpacing:[-0.05,0.3], letterSpacing:[-0.03,0.08], paragraphSpacing:[0,1.2], sentenceSpacing:[0,0.6],
-    listGap:[0,0.6], listIndent:[0.8,2.4], headingBefore:[0,1.8], headingAfter:[0,1],
-    firstLineIndent:[0,1.5], mathSpacing:[0,1], tablePadding:[0.05,0.6],
-    bodyWeight:[400,700], emphasisWeight:[500,900], headingWeight:[500,900], zoom:[0.35,1.3]
-  };
-  Object.entries(ranges).forEach(([key, [min, max]]) => {
-    const n = Number(src[key]);
-    out[key] = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaultSettings[key];
-  });
-  ["bodyWeight", "emphasisWeight", "headingWeight"].forEach(key => {
-    out[key] = Math.round(out[key] / 50) * 50;
-  });
-  const cols = Number(src.cols);
-  out.cols = [2,3,4].includes(cols) ? cols : defaultSettings.cols;
-  out.paper = src.paper === "letter" ? "letter" : "a4";
-  const bool = (value, fallback) => value === true || value === "true" || value === 1 ? true :
-    (value === false || value === "false" || value === 0 ? false : fallback);
-  out.rules = bool(src.rules, defaultSettings.rules);
-  out.justify = bool(src.justify, defaultSettings.justify);
-  out.hyphens = bool(src.hyphens, defaultSettings.hyphens);
-  out.topicFit = bool(src.topicFit, defaultSettings.topicFit);
-  out.pageno = bool(src.pageno, defaultSettings.pageno);
-  out.footer = typeof src.footer === "string" ? src.footer.slice(0, 300) : "";
-  out.fontFamily = ["serif","sans","georgia","jakarta"].includes(src.fontFamily) ? src.fontFamily : defaultSettings.fontFamily;
-  out.sheetBg = (typeof src.sheetBg === "string" && /^#[0-9a-f]{6}$/i.test(src.sheetBg.trim()))
-    ? src.sheetBg.trim().toLowerCase() : defaultSettings.sheetBg;
-  out.zoomMode = src.zoomMode === "manual" ? "manual" : "fit";
-  out.uiTheme = src.uiTheme === "dark" ? "dark" : "light";
-  out.density = String(out.lineHeight);
-  return out;
-}
-function trimNum(value, decimals = 2){
-  const n = Number(value);
-  if (!Number.isFinite(n)) return "0";
-  return n.toFixed(decimals).replace(/\.?0+$/, "");
-}
-function em(value){ return trimNum(value, 2) + "em"; }
-function signedEm(value, decimals = 2){
-  const n = Number(value) || 0;
-  return (n > 0 ? "+" : "") + trimNum(n, decimals) + "em";
-}
-function weightLabel(value){
-  const n = Math.round(Number(value) || 400);
-  if (n <= 425) return n + " Regular";
-  if (n <= 550) return n + " Medium";
-  if (n <= 650) return n + " Semi-bold";
-  return n + " Bold";
-}
-function setRangeFill(input){
-  if (!input) return;
-  const min = parseFloat(input.min || 0), max = parseFloat(input.max || 100), value = parseFloat(input.value || 0);
-  const pct = max === min ? 0 : ((value - min) / (max - min)) * 100;
-  input.style.setProperty("--fill", Math.max(0, Math.min(100, pct)) + "%");
-}
-function syncSegmented(id, value){
-  document.querySelectorAll("#" + id + " button").forEach(btn => {
-    btn.setAttribute("aria-pressed", String(btn.dataset.value) === String(value) ? "true" : "false");
-  });
-}
-function segmentedValue(id, fallback){
-  const active = document.querySelector("#" + id + " button[aria-pressed='true']");
-  return active ? active.dataset.value : fallback;
-}
-function markActivePreset(){
-  document.querySelectorAll(".preset-chip").forEach(chip => {
-    const preset = STYLE_PRESETS[chip.dataset.preset];
-    if (!preset) return;
-    const active = Object.entries(preset).every(([key, value]) => {
-      if (typeof value === "number") return Math.abs((+S[key] || 0) - value) < 0.001;
-      return S[key] === value;
-    });
-    chip.classList.toggle("active", active);
-    chip.setAttribute("aria-pressed", active ? "true" : "false");
-  });
-}
-
-function applySettingsToControls(){
-  syncSegmented("seg-cols", S.cols);
-  syncSegmented("seg-paper", S.paper);
-  syncSegmented("seg-fontfamily", S.fontFamily);
-  document.querySelectorAll("#sw-sheetbg .swatch[data-value]").forEach(btn => {
-    btn.setAttribute("aria-pressed", btn.dataset.value.toLowerCase() === S.sheetBg ? "true" : "false");
-  });
-  const bgCustom = $("#opt-sheetbg-custom");
-  if (bgCustom && document.activeElement !== bgCustom) bgCustom.value = S.sheetBg;
-  const bgOut = $("#val-sheetbg");
-  if (bgOut) bgOut.textContent = S.sheetBg.toUpperCase();
-
-  RANGE_FIELDS.forEach(([inputSel, key, outputSel, format]) => {
-    const input = $(inputSel), output = $(outputSel);
-    if (input) { input.value = S[key]; setRangeFill(input); }
-    if (output) output.textContent = format(S[key]);
-  });
-
-  const footer = $("#opt-footer");
-  if (footer && document.activeElement !== footer) footer.value = S.footer || "";
-  // If the user is typing the footer, do not move their cursor by rewriting it.
-  if (footer && document.activeElement === footer && footer.value !== (S.footer || "")) S.footer = footer.value;
-
-  $("#opt-rules").checked = !!S.rules;
-  $("#opt-justify").checked = !!S.justify;
-  syncSegmented("seg-hyphens", S.hyphens ? "hyphenated" : "whole");
-  const topicFitBox = $("#opt-topicfit");
-  if (topicFitBox) topicFitBox.checked = !!S.topicFit;
-  $("#opt-pageno").checked = !!S.pageno;
-
-  const paperName = S.paper === "letter" ? "US Letter" : "A4";
-  ["#help-paper", "#print-paper"].forEach(sel => { const el = $(sel); if (el) el.textContent = paperName; });
-
-  const themeBtn = $("#btn-theme");
-  if (themeBtn){
-    themeBtn.setAttribute("aria-pressed", String(S.uiTheme === "dark"));
-    themeBtn.title = S.uiTheme === "dark" ? "Switch to light mode" : "Switch to dark mode";
-  }
-  markActivePreset();
-}
-
-function readControls(){
-  S.cols = +segmentedValue("seg-cols", S.cols);
-  S.paper = segmentedValue("seg-paper", S.paper);
-  S.fontFamily = segmentedValue("seg-fontfamily", S.fontFamily);
-  // sheetBg is written by its swatch/colour listeners; it already lives in S,
-  // so readControls must simply not clobber it.
-
-  RANGE_FIELDS.forEach(([inputSel, key]) => {
-    const input = $(inputSel);
-    if (input) S[key] = parseFloat(input.value);
-  });
-  S.density = String(S.lineHeight);
-
-  S.rules = $("#opt-rules").checked;
-  S.justify = $("#opt-justify").checked;
-  S.hyphens = (document.querySelector("#seg-hyphens button[aria-pressed='true']")?.dataset.value || "hyphenated") === "hyphenated";
-  S.topicFit = !!$("#opt-topicfit")?.checked;
-  S.pageno = $("#opt-pageno").checked;
-  S.footer = $("#opt-footer").value;
-  S = normalizeSettings(S);
-
-  persistSettings();
-  applySettingsToControls();
-  applyCSSVars();
-}
-
-function persistSettings(){
-  lsSet(LS_SETTINGS, JSON.stringify(S));
-}
-
-function setSettings(patch, render = true){
-  S = normalizeSettings({ ...S, ...(patch || {}) });
-  persistSettings();
-  applySettingsToControls();
-  applyCSSVars();
-  if (render) queueRender();
-}
-
-function calculateFitZoom(){
-  const pane = $("#preview-pane");
-  if (!pane || !pane.clientWidth) return Number.isFinite(+S.zoom) ? +S.zoom : 1;
-  const cs = getComputedStyle(pane);
-  const available = pane.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-  const pagePx = (S.paper === "letter" ? 215.9 : 210) * 96 / 25.4;
-  if (!available || !pagePx) return 1;
-  return Math.max(0.35, Math.min(1.3, Math.floor((available / pagePx) * 100) / 100));
-}
-function syncZoomControl(){
-  const input = $("#opt-zoom"), output = $("#val-zoom");
-  if (input && document.activeElement !== input){ input.value = S.zoom; setRangeFill(input); }
-  if (output) output.textContent = Math.round(S.zoom * 100) + "%";
-}
-
-function applyCSSVars(){
-  document.documentElement.dataset.theme = S.uiTheme === "dark" ? "dark" : "light";
-  if (S.zoomMode === "fit") S.zoom = calculateFitZoom();
-  const r = document.documentElement.style;
-  const dims = S.paper === "letter" ? [215.9, 279.4] : [210, 297];
-  r.setProperty("--page-w", dims[0] + "mm");
-  r.setProperty("--page-h", dims[1] + "mm");
-  r.setProperty("--margin-mm", S.margin);
-  r.setProperty("--gap-mm", S.columnGap);
-  r.setProperty("--body-pt", S.font);
-  r.setProperty("--leading", S.lineHeight);
-  r.setProperty("--word-spacing", S.wordSpacing + "em");
-  r.setProperty("--letter-spacing", S.letterSpacing + "em");
-  r.setProperty("--paragraph-gap", S.paragraphSpacing + "em");
-  r.setProperty("--list-gap", S.listGap + "em");
-  r.setProperty("--list-indent", S.listIndent + "em");
-  r.setProperty("--heading-before", S.headingBefore + "em");
-  r.setProperty("--heading-after", S.headingAfter + "em");
-  r.setProperty("--first-line-indent", S.firstLineIndent + "em");
-  r.setProperty("--math-gap", S.mathSpacing + "em");
-  r.setProperty("--table-pad-y", S.tablePadding + "em");
-  r.setProperty("--table-pad-x", (Number(S.tablePadding) + 0.12) + "em");
-  r.setProperty("--body-weight", S.bodyWeight);
-  r.setProperty("--emphasis-weight", S.emphasisWeight);
-  r.setProperty("--heading-weight", S.headingWeight);
-  r.setProperty("--sheet-bg", S.sheetBg);
-  r.setProperty("--sentence-gap", S.sentenceSpacing + "em");
-  const SHEET_FONTS = {
-    serif: '"Liberation Serif","Times New Roman",Times,serif',
-    sans: '"Liberation Sans",Arial,"Helvetica Neue",sans-serif',
-    georgia: 'Georgia,"Times New Roman",Times,serif',
-    jakarta: '"Plus Jakarta Sans","Liberation Sans",Arial,sans-serif'
-  };
-  r.setProperty("--sheet-font", SHEET_FONTS[S.fontFamily] || SHEET_FONTS.serif);
-
-  pagesEl.style.zoom = S.zoom;
-  r.setProperty("--preview-zoom", S.zoom);
-  syncZoomControl();
-
-  const st = document.getElementById("pagesize-style") || document.createElement("style");
-  st.id = "pagesize-style";
-  st.textContent = "@page{size:" + (S.paper === "letter" ? "letter" : "A4") + ";margin:0}";
-  document.head.appendChild(st);
-}
-
-/* ---------------- Markdown + math pipeline ---------------- */
-const TOKEN = i => "\uE000" + i + "\uE001";
-function escapeHtml(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
-
-function renderMarkdown(md, errors = []){
-  if (dependencyError) throw new Error(dependencyError);
-  const store = [];   // {kind:'code'|'math', display, text, lang}
-  const keep = item => { store.push(item); return TOKEN(store.length-1); };
-
-  // 1) fenced code blocks first (so math inside code stays literal)
-  md = md.replace(/```([^\n`]*)\n([\s\S]*?)(?:```|(?=$))/g, (m, lang, code) => "\n\n" + keep({kind:"code", lang:lang.trim(), text:code.replace(/\n$/,"")}) + "\n\n");
   // 2) inline code `…` BEFORE math, so `$` inside code spans stays literal
   md = md.replace(/`([^`\n]+)`/g, (m, t) => keep({kind:"icode", text:t}));
   // 2b) embedded-image tags → data URIs (after code protection so tags inside
@@ -402,3 +32,1042 @@ function renderMarkdown(md, errors = []){
       return it.display ? '<div class="math-display">' + out + "</div>" : out;
     } catch(e){
       errors.push((it.display ? "$$" : "$") + it.text.slice(0,160) + "  →  " + e.message);
+      return '<span class="math-error" title="KaTeX error">' + escapeHtml((it.display?"$$":"$") + it.text + (it.display?"$$":"$")) + "</span>";
+    }
+  });
+  // a display-math token standing alone became <p>…</p> — unwrap it
+  html = html.replace(/<p>(<div class="math-display">[\s\S]*?<\/div>)<\/p>/g, "$1");
+
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html;
+  postProcess(tmp);
+  return tmp;
+}
+
+/* Extra space after sentence-ending punctuation ("double spacing", tunable).
+   Wraps the sentence-final word+punctuation in .sent-end (margin-right comes
+   from --sentence-gap). Only matches inside a single text node, requires the
+   next sentence to start with a capital/digit/quote, and never touches
+   code, pre or KaTeX. At the default 0 the rendered sheet is the untouched
+   GPAI original. Text content is unchanged, so the exported PDF's text
+   (and word counts) stay exact. */
+function applySentenceSpacing(root){
+  if (!(S.sentenceSpacing > 0)) return;
+  const re = /(\S*?[.!?]+["'”’)\]]*)(\s+)(?=[A-Z0-9"“‘'(])/;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node){
+      if (!node.nodeValue || !/[.!?]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+      const p = node.parentElement;
+      if (!p || p.closest("code,pre,.katex,.math-error,script,style")) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) nodes.push(n);
+  const globalRe = new RegExp(re.source, "g");
+  nodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!re.test(text)) return;
+    const frag = document.createDocumentFragment();
+    let last = 0, m;
+    globalRe.lastIndex = 0;
+    while ((m = globalRe.exec(text))){
+      const wordEnd = m.index + m[1].length;
+      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const span = document.createElement("span");
+      span.className = "sent-end";
+      span.textContent = m[1];
+      frag.appendChild(span);
+      last = wordEnd; // the original whitespace stays as plain text in the next slice
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    node.replaceWith(frag);
+  });
+}
+function postProcess(root){
+  // links: new tab on screen; still clickable in PDF (same-page anchors stay same-tab)
+  root.querySelectorAll("a[href]").forEach(a => {
+    const href = a.getAttribute("href") || "";
+    if (href.startsWith("#")) { a.removeAttribute("target"); a.removeAttribute("rel"); }
+    else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  });
+  // SVG <use> may reference local defs/markers only; never fetch an external document.
+  root.querySelectorAll("use").forEach(u => {
+    ["href", "xlink:href"].forEach(attr => {
+      const value = u.getAttribute(attr);
+      if (value && !value.startsWith("#")) u.removeAttribute(attr);
+    });
+    const xlink = u.getAttributeNS && u.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+    if (xlink && !xlink.startsWith("#")) u.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+  });
+  // images → figure (+ caption from title if present, else no forced caption)
+  root.querySelectorAll("img").forEach(img => {
+    img.loading = "eager"; img.decoding = "sync";
+    // No load listener here: imagesReady() already waits for load before
+    // pagination. Listening unconditionally made every render queue another
+    // render (new <img> → load → render → …) for any document with an image.
+    // an image that is the sole content of a <p> becomes a top-level <figure>
+    const par = img.parentElement;
+    if (par && par.tagName === "P" && par.childElementCount === 1 && !par.textContent.trim()){
+      const fig = document.createElement("figure");
+      par.replaceWith(fig); fig.appendChild(img);
+      const cap = img.getAttribute("title");
+      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
+    } else if (par && par.tagName !== "FIGURE") {
+      const fig = document.createElement("figure");
+      img.replaceWith(fig); fig.appendChild(img);
+      const cap = img.getAttribute("title");
+      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
+    }
+  });
+  // a lone <svg> inside a <p> becomes a figure (atomic for the paginator)
+  root.querySelectorAll("p > svg").forEach(svg => {
+    const p = svg.parentElement;
+    // Ignore text inside the SVG itself (labels); only reject real prose around it.
+    const onlySvg = p && [...p.childNodes].every(n => n === svg || (n.nodeType === 3 && !n.textContent.trim()));
+    if (p && p.childElementCount === 1 && onlySvg){
+      const fig = document.createElement("figure"); p.replaceWith(fig); fig.appendChild(svg);
+    }
+  });
+  // tables → wrapper (lets the paginator split by rows)
+  root.querySelectorAll("table").forEach(t => {
+    if (t.parentElement && t.parentElement.classList.contains("table-wrap")) return;
+    const w = document.createElement("div"); w.className = "table-wrap";
+    t.replaceWith(w); w.appendChild(t);
+  });
+  // heading semantics: first H1 = document title; later H1s look like sections.
+  // A lone short paragraph immediately before the first H1 becomes the kicker line ("G11, Phy, U4:").
+  const h1s = root.querySelectorAll("h1");
+  h1s.forEach((h, i) => { if (i > 0) h.classList.add("sectionlike"); });
+  if (h1s.length){
+    let prev = h1s[0].previousElementSibling;
+    if (prev && prev.tagName === "P" && prev.textContent.trim().length <= 60) prev.classList.add("doc-kicker-line"), prev.style.marginBottom = ".1em";
+  }
+  applySentenceSpacing(root);
+}
+
+/* ---------------- pagination: blocks → columns → pages ---------------- */
+function newPage(pagesRoot, pageNo){
+  const page = document.createElement("section");
+  page.className = "page";
+  const cols = [];
+  for (let i = 0; i < S.cols; i++){
+    const c = document.createElement("div");
+    c.className = "col sheet" + (S.rules ? " rules" : "") + (S.justify ? "" : " no-justify") + (S.hyphens ? "" : " no-hyphens");
+    page.appendChild(c); cols.push(c);
+  }
+  if (S.footer || S.pageno){
+    const f = document.createElement("div"); f.className = "pagefoot";
+    f.innerHTML = "<span>" + escapeHtml(S.footer || "") + "</span><span>" + (S.pageno ? pageNo : "") + "</span>";
+    page.appendChild(f);
+  }
+  pagesRoot.appendChild(page);
+  return cols;
+}
+/* NOTE: scrollHeight of a fixed-height column is always >= clientHeight,
+   so measure the real content bottom (last flow child's rect) instead. */
+function contentHeight(col){
+  const last = col.lastElementChild;
+  if (!last) return 0;
+  const mb = parseFloat(getComputedStyle(last).marginBottom) || 0;
+  return last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + mb;
+}
+const overflows = col => contentHeight(col) > col.clientHeight + 1;
+
+/* Group sections (h2/h3/sectionlike-h1 + everything until the next such
+   heading) into .topic-group wrappers. `auto` groups every topic; otherwise
+   only topics tagged with a preceding <!-- keep-topic --> line (a tag with no
+   heading after it groups the next single block). Break directives close the
+   current group and pass through untouched. */
+function groupTopics(blocks, auto){
+  const isStarter = n => n.tagName === "H2" || n.tagName === "H3" || (n.tagName === "H1" && n.classList.contains("sectionlike"));
+  const out = [];
+  let cur = null, keep = false;
+  const close = () => { if (cur){ out.push(cur); cur = null; } };
+  const open = marked => { cur = document.createElement("div"); cur.className = "topic-group"; if (marked) cur.dataset.keep = "1"; };
+  for (const n of blocks){
+    if (n.dataset && n.dataset.break === "topic"){ keep = true; continue; }
+    if (n.dataset && (n.dataset.break === "column" || n.dataset.break === "page")){ close(); out.push(n); continue; }
+    if (isStarter(n) && (auto || keep)){ close(); open(keep); keep = false; cur.appendChild(n); }
+    else if (cur){ cur.appendChild(n); }
+    else if (keep){ open(true); keep = false; cur.appendChild(n); close(); }
+    else out.push(n);
+  }
+  close();
+  return out;
+}
+
+function paginate(contentRoot){
+  // Measure at true print scale. Chromium's rect geometry under CSS `zoom`
+  // is not a reliable basis for pagination. The preview is transform-scaled and
+  // clientHeight is not scaled, so the transform is switched off while packing;
+  // applyZoomScale() puts the scale back when the pack is done.
+  pagesEl.style.transform = "none";
+  pagesEl.innerHTML = "";
+  let pageNo = 1;
+  let cols = newPage(pagesEl, pageNo), ci = 0;
+  const col = () => cols[ci];
+  const advance = (forcePage) => {
+    if (forcePage || ci >= cols.length - 1){ pageNo++; cols = newPage(pagesEl, pageNo); ci = 0; }
+    else ci++;
+  };
+  const blocks = [...contentRoot.childNodes].filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
+  // normalise stray text nodes into <p>
+  let norm = blocks.map(n => {
+    if (n.nodeType === 3){ const p = document.createElement("p"); p.textContent = n.textContent.trim(); return p; }
+    return n;
+  });
+  // "Keep topics intact" mode (or explicit <!-- keep-topic --> tags): wrap each
+  // section in a .topic-group so the packer can move it to a fresh column
+  // whole, instead of letting it start at the foot of the current one.
+  if (S.topicFit || norm.some(n => n.nodeType === 1 && n.dataset && n.dataset.break === "topic")){
+    norm = groupTopics(norm, S.topicFit);
+  }
+
+  let placedBlocks = 0;
+  for (let bi = 0; bi < norm.length; bi++){
+    let node = norm[bi];
+    // A break before any content must not manufacture a blank first column/page.
+    // Later consecutive breaks are left alone (an intentional blank column/page).
+    if (node.dataset && node.dataset.break === "column"){ if (placedBlocks) advance(false); continue; }
+    if (node.dataset && node.dataset.break === "page"){ if (placedBlocks) advance(true); continue; }
+    // keep headings with (at least the start of) what follows
+    place(node, norm[bi+1]);
+    placedBlocks++;
+  }
+  // drop a trailing empty page if breaks created one
+  const allPages = [...pagesEl.querySelectorAll(".page")];
+  const last = allPages[allPages.length-1];
+  if (allPages.length > 1 && last && ![...last.querySelectorAll(".col")].some(c => c.childNodes.length)) last.remove();
+  fitWideMath();        // shrinking wide maths changes heights, so it runs first
+  enforceColumnFit();
+  applyZoomScale();     // restore the preview scale for the finished pack
+  updateStats();        // also re-sizes the scaled wrapper
+
+  /* A topic enters the current column only when it fits the remaining space
+     completely; otherwise it moves — whole — to the top of the next column.
+     Topics taller than a full column split as usual (block by block). */
+  function placeTopic(node){
+    col().appendChild(node);
+    if (!overflows(col())) return;
+    col().removeChild(node);
+    if (col().childNodes.length) advance(false);
+    col().appendChild(node);
+    if (!overflows(col())) return;
+    col().removeChild(node);
+    splitPlace(node, true);
+  }
+
+  function place(node, nextNode){
+    if (node.classList && node.classList.contains("topic-group")){ placeTopic(node); return; }
+    // heading keep-with-next: need heading + a little of next block in same column
+    if (/^H[1-4]$/.test(node.tagName) && nextNode){
+      col().appendChild(node);
+      const need = 26; // px of following content
+      if (contentHeight(col()) > col().clientHeight - need && col().childNodes.length > 1){
+        col().removeChild(node); advance(false); col().appendChild(node);
+      }
+      if (overflows(col()) && col().childNodes.length > 1){ col().removeChild(node); advance(false); col().appendChild(node); }
+      return;
+    }
+    col().appendChild(node);
+    if (!overflows(col())) return;
+    // doesn't fit here…
+    if (col().childNodes.length === 1){
+      // alone in a fresh column but still too tall → must split it in place
+      col().removeChild(node);
+      splitPlace(node, /*freshColumn=*/true);
+      return;
+    }
+    col().removeChild(node);
+    // try to fill the remaining space with the head of a splittable block
+    if (isSplittable(node) && splitPlace(node, false)) return;
+    advance(false);
+    col().appendChild(node);
+    if (overflows(col())){ col().removeChild(node); splitPlace(node, true); }
+  }
+
+  function isSplittable(node){
+    return ["UL","OL","P","BLOCKQUOTE","PRE"].includes(node.tagName)
+        || (node.classList && node.classList.contains("table-wrap"));
+  }
+
+  /* Split `node` across the current column (remainder) and following
+     columns. Returns true if any part was placed. */
+  function splitPlace(node, freshColumn){
+    const parts = splitUnits(node);       // {shellProto, units:[Node...]} or null
+    if (!parts){
+      // Atomic block. In a fresh column we have no choice but to place it
+      // (flagged). In a partly-filled column, decline so the caller moves
+      // it to the next column instead of clipping it here.
+      if (!freshColumn) return false;
+      col().appendChild(node); node.classList.add("overflow-note");
+      renderErrors.push("Oversized block placed without splitting: <" + node.tagName.toLowerCase() + "> " + node.textContent.trim().slice(0,80) + "…");
+      return true;
+    }
+    let { shellProto, units } = parts;
+    let placedAny = false, guard = 0, unitIndex = 0; // index, not shift(): O(n) on huge blocks
+    const decorateShell = shell => {
+      if (!placedAny && parts.decorateFirstShell) parts.decorateFirstShell(shell);
+    };
+    while (unitIndex < units.length && guard++ < 5000){
+      const shell = shellProto.cloneNode(false);
+      decorateShell(shell);
+      if (placedAny) shell.classList.add("split-continuation");
+      // for <ol> continuations keep numbering
+      if (shell.tagName === "OL" && placedAny) shell.start = (shellProto._nextStart || 1);
+      col().appendChild(shell);
+      let took = 0;
+      // Batch-append with binary refinement: overflow is monotonic as units
+      // are added, so this finds the identical fill point as one-by-one
+      // appending but with O(log n) forced layouts instead of one per word.
+      let batch = (shell.tagName === "P" || shell.tagName === "PRE" || shell.tagName === "BLOCKQUOTE") ? 32 : 8;
+      while (unitIndex < units.length){
+        const n = Math.min(batch, units.length - unitIndex);
+        for (let j = 0; j < n; j++) shellAppend(shell, units[unitIndex + j]);
+        if (!overflows(col())){
+          unitIndex += n; took += n; placedAny = true;
+          batch = Math.min(batch * 2, 256);
+          continue;
+        }
+        for (let j = n - 1; j >= 0; j--) shellRemove(shell, units[unitIndex + j]);
+        if (n === 1) break;
+        batch = Math.max(1, Math.floor(n / 2));
+      }
+      if (shell.tagName === "OL") shellProto._nextStart = (shell.start || 1) + took;
+      if (!took){
+        col().removeChild(shell);
+        if (!freshColumn && col().childNodes.length){ advance(false); freshColumn = true; continue; }
+        // single unit taller than a whole column: force-place it (flagged)
+        const sh2 = shellProto.cloneNode(false);
+        decorateShell(sh2);
+        if (placedAny) sh2.classList.add("split-continuation");
+        shellAppend(sh2, units[unitIndex++]);
+        sh2.classList.add("overflow-note"); col().appendChild(sh2); placedAny = true;
+        renderErrors.push("Very long item could not be split further (may overflow its column). Shorten the bullet/paragraph or add a manual break.");
+        if (unitIndex < units.length) advance(false);
+      } else if (unitIndex < units.length){
+        shell.classList.add("split-head");
+        advance(false); freshColumn = true;
+      }
+      if (shell.parentNode && !shellChildCount(shell)) shell.remove();
+    }
+    if (unitIndex < units.length) {
+      renderErrors.push("A very large block could not be paginated completely; split it into smaller sections.");
+    }
+    return placedAny;
+  }
+
+  function shellAppend(shell, unit){
+    if (shell.classList && shell.classList.contains("table-wrap")) shell.querySelector("tbody").appendChild(unit);
+    else shell.appendChild(unit);
+  }
+  function shellRemove(shell, unit){ if (unit.parentNode) unit.parentNode.removeChild(unit); }
+  function shellChildCount(shell){
+    if (shell.classList && shell.classList.contains("table-wrap")) return shell.querySelectorAll("tbody tr").length;
+    return shell.childNodes.length;
+  }
+
+  function splitUnits(node){
+    if (node.classList && node.classList.contains("topic-group")){
+      // split a too-tall topic at section-block granularity
+      const units = [...node.children];
+      return units.length > 1 ? { shellProto: node.cloneNode(false), units } : null;
+    }
+    if (node.tagName === "UL" || node.tagName === "OL"){
+      const shell = node.cloneNode(false);
+      const units = [...node.children].map(li => li.cloneNode(true));
+      return units.length ? { shellProto: shell, units } : null;
+    }
+    if (node.classList && node.classList.contains("table-wrap")){
+      const tbl = node.querySelector("table"); if (!tbl) return null;
+      // Include footer rows: dropping <tfoot> would silently lose content when a table splits.
+      const rows = [...tbl.querySelectorAll("tbody tr, tfoot tr")];
+      if (!rows.length) return null; // atomic path: never let an unsplittable table vanish
+      const caption = tbl.querySelector(":scope > caption");
+      return {
+        shellProto: makeTableShell(tbl),
+        units: rows.map(r => r.cloneNode(true)),
+        table:true,
+        decorateFirstShell: caption ? shell => {
+          const t = shell.querySelector("table");
+          if (t && !t.querySelector(":scope > caption")) t.insertBefore(caption.cloneNode(true), t.firstChild);
+        } : null
+      };
+    }
+    if (node.tagName === "P" || node.tagName === "BLOCKQUOTE" || node.tagName === "PRE" || node.tagName === "FIGURE"){
+      const shell = node.cloneNode(false);
+      // units = child nodes; text nodes expanded word-by-word; <pre> by lines.
+      // A single oversized token (long URL, minified code, huge hash) has no
+      // whitespace split point, so chunk it by characters — otherwise it is one
+      // unsplittable unit that overflows and gets clipped by overflow:hidden.
+      let units = [];
+      const CHUNK = 120;
+      const pushText = txt => {
+        if (!txt) return;
+        if (txt.length > CHUNK){
+          for (let i = 0; i < txt.length; i += CHUNK) units.push(document.createTextNode(txt.slice(i, i + CHUNK)));
+        } else units.push(document.createTextNode(txt));
+      };
+      if (node.tagName === "PRE"){
+        node.textContent.split("\n").forEach(line => pushText(line + "\n"));
+      } else {
+        [...node.childNodes].forEach(ch => {
+          if (ch.nodeType === 3) ch.textContent.split(/(?<=\s)/).forEach(pushText);
+          else units.push(ch.cloneNode(true));
+        });
+      }
+      if (units.length < 2) return null;
+      return { shellProto: shell, units };
+    }
+    return null;
+  }
+  function makeTableShell(tbl){
+    const shellTbl = tbl.cloneNode(false);
+    const cg = tbl.querySelector("colgroup"), th = tbl.querySelector("thead");
+    if (cg) shellTbl.appendChild(cg.cloneNode(true));
+    if (th) shellTbl.appendChild(th.cloneNode(true));
+    shellTbl.appendChild(document.createElement("tbody"));
+    const wrap = document.createElement("div"); wrap.className = "table-wrap"; wrap.appendChild(shellTbl);
+    // make cloneNode(false) on the wrapper produce a fresh full shell:
+    wrap.cloneNode = () => { const w = document.createElement("div"); w.className = "table-wrap"; w.appendChild(shellTbl.cloneNode(true)); return w; };
+    return wrap;
+  }
+}
+
+/* Last line of defence against clipped text. The packer works from the boxes it
+   can see; ink can still reach past a column's last box (tall fractions, very
+   tight line-height, a table's final row, sub/superscripts). Anything that ends
+   up below a column is handed to the next column here — silently losing content
+   is never acceptable, and a slightly short column is invisible. */
+function enforceColumnFit(){
+  const trueBottom = (col) => {
+    const cb = col.getBoundingClientRect();
+    let deepest = 0;
+    for (const el of col.querySelectorAll("*")){
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      if (el.closest("svg") || (el.classList && el.classList.contains("katex-mathml"))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height && r.bottom - cb.top > deepest) deepest = r.bottom - cb.top;
+    }
+    const w = document.createTreeWalker(col, NodeFilter.SHOW_TEXT);
+    let tn;
+    while ((tn = w.nextNode())){
+      if (!tn.textContent.trim()) continue;
+      const rg = document.createRange(); rg.selectNodeContents(tn);
+      for (const r of rg.getClientRects()) if (r.height && r.bottom - cb.top > deepest) deepest = r.bottom - cb.top;
+    }
+    return deepest;
+  };
+  const columnAt = (pi, ci) => {
+    const page = pagesEl.querySelectorAll(".page")[pi];
+    if (!page) return null;
+    const cols = [...page.querySelectorAll(".col")];
+    if (ci < cols.length - 1) return cols[ci + 1];
+    const nextPage = pagesEl.querySelectorAll(".page")[pi + 1];
+    if (nextPage) return nextPage.querySelector(".col");
+    const made = newPage(pagesEl, pagesEl.querySelectorAll(".page").length + 1);
+    return made[0];
+  };
+  const pages = () => [...pagesEl.querySelectorAll(".page")];
+  for (let pi = 0; pi < pages().length; pi++){
+    const cols = [...pagesEl.querySelectorAll(".page")[pi].querySelectorAll(".col")];
+    for (let ci = 0; ci < cols.length; ci++){
+      const col = pagesEl.querySelectorAll(".page")[pi].querySelectorAll(".col")[ci];
+      let guard = 0;
+      while (guard++ < 80){
+        const over = trueBottom(col) - col.clientHeight;
+        if (over <= 0.5 || !col.lastElementChild) break;
+        const last = col.lastElementChild;
+        const target = columnAt(pi, ci);
+        if (!target) break;
+        if (col.children.length > 1){ target.insertBefore(last, target.firstChild); continue; }
+        /* one over-tall block left: move its tail, keeping the head in place */
+        if (last.children.length > 1){
+          let moved = 0;
+          while (last.children.length > 1 && moved < 40){
+            target.insertBefore(last.lastElementChild, target.firstChild);
+            moved++;
+            if (trueBottom(col) - col.clientHeight <= 0.5) break;
+          }
+          if (last.children.length <= 1 && trueBottom(col) - col.clientHeight > 0.5){
+            target.insertBefore(last, target.firstChild);
+          }
+        }
+        break;
+      }
+    }
+  }
+  /* nothing should be left holding a page open on its own */
+  const all = pages();
+  if (all.length > 1){
+    all.forEach(pg => {
+      const cols = [...pg.querySelectorAll(".col")];
+      if (cols.every(c => !c.childNodes.length)) pg.remove();
+    });
+  }
+}
+
+/* shrink any display equation / table wider than its column */
+function fitWideMath(){
+  document.querySelectorAll(".col .math-display").forEach(d => {
+    d.style.fontSize = "";
+    let guard = 0;
+    while (d.scrollWidth > d.clientWidth + 1 && guard++ < 12){
+      const cur = parseFloat(getComputedStyle(d).fontSize);
+      d.style.fontSize = (cur * 0.92) + "px";
+    }
+  });
+  // Inline formulas need the same horizontal protection; otherwise one long
+  // fraction can be clipped by the fixed-width, overflow-hidden column.
+  document.querySelectorAll(".col .katex").forEach(k => {
+    if (k.closest(".math-display")) return;
+    k.style.fontSize = "";
+    const col = k.closest(".col");
+    if (!col) return;
+    let guard = 0;
+    while (k.getBoundingClientRect().width > col.clientWidth + 1 && guard++ < 16){
+      const cur = parseFloat(getComputedStyle(k).fontSize);
+      if (!Number.isFinite(cur) || cur <= 1) break;
+      k.style.fontSize = (cur * 0.92) + "px";
+    }
+  });
+  document.querySelectorAll(".col table").forEach(t => {
+    t.style.fontSize = "";
+    let guard = 0;
+    while (t.scrollWidth > t.clientWidth + 1 && guard++ < 8){
+      const cur = parseFloat(getComputedStyle(t).fontSize);
+      t.style.fontSize = (cur * 0.93) + "px";
+    }
+  });
+}
+
+/* ---------------- stats / errors ---------------- */
+function updateStats(){
+  const text = editor.value;
+  const words = (text.match(/\S+/g) || []).length;
+  const formulas = document.querySelectorAll("#pages .katex").length;
+  const pgs = document.querySelectorAll("#pages .page").length;
+  $("#stats").innerHTML = "<b>" + words.toLocaleString() + "</b> words · <b>" + formulas + "</b> formulas · <b>" + pgs + "</b> page" + (pgs===1?"":"s");
+  const pageInfoEl = $("#pageinfo");
+  if (pageInfoEl) pageInfoEl.textContent = pgs + " page" + (pgs===1?"":"s") + " · " + S.cols + (S.cols===1?" column":" columns") + " · " + (S.paper==="letter"?"US Letter":"A4");
+  const lines = text ? text.split("\n").length : 0;
+  const meta = $("#editor-meta");
+  if (meta) meta.textContent = lines.toLocaleString() + " line" + (lines===1?"":"s");
+  const badge = $("#errbadge");
+  if (renderErrors.length){ badge.style.display = "inline-block"; badge.textContent = "⚠ " + renderErrors.length + " rendering problem" + (renderErrors.length===1?"":"s"); }
+  else badge.style.display = "none";
+  applyZoomScale();     // the wrapper must know the new sheet height
+  syncHeaderHeight();
+}
+$("#errbadge").addEventListener("click", () => {
+  $("#errlist").innerHTML = renderErrors.map(e => "<li>" + escapeHtml(e) + "</li>").join("");
+  $("#errors").showModal();
+});
+$("#btn-close-errors").addEventListener("click", () => $("#errors").close());
+
+/* ---------------- render driver ---------------- */
+let debounce = null;
+/* Wait for images to decode BEFORE paginating — otherwise a not-yet-loaded
+   image measures as 0px tall, gets placed at a column bottom, and is then
+   clipped when its real height arrives. (Classic paste-to-print bug.) */
+async function imagesReady(root, errors, isCurrent){
+  const imgs = [...root.querySelectorAll("img")];
+  const stillCurrent = () => !isCurrent || isCurrent();
+  await Promise.all(imgs.map(async img => {
+    if (img.complete && img.naturalWidth) return;
+    const ev = new Promise(r => { img.addEventListener("load", r, {once:true}); img.addEventListener("error", r, {once:true}); });
+    const dec = (img.decode ? img.decode().catch(() => {}) : Promise.resolve());
+    const finished = await Promise.race([
+      Promise.all([ev, dec]).then(() => true),
+      new Promise(r => setTimeout(() => r(false), 2500))
+    ]);
+    if (!stillCurrent()) return;
+    if (!finished){
+      // We paginate provisionally now; refresh exactly once when this slow
+      // image actually arrives (normal-speed images never take this path).
+      if (img.complete && img.naturalWidth) queueRepaginate();
+      else if (!img.complete) img.addEventListener("load", () => { if (stillCurrent()) queueRepaginate(); }, { once:true });
+    }
+    if (!img.naturalWidth){
+      const src = (img.getAttribute("src") || "").slice(0, 90);
+      errors.push((finished || img.complete)
+        ? "Image failed to load (check the URL or re-paste it): " + src
+        : "Image is still loading; the preview will refresh when it arrives: " + src);
+    }
+  }));
+}
+let renderSequence = 0;
+async function renderNow(){
+  const mySequence = ++renderSequence;
+  await ensureSheetFontReady();   // measure with the chosen face, not its fallback
+  await IMG_READY;   // embedded-image tags resolve against the loaded browser store
+  await imgEnsure(imgIdsIn(editor.value));   // page back in only what this note uses
+  if (mySequence !== renderSequence) return false;
+  const myErrors = [];
+  const root = renderMarkdown(editor.value || "", myErrors);
+  await imagesReady(root, myErrors, () => mySequence === renderSequence);
+  if (mySequence !== renderSequence) return false; // a newer edit superseded this render
+  renderErrors = myErrors;
+  paginate(root);
+  if (anchorPending){
+    restorePreviewAnchor();
+    /* the browser may lay out once more after zoom is restored */
+    requestAnimationFrame(() => { if (!anchorPending) return; });
+  }
+  return true;
+}
+/* ---------------- keep your place across a re-pagination ----------------
+   Opening or closing a side panel changes the column width, so the sheet
+   re-paginates and every heading moves. Without this the reader was thrown back
+   to the top of the sheet by a button that is only supposed to change the
+   chrome. The heading under the top edge is remembered together with its offset,
+   and put back once the new pagination is in place. */
+let anchorPending = null;
+function currentScroller(){
+  const pv = $("#preview-pane");
+  if (!pv) return null;
+  const cs = getComputedStyle(pv);
+  const own = (cs.overflowY === "auto" || cs.overflowY === "scroll" || cs.overflowY === "overlay") &&
+              pv.scrollHeight > pv.clientHeight + 4;
+  return own ? pv : (document.scrollingElement || document.documentElement);
+}
+function scrollPosOf(sc){ return sc === $("#preview-pane") ? sc.scrollTop : Math.max(0, window.pageYOffset || 0); }
+function scrollToPos(sc, y){
+  if (sc === $("#preview-pane")) { sc.scrollTop = y; return; }
+  try { window.scrollTo(0, y); } catch(_) { sc.scrollTop = y; }
+}
+function computePreviewAnchor(){
+  const pv = $("#preview-pane");
+  if (!pv || pv.classList.contains("empty")) return null;
+  const sc = currentScroller();
+  if (!sc) return null;
+  const heads = [...pv.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  if (!heads.length) return null;
+  const line = sc === pv ? pv.getBoundingClientRect().top : 0;
+  let best = null, bestTop = -Infinity;
+  for (const h of heads){
+    const r = h.getBoundingClientRect();
+    if (r.top <= line + 2 && r.top > bestTop){ best = h; bestTop = r.top; }
+  }
+  if (!best) best = heads[0], bestTop = best.getBoundingClientRect().top;
+  return { index: heads.indexOf(best), text: best.textContent.trim(), offset: Math.round(bestTop - line),
+           atTop: scrollPosOf(sc) < 2 };
+}
+function applyPreviewAnchor(a){
+  if (!a) return;
+  const pv = $("#preview-pane");
+  if (!pv) return;
+  const sc = currentScroller();
+  if (!sc) return;
+  /* reading from the very top: stay at the very top, never scroll down to line
+     the first heading up with the edge */
+  if (a.atTop){ scrollToPos(sc, 0); return; }
+  const heads = [...pv.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  if (!heads.length) return;
+  let target = heads[a.index];
+  if (!target || target.textContent.trim() !== a.text) target = heads.find(h => h.textContent.trim() === a.text) || null;
+  if (!target) return;
+  const line = sc === pv ? pv.getBoundingClientRect().top : 0;
+  const delta = Math.round(target.getBoundingClientRect().top - line) - a.offset;
+  if (Math.abs(delta) < 2) return;
+  scrollToPos(sc, Math.max(0, scrollPosOf(sc) + delta));
+}
+function capturePreviewAnchor(){
+  const a = computePreviewAnchor();
+  if (!a) return null;
+  anchorPending = a;
+  /* if no render lands (nothing actually changed), never apply this to a much
+     later edit */
+  clearTimeout(capturePreviewAnchor._t);
+  capturePreviewAnchor._t = setTimeout(() => { if (anchorPending === a) anchorPending = null; }, 4000);
+  return a;
+}
+function restorePreviewAnchor(){
+  const a = anchorPending;
+  anchorPending = null;
+  applyPreviewAnchor(a);
+}
+function showFatalError(error){
+  const message = error && error.message ? error.message : String(error || "Unknown render error");
+  renderErrors = [message];
+  pagesEl.innerHTML = '<div class="fatal-error" role="alert"><strong>The preview could not be rendered.</strong>' +
+    escapeHtml(message) + '<br>Your editor content is untouched. Fix the problem above, then edit or reload to render again.</div>';
+  try { updateStats(); } catch(_){}
+}
+function reportRenderError(error){
+  console.error(error);
+  showFatalError(error);
+  try { toast("Render error: " + (error && error.message ? error.message : error)); } catch(_){}
+}
+/* A 3,000-heading sheet takes seconds to paginate; re-running that after every
+   pause turned typing into a slideshow. The debounce now follows the measured
+   cost of the last render: the heavier the sheet, the longer the preview waits
+   for a real pause. Small sheets keep the snappy 220 ms. */
+let renderCostMs = 0;
+function renderDelay(){
+  if (renderCostMs > 2500) return 1400;
+  if (renderCostMs > 1200) return 900;
+  if (renderCostMs > 600) return 450;
+  return 220;
+}
+/* ---------------- Export/print freeze ----------------
+   Opening the browser's print preview emulates a different viewport, which fires
+   this page's own `resize` handlers — and those re-paginate, i.e. they destroy and
+   rebuild the very DOM the print compositor is snapshotting. Nothing may re-render
+   between the hand-off to the browser and the moment its dialog closes, so the
+   whole render pipeline is held still for that window instead of racing it. */
+var printHold = false, printHoldPending = false, printHoldWatchdog = null;
+function holdRenderForPrint(hold){
+  if (hold){
+    if (printHold) return;
+    printHold = true;
+    if (debounce){ clearTimeout(debounce); debounce = null; }   // drop the queued render
+    repaginateQueued = false;
+    renderSequence++;        // any render still awaiting a promise stops at its next checkpoint
+    /* safety valve: if a browser never fires afterprint, the editor must not
+       stay frozen for the rest of the session */
+    clearTimeout(printHoldWatchdog);
+    printHoldWatchdog = setTimeout(() => holdRenderForPrint(false), 120000);
+    return;
+  }
+  if (!printHold) return;
+  printHold = false;
+  clearTimeout(printHoldWatchdog); printHoldWatchdog = null;
+  if (printHoldPending){ printHoldPending = false; queueRender(); }  // sheet went stale while held
+}
+function queueRender(){
+  if (printHold){ printHoldPending = true; return; }   // refresh once, after the print dialog closes
+  clearTimeout(debounce);
+  debounce = setTimeout(async () => {
+    debounce = null;
+    const t0 = (performance && performance.now) ? performance.now() : Date.now();
+    try { await renderNow(); } catch(e) { reportRenderError(e); }
+    const cost = ((performance && performance.now) ? performance.now() : Date.now()) - t0;
+    renderCostMs = Math.round(cost);
+  }, renderDelay());
+}
+async function flushRender(){
+  if (debounce){ clearTimeout(debounce); debounce = null; }
+  await renderNow();
+}
+function queueRepaginate(){
+  if (printHold){ printHoldPending = true; return; }
+  if (repaginateQueued) return; repaginateQueued = true;
+  setTimeout(() => { repaginateQueued = false; queueRender(); }, 60);
+}
+editor.addEventListener("input", () => { saveContent(); histNoteInput(); queueRender(); });
+document.getElementById("controls").addEventListener("input", e => {
+  if (e.target && e.target.id === "opt-zoom") S.zoomMode = "manual";
+  readControls(); queueRender();
+});
+document.getElementById("controls").addEventListener("change", () => { readControls(); queueRender(); });
+window.addEventListener("resize", () => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
+
+/* ---------------- design panel interactions ---------------- */
+function syncHeaderHeight(){
+  const header = $(".app-header");
+  if (header) document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
+}
+function setDesignOpen(open, persist = true){
+  if (document.body.classList.contains("design-closed") === open) capturePreviewAnchor();
+  document.body.classList.toggle("design-closed", !open);
+  const btn = $("#btn-design");
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+  const panel = $("#controls");
+  if (panel) panel.inert = !open;
+  if (persist) {
+    lsSet("cheatsheet-studio.design", open ? "open" : "closed");
+  }
+  requestAnimationFrame(() => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
+}
+$("#btn-design").addEventListener("click", () => {
+  setDesignOpen(document.body.classList.contains("design-closed"));
+});
+const closeDesignBtn = $("#btn-close-design");
+if (closeDesignBtn) closeDesignBtn.addEventListener("click", () => setDesignOpen(false));
+syncHeaderHeight();
+try {
+  const designPref = lsGet("cheatsheet-studio.design");
+  if (designPref === "closed" || (designPref === null && window.matchMedia("(max-width: 1180px)").matches)) {
+    setDesignOpen(false, false);
+  } else if (designPref === "open") {
+    setDesignOpen(true, false);
+  }
+} catch(e) {}
+
+document.querySelectorAll(".segmented").forEach(group => {
+  group.addEventListener("click", e => {
+    const btn = e.target.closest("button[data-value]");
+    if (!btn) return;
+    group.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+    readControls();
+    /* switching to a bundled webfont must not repaginate against the fallback
+       face and then reflow once the real one lands */
+    if (group.id === "seg-fontfamily") ensureSheetFontReady().then(() => queueRender());
+    else queueRender();
+  });
+});
+
+document.querySelectorAll("#sw-sheetbg .swatch[data-value]").forEach(btn => {
+  btn.addEventListener("click", () => setSettings({ sheetBg: btn.dataset.value }, false));
+});
+const sheetBgCustom = $("#opt-sheetbg-custom");
+if (sheetBgCustom) sheetBgCustom.addEventListener("input", () => setSettings({ sheetBg: sheetBgCustom.value }, false));
+
+document.querySelectorAll(".preset-chip").forEach(chip => {
+  chip.addEventListener("click", () => {
+    const preset = STYLE_PRESETS[chip.dataset.preset];
+    if (!preset) return;
+    setSettings({ ...preset });
+    toast(chip.textContent.trim() + " preset applied");
+  });
+});
+
+$("#btn-reset-style").addEventListener("click", async () => {
+  if (!await askConfirm("Reset all design settings to the GPAI defaults? Your content and footer text will be kept.", { title: "Reset the design?", okLabel: "Reset design" })) return;
+  setSettings({ ...defaultSettings, footer: S.footer, zoom: S.zoom, zoomMode: S.zoomMode, uiTheme: S.uiTheme });
+  toast("Design reset to GPAI defaults");
+});
+
+$("#btn-fit").addEventListener("click", () => {
+  setSettings({ zoomMode:"fit", zoom: calculateFitZoom() }, false);
+});
+$("#btn-zoom-100").addEventListener("click", () => setSettings({ zoomMode:"manual", zoom: 1 }, false));
+
+// Floating help/print panels close on outside click or Escape, like menus should.
+document.addEventListener("click", e => {
+  document.querySelectorAll(".help-menu[open], .print-check[open]").forEach(panel => {
+    if (!panel.contains(e.target)) panel.open = false;
+  });
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".help-menu[open], .print-check[open]").forEach(panel => { panel.open = false; });
+});
+
+/* ---------------- insert helpers ---------------- */
+function insertAtCursor(text){
+  commitPendingEdit();              // the typing before this insertion is its own undo step
+  const prev = editor.value;
+  const s = editor.selectionStart ?? editor.value.length, e = editor.selectionEnd ?? s;
+  editor.setRangeText(text, s, e, "end");
+  editor.focus();
+  if (editor.value !== prev) doPush(prev);   // insertion = one undo step
+  committedBase = editor.value;
+  saveContent(); queueRender(); updateHistUI();
+}
+function fileToDataURL(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("Could not read that file."));
+    reader.onabort = () => reject(new Error("Reading that file was cancelled."));
+    try { reader.readAsDataURL(file); } catch(e) { reject(e); }
+  });
+}
+async function handleImageFile(file){
+  if (!file) return;
+  if (!file.type || !file.type.startsWith("image/")){ toast("That file is not an image."); return; }
+  try {
+    askPersistentStorage();
+    let url = await fileToDataURL(file);
+    if (typeof url !== "string" || !url.startsWith("data:")) throw new Error("The browser did not return image data.");
+    url = await fitImageData(url, file.type || "");
+    const alt = (file.name || "image").replace(/\.[^.]+$/,"").replace(/[\[\]]/g,"");
+    await IMG_READY;
+    const id = makeImgId();
+    const stored = await imgPut(id, url);
+    if (stored){
+      // The editor shows a short tag instead of megabytes of base64.
+      insertAtCursor("\n\n![" + alt + "](gnote-img:" + id + ")\n\n");
+      toast("Image stored — a short tag stands for it in the editor");
+    } else {
+      insertAtCursor("\n\n![" + alt + "](" + url + ")\n\n");   // storage unavailable: old inline behaviour
+      toast("Image embedded");
+    }
+  } catch(e) {
+    console.error(e);
+    toast("Could not embed that image: " + (e.message || e));
+  }
+}
+/* Two storage guards for photos on a phone:
+   - ask the browser to keep this origin's data (Safari otherwise evicts it after
+     a week of not being used, and any browser may evict under pressure);
+   - if the photo would not fit in the space that is actually left, scale it down
+     on a canvas before storing it, rather than discovering the quota mid-write. */
+let persistAsked = false;
+function askPersistentStorage(){
+  if (persistAsked) return;
+  persistAsked = true;
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch(_){}
+}
+async function storageHeadroom(){
+  try {
+    if (!navigator.storage || !navigator.storage.estimate) return Infinity;
+    const est = await navigator.storage.estimate();
+    if (!est || !est.quota) return Infinity;
+    return Math.max(0, est.quota - (est.usage || 0));
+  } catch(_) { return Infinity; }
+}
+function loadImageEl(url){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("could not decode that image"));
+    img.src = url;
+  });
+}
+async function fitImageData(url, type){
+  const head = await storageHeadroom();
+  if (!isFinite(head) || url.length * 2.2 <= head) return url;   // fits comfortably
+  try {
+    const img = await loadImageEl(url);
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    if (!w0 || !h0) return url;
+    const png = /^image\/png/i.test(type || "");
+    let maxSide = 1600;
+    for (let attempt = 0; attempt < 3; attempt++){
+      const k = Math.min(1, maxSide / Math.max(w0, h0));
+      const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d");
+      cx.imageSmoothingQuality = "high";
+      if (!png){ cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h); }
+      cx.drawImage(img, 0, 0, w, h);
+      const out = png ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.85);
+      if (!isFinite(head) || out.length * 2.2 <= head) return out;
+      maxSide = Math.round(maxSide * 0.7);
+    }
+    return url;   // nothing helped; the caller still has the fallbacks
+  } catch(_) { return url; }
+}
+function isTextLikeFile(file){
+  if (!file) return false;
+  return (file.type && file.type.startsWith("text/")) || /\.(md|markdown|txt|text)$/i.test(file.name || "");
+}
+async function handleMdFile(file){
+  if (!file) return;
+  if (!isTextLikeFile(file)){
+    toast("Unsupported file: import a .md, .markdown or .txt file, or an image.");
+    return;
+  }
+    try {
+      const text = await extractInlineImages(await file.text()); // imported base64 → stored tags
+      if (editor.value.trim() && !await askConfirm("Replace what is in the editor with this file? Choose Cancel to insert it at the cursor instead.", { title: "Replace the editor?", okLabel: "Replace" })){
+        insertAtCursor("\n\n" + text);
+      } else {
+        applyContentEdit(() => { editor.value = text; });
+        saveContent(); queueRender();
+        if (curNote && curNote.title === "Untitled note"){
+          const t = (file.name || "").replace(/\.[^.]+$/, "").trim();
+          if (t){ curNote.title = t.slice(0, 120); const el = $("#note-title"); if (el) el.value = curNote.title; saveNotesStore(); }
+        }
+        toast("Loaded " + (file.name || "file"));
+      }
+    } catch(e) {
+    console.error(e);
+    toast("Could not read that file: " + (e.message || e));
+  }
+}
+async function handleFiles(files){
+  for (const file of [...(files || [])]){
+    if (file.type && file.type.startsWith("image/")) await handleImageFile(file);
+    else await handleMdFile(file);
+  }
+}
+editor.addEventListener("paste", async ev => {
+  const items = [...(ev.clipboardData?.files || [])];
+  if (items.length){ ev.preventDefault(); await handleFiles(items); }
+});
+function dragHasFiles(e){ return [...(e.dataTransfer?.types || [])].includes("Files"); }
+document.addEventListener("dragover", e => {
+  if (!dragHasFiles(e)) return; // preserve ordinary text drag-and-drop into the textarea
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  document.body.classList.add("dragging");
+});
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+document.addEventListener("dragend", () => document.body.classList.remove("dragging"));
+document.addEventListener("drop", async e => {
+  const files = [...(e.dataTransfer?.files || [])];
+  document.body.classList.remove("dragging");
+  if (!files.length) return; // let the browser handle dropped text normally
+  e.preventDefault();
+  await handleFiles(files);
+});
+
+/* ---------------- buttons ---------------- */
+$("#btn-sample").addEventListener("click", async () => {
+  if (editor.value.trim() && editor.value !== SAMPLE && !await askConfirm("Replace the editor with the Unit-4 sample sheet?", { title: "Load the sample?" })) return;
+  applyContentEdit(() => { editor.value = SAMPLE; });
+  saveContent(); renderNow().catch(reportRenderError); toast("Sample loaded");
+});
+$("#btn-clear").addEventListener("click", async () => {
+  if (!await askConfirm("Clear the editor?", { title: "Clear everything?", okLabel: "Clear", danger: true })) return;
+  applyContentEdit(() => { editor.value = ""; });
+  saveContent(); renderNow().catch(reportRenderError);
+});
+$("#btn-import").addEventListener("click", () => $("#file-md").click());
+$("#file-md").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) handleMdFile(f); });
+$("#btn-image").addEventListener("click", () => $("#file-img").click());
+$("#file-img").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) handleImageFile(f); });
+
+$("#btn-topic").addEventListener("click", () => {
+  const pos = editor.selectionStart ?? 0;
+  const lineStart = editor.value.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+  const lineEndIdx = editor.value.indexOf("\n", pos);
+  const line = editor.value.slice(lineStart, lineEndIdx === -1 ? editor.value.length : lineEndIdx);
+  if (/<!--\s*keep-topic\s*-->/.test(line)){ toast("This line already carries a keep-topic tag."); return; }
+  commitPendingEdit();
+  const prev = editor.value;
+  editor.setRangeText("<" + "!-- keep-topic --" + ">\n", lineStart, lineStart, "end");
+  if (editor.value !== prev) doPush(prev);
+  committedBase = editor.value;
+  saveContent(); queueRender(); updateHistUI();
+  toast("Topic tag added — that section will stay in one column");
+});
+
+/* ---------------- note name, notes library, theme, undo/redo ---------------- */
+const titleInputEl = $("#note-title");
+if (titleInputEl){
+  titleInputEl.addEventListener("change", () => renameCurrent(titleInputEl.value));
+  titleInputEl.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); titleInputEl.blur(); } });
+}
+$("#btn-undo").addEventListener("click", doUndo);
+$("#btn-redo").addEventListener("click", doRedo);
+editor.addEventListener("keydown", e => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey){ e.preventDefault(); doUndo(); }
+  else if ((k === "z" && e.shiftKey) || k === "y"){ e.preventDefault(); doRedo(); }
+});
+
+const notesDlg = $("#notesdlg");
+function renderNotesList(){
+  const list = $("#notes-list");
+  if (!list || !NOTES_STORE) return;
+  list.innerHTML = "";
+  const rows = [...NOTES_STORE.notes].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!rows.length){
+    const empty = document.createElement("div");
+    empty.className = "notes-empty"; empty.textContent = "No notes yet — create one below.";
+    list.appendChild(empty); return;
+  }
+  rows.forEach(n => {
+    const row = document.createElement("div");
+    row.className = "note-row" + (n.id === curNote.id ? " current" : "");
+    const ti = document.createElement("input");
+    ti.className = "note-row-title"; ti.value = n.title; ti.maxLength = 120;
+    ti.setAttribute("aria-label", "Rename note");
+    ti.title = "Rename";
+    ti.addEventListener("change", () => {
+      const t = (ti.value || "").trim().slice(0, 120);
+      if (!t){ ti.value = n.title; return; }
+      n.title = t;
+      if (n === curNote){ const el = $("#note-title"); if (el) el.value = t; }
+      saveNotesStore();

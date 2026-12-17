@@ -417,6 +417,30 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 dialog#errors{border:1px solid var(--line);border-radius:20px;max-width:min(680px,94vw);padding:22px 24px;box-shadow:var(--shadow);color:var(--ink)}
 dialog#askdlg{border:1px solid var(--line);border-radius:18px;max-width:min(440px,92vw);width:100%;padding:0;box-shadow:var(--shadow)}
 dialog#askdlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px)}
+/* ---- cloud (Supabase) sign-in + account panel ---- */
+dialog#clouddlg{border:1px solid var(--line);border-radius:18px;max-width:min(460px,92vw);width:100%;padding:0;box-shadow:var(--shadow)}
+dialog#clouddlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px)}
+.cloud-card{padding:20px 22px 18px}
+.cloud-card h2{margin:0 0 6px;font-size:17px}
+.cloud-lede{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.cloud-field{display:block;margin:0 0 10px}
+.cloud-field span{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2);margin-bottom:4px}
+.cloud-field input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2,#fff);color:var(--ink);font:inherit;font-size:13.5px}
+.cloud-field input:focus{outline:2px solid var(--accent,#f7b955);outline-offset:1px}
+.cloud-err{margin:2px 0 10px;font-size:12.5px;color:#a3281c;font-weight:600}
+.cloud-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px}
+.cloud-google{width:100%;margin-top:10px;justify-content:center}
+.cloud-acct{display:flex;gap:11px;align-items:center;margin:2px 0 12px}
+.cloud-acct img{width:38px;height:38px;border-radius:50%;border:1px solid var(--line)}
+.cloud-avatar{width:38px;height:38px;border-radius:50%;background:var(--accent,#f7b955);color:#171310;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px}
+.cloud-acct b{display:block;font-size:13.5px}
+.cloud-acct span{display:block;font-size:12px;color:var(--ink-2);word-break:break-all}
+.cloud-counts{font-size:12.5px;color:var(--ink-2);margin:0 0 12px;line-height:1.6}
+.cloud-row{display:flex;gap:8px;flex-wrap:wrap}
+#cloud-state{cursor:pointer}
+#cloud-state[data-state="sync"]{opacity:.75}
+#cloud-state[data-state="error"],#cloud-state[data-state="asleep"]{color:#a3281c;font-weight:650}
+#cloud-state[data-state="idle"]{color:var(--ink-2)}
 .ask-card{padding:20px 22px 16px;display:flex;flex-direction:column;gap:10px}
 .ask-card h2{margin:0;font-size:15px;line-height:1.3;color:var(--ink)}
 .ask-card p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
@@ -794,6 +818,11 @@ body.outline-closed .outline-pane{display:none}
       <span class="btn-label">Notes</span>
     </button>
 
+    <button class="btn" id="btn-cloud" title="Sign in to sync your notes across devices" aria-haspopup="dialog">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M7.5 18.5h9a3.75 3.75 0 0 0 .42-7.48A5.75 5.75 0 0 0 6.4 10.4a4.05 4.05 0 0 0 1.1 8.1Z"/></svg>
+      <span class="btn-label">Cloud</span>
+    </button>
+
     <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
       <svg class="icon" viewBox="0 0 24 24"><path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6 8.9 8.9 0 1 0 20.4 14.6Z"/></svg>
     </button>
@@ -941,6 +970,7 @@ $$\vec{F}=m\vec{a}$$
       <span class="dot" id="save-dot" aria-hidden="true"></span>
       <span id="save-state" role="status">Saved in this browser · Paste or drop images &amp; .md files</span>
       <span id="net-state" class="net-pill" hidden>Offline — everything still works</span>
+      <span id="cloud-state" class="net-pill" role="status" data-state="off" title="Cloud sync" hidden></span>
       <span class="editor-meta" id="editor-meta">0 lines</span>
     </div>
   </section>
@@ -1246,6 +1276,48 @@ $$\vec{F}=m\vec{a}$$
     </div>
   </form>
 </dialog>
+<dialog id="clouddlg" aria-labelledby="clouddlg-title">
+  <form method="dialog" class="ask-card cloud-card">
+    <h2 id="clouddlg-title">Sync your notes</h2>
+
+    <div id="cloud-signedout">
+      <p class="cloud-lede">Sign in and your notes, images and links follow you to any
+        device. There is no server of ours — your data lives in your own Supabase project,
+        and the app keeps working with no connection at all.</p>
+      <label class="cloud-field"><span>Email</span>
+        <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" placeholder="you@example.com">
+      </label>
+      <label class="cloud-field"><span>Password</span>
+        <input id="cloud-pass" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+      </label>
+      <p class="cloud-err" id="cloud-err" role="alert" hidden></p>
+      <div class="cloud-actions">
+        <button type="button" class="btn small ghost" id="cloud-close">Close</button>
+        <button type="button" class="btn small" id="cloud-signup">Create account</button>
+        <button type="button" class="btn small primary" id="cloud-signin">Sign in</button>
+      </div>
+      <button type="button" class="btn small cloud-google" id="cloud-google" hidden>Continue with Google</button>
+      <p class="cloud-lede" id="cloud-google-note" style="margin-top:10px" hidden></p>
+    </div>
+
+    <div id="cloud-signedin" hidden>
+      <div class="cloud-acct">
+        <div id="cloud-avatar" class="cloud-avatar" aria-hidden="true"></div>
+        <div><b id="cloud-name"></b><span id="cloud-acct-email"></span></div>
+      </div>
+      <p class="cloud-counts" id="cloud-counts"></p>
+      <div class="cloud-row">
+        <button type="button" class="btn small" id="cloud-syncnow">Sync now</button>
+        <button type="button" class="btn small" id="cloud-exportall">Export all</button>
+        <button type="button" class="btn small" id="cloud-restoreall">Restore all</button>
+        <button type="button" class="btn small ghost" id="cloud-close2">Close</button>
+        <button type="button" class="btn small danger" id="cloud-signout">Sign out</button>
+      </div>
+      <input type="file" id="cloud-restore-file" accept=".json,application/json" hidden>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="errors">
   <h3 style="margin-top:0">Rendering problems</h3>
   <p style="font-size:13px;color:#555">These formulas/items could not be rendered cleanly. Fix them in the editor — usually an unclosed <code>$</code>, a missing brace, or a LaTeX command KaTeX doesn't support.</p>
@@ -1257,6 +1329,9 @@ $$\vec{F}=m\vec{a}$$
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/katex.min.js"></script>
+<!-- Cloud storage (Supabase). Optional by design: if this file is missing the
+     whole app still runs exactly as before, local-only. -->
+<script src="vendor/supabase.min.js"></script>
 <script>
 "use strict";
 /* ================================================================
@@ -1277,7 +1352,7 @@ let repaginateQueued = false;
 let storageWarningShown = false;
 
 function lsGet(key){
-  try { return localStorage.getItem(key); } catch(e) { return null; }
+  try { return localStorage.getItem(nsKey(key)); } catch(e) { return null; }
 }
 /* Autosave failures must never be silent: the old code said "Saved in this
    browser" no matter what, so a full storage quota could lose a whole note on
@@ -1299,7 +1374,7 @@ function setSaveState(ok){
 }
 function lsSet(key, value, warnOnFailure = false){
   try {
-    localStorage.setItem(key, value);
+    localStorage.setItem(nsKey(key), value);
     if (warnOnFailure) setSaveState(true);
     return true;
   } catch(e) {
@@ -1350,6 +1425,36 @@ function saveContent(){
    `cs-studio:history:v1`. Everything is plain localStorage = synchronous,
    so nothing is ever pending when the tab reloads or the browser closes. */
 const LS_NOTES = "cs-studio:notes:v1", LS_HISTORY = "cs-studio:history:v1", LS_IMAGES = "cs-studio:images:v1";
+
+/* ---------------- profiles: whose work is this browser showing? ----------------
+   These four keys used to be one shared set for the whole browser. That was safe
+   across tabs but not across accounts: sign out of one Google account, sign into
+   another on the same machine, and the second person booted straight into the
+   first person's notes — and the next autosave would have uploaded them into the
+   wrong account. So every account-scoped key now carries a namespace suffix.
+
+   PROFILE is "" for the signed-out profile, which maps to the historical bare
+   key — an upgrade therefore adopts whatever is already stored with no migration
+   and no risk. Design settings, dark mode and panel state deliberately stay
+   per-browser (they are device preferences, not work), which is also why the
+   first-paint script at the top of <body> needs no change. */
+const PROFILE_KEY = "cs-studio:profile";
+const ACCOUNT_SCOPED = new Set([LS_CONTENT, LS_NOTES, LS_HISTORY, LS_IMAGES]);
+let PROFILE = "";
+try { PROFILE = String(localStorage.getItem(PROFILE_KEY) || ""); } catch(_){ PROFILE = ""; }
+function nsKey(key){
+  /* defensive: if this is ever reached before the block above has run, fall back
+     to the bare key rather than throwing inside a storage read */
+  try { return (PROFILE && ACCOUNT_SCOPED.has(key)) ? key + "::" + PROFILE : key; }
+  catch(_){ return key; }
+}
+function setProfile(id){
+  PROFILE = String(id || "");
+  try {
+    if (PROFILE) localStorage.setItem(PROFILE_KEY, PROFILE);
+    else localStorage.removeItem(PROFILE_KEY);
+  } catch(_){}
+}
 const HIST_MAX = 3;               // up to 3 undo steps and 3 redo steps, persisted
 let NOTES_STORE = null;           // {v:1,current:noteId,notes:[{id,title,content,created,updated}]}
 let curNote = null;               // the open note object (a reference inside NOTES_STORE)
@@ -1429,7 +1534,12 @@ function saveNotesStore(){
   }
   const out = JSON.stringify(NOTES_STORE);
   if (out === lastNotesRaw) return;
-  if (lsSet(LS_NOTES, out, true)) lastNotesRaw = out;
+  if (lsSet(LS_NOTES, out, true)){
+    lastNotesRaw = out;
+    /* the local write is the source of truth; the cloud is told afterwards and
+       never blocks it. No-op when signed out. */
+    try { cloudMarkDirty(curNote && curNote.id); } catch(_){}
+  }
 }
 function scheduleNotesSave(){
   if (notesSaveTimer) return;
@@ -1489,6 +1599,7 @@ function deleteNote(id){
     else createNote();
   }
   delete HIST_STORE[id];   // after any switch, so no orphan entry is re-created
+  try { cloudMarkDeleted(id); } catch(_){}   // tombstone, so the delete reaches other devices
   saveNotesStore(); persistHistory();
 }
 function renameCurrent(raw){
@@ -1632,6 +1743,15 @@ const IMAGE_REF = /(!\[[^\]\n]*\]\()gnote-img:([A-Za-z0-9_-]{1,64})\)/g;
 const DATA_URI_IMG = /(!\[[^\]\n]*\]\()(data:image\/[a-z0-9.+_-]+;base64,[A-Za-z0-9+/=]+)\)/gi;
 const IMG_MAP = new Map();
 let imgBackend = "idb", imgDb = null;
+/* The IndexedDB store is shared by every profile on this browser, so the record
+   key carries the profile: "<profile>:<image id>". A bare id with no colon is the
+   signed-out profile's, which is what an upgrading install already has. IMG_MAP
+   itself is always keyed by the bare id — only one profile is ever loaded. */
+function imgRowKey(id){ return PROFILE ? PROFILE + ":" + id : String(id); }
+function imgRowSplit(key){
+  const s = String(key), i = s.indexOf(":");
+  return i < 0 ? { profile: "", id: s } : { profile: s.slice(0, i), id: s.slice(i + 1) };
+}
 function imgIdbOpen(){
   return new Promise((resolve, reject) => {
     let req;
@@ -1655,7 +1775,7 @@ function imgIdbPut(db, id, data){
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction("images", "readwrite");
-      tx.objectStore("images").put({ id, data });
+      tx.objectStore("images").put({ id: imgRowKey(id), data });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error("write aborted"));
@@ -1673,7 +1793,13 @@ async function imgStoreInit(){
     const race = p => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("storage timeout")), 2500))]);
     const db = await race(imgIdbOpen());
     const rows = await race(imgIdbAll(db));
-    rows.forEach(r => { if (r && typeof r.id === "string" && typeof r.data === "string") IMG_MAP.set(r.id, r.data); });
+    /* One store holds every profile's bytes, so adopt only this profile's rows —
+       the previous account's pictures must never appear in the next one's sheet. */
+    rows.forEach(r => {
+      if (!r || typeof r.id !== "string" || typeof r.data !== "string") return;
+      const parts = imgRowSplit(r.id);
+      if (parts.profile === PROFILE) IMG_MAP.set(parts.id, r.data);
+    });
     imgDb = db; imgBackend = "idb";
   } catch(e){
     imgDb = null; imgBackend = "ls";   // file:// and blocked-storage browsers still work via localStorage
@@ -1681,7 +1807,14 @@ async function imgStoreInit(){
     Object.entries(dump).forEach(([id, data]) => { if (typeof data === "string") IMG_MAP.set(id, data); });
   }
 }
-const IMG_READY = imgStoreInit();
+let IMG_READY = imgStoreInit();
+/* Switching account re-reads the store for the new profile. IMG_MAP is cleared
+   first so nothing from the previous account can survive into the new sheet. */
+function imgReloadForProfile(){
+  IMG_MAP.clear();
+  IMG_READY = imgStoreInit();
+  return IMG_READY;
+}
 function makeImgId(){
   let id;
   do { id = "i" + Math.random().toString(36).slice(2, 10); } while (IMG_MAP.has(id));
@@ -1713,7 +1846,7 @@ function imgMemTrim(keep){
 function imgIdbGet(db, id){
   return new Promise((resolve, reject) => {
     try {
-      const rq = db.transaction("images", "readonly").objectStore("images").get(id);
+      const rq = db.transaction("images", "readonly").objectStore("images").get(imgRowKey(id));
       rq.onsuccess = () => resolve(rq.result && rq.result.data);
       rq.onerror = () => reject(rq.error);
     } catch(e){ reject(e); }
@@ -1728,10 +1861,14 @@ async function imgEnsure(ids){
       try { const d = await imgIdbGet(imgDb, id); if (typeof d === "string") IMG_MAP.set(id, d); } catch(_){}
     }
   }
+  /* Whatever the browser store did not have may exist in the cloud — this is how
+     a second device gets its pictures. No-op when signed out. */
+  try { await cloudEnsureImages(ids); } catch(_){}
   imgMemTrim(new Set(ids));
 }
 async function imgPut(id, data){
   IMG_MAP.set(id, data);
+  try { queueImageUpload(id, data); } catch(_){}   // fire-and-forget; local store stays the truth
   imgMemTrim(new Set(imgIdsIn(editor.value)));
   if (imgBackend === "idb" && imgDb){
     try { await imgIdbPut(imgDb, id, data); return true; }
@@ -3787,12 +3924,882 @@ function toast(msg){
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
+/* ===================== cloud sync (Supabase) =====================
+   The browser stores stay the live copy: typing, undo, rendering, Export and
+   offline editing all work exactly as they did before this existed, and nothing
+   here can block them. The cloud is a mirror that is pushed after a short idle
+   debounce and pulled on sign-in, on boot, when the connection returns and when
+   another device changes something (Realtime).
+
+   Three rules keep it safe:
+     1. Signed out, offline, or with the cloud unreachable, the app is the old
+        app. Every entry point below starts by checking and then returns.
+     2. A write carries the server revision it was based on (`rev`). If the
+        server has moved on, the write affects 0 rows and we reconcile instead of
+        clobbering — the losing version is kept as a separate note, never lost.
+     3. Deletes are tombstones. Without one, the other device would simply
+        re-upload its copy and the note would come back.
+
+   Per-account isolation lives in the profile namespacing above: each account has
+   its own local namespace, so switching accounts on one browser cannot show or
+   upload the previous person's notes. */
+const CLOUD_CFG = {
+  url: "https://sqknldphrozmkimneioh.supabase.co",
+  /* The publishable key is public by design — it ships in this file. It grants
+     nothing on its own: Row Level Security limits every request to the signed-in
+     account's own rows. Never put a secret key here. */
+  key: "sb_publishable_OlLqCIbS5Jt7NGY-uN23Kg_5IFyf_nk",
+  bucket: "gnote-images",
+  /* Flipped to true once the owner has finished CLOUD.md §4 (Google OAuth client
+     pasted into the Supabase dashboard). Until then the button stays hidden and
+     email + password sign-in works with no further setup. */
+  google: false,
+};
+const LS_PENDING = "cs-studio:pending:v1";   // unsent changes, so a reload cannot lose them
+const LS_IMGCACHE = "cs-studio:cloudimg:v1"; // image ids known to exist in the bucket
+const ADOPT_FLAG = "cs-studio:local-adopted"; // which account claimed the pre-account notes
+try { ACCOUNT_SCOPED.add(LS_PENDING); ACCOUNT_SCOPED.add(LS_IMGCACHE); } catch(_){}
+
+let SB = null;
+let CLOUD_ON = false;
+let CLOUD_USER = null;
+let CLOUD_NOTE = "";                 // why we are not syncing, in plain words
+const DIRTY = new Set();             // note ids with local edits not yet pushed
+const DEAD = new Set();              // note ids deleted locally, tombstone not yet pushed
+const REV = new Map();               // note id -> last server revision we saw
+let pushing = false, pulling = false, pushTimer = null, pullTimer = null, rtChannel = null;
+let cloudBooted = false, imgCloudIds = null;
+
+function cloudReady(){
+  if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud library did not load."; return false; }
+  if (!CLOUD_CFG.url || !CLOUD_CFG.key) return false;
+  if (!SB){
+    try {
+      SB = supabase.createClient(CLOUD_CFG.url, CLOUD_CFG.key, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
+                storageKey: "gnote.cloud.auth" },
+        realtime: { params: { eventsPerSecond: 2 } },
+      });
+    } catch(e){ CLOUD_NOTE = "Cloud client failed to start."; return false; }
+  }
+  return !!SB;
+}
+function cloudStatus(){ return CLOUD_ON ? "on" : "off"; }
+
+/* ---------------- status line ----------------
+   A separate element from #save-state on purpose: that one reports the truth
+   about local storage and must never be overwritten by cloud chatter. */
+function setCloudStatus(kind, text){
+  const el = document.getElementById("cloud-state");
+  if (!el) return;
+  const labels = {
+    off:   text || (CLOUD_NOTE ? "Cloud: " + CLOUD_NOTE : "Not signed in — saved in this browser only"),
+    sync:  "Syncing…",
+    idle:  text || ("Synced" + (CLOUD_USER ? " · " + CLOUD_USER.email : "")),
+    queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
+    error: text || "Cloud unreachable — your work is safe in this browser",
+    asleep:"Cloud storage is asleep — open the Supabase dashboard and press Resume",
+  };
+  el.textContent = labels[kind] || labels.off;
+  el.dataset.state = kind;
+  /* If the cloud library never loaded (an old offline copy, a blocked script)
+     the pill stays out of the way entirely — the app is simply the local app. */
+  try { el.hidden = !cloudReady(); } catch(_){ el.hidden = true; }
+}
+function cloudNote(msg){ CLOUD_NOTE = String(msg || ""); }
+
+/* ---------------- session ---------------- */
+function describeUser(u){
+  const meta = (u && (u.user_metadata || {})) || {};
+  return {
+    id: u.id,
+    email: u.email || meta.email || "signed in",
+    name: meta.full_name || meta.name || (u.email || "").split("@")[0] || "you",
+    avatar: meta.avatar_url || "",
+  };
+}
+async function adoptSession(session, reason){
+  if (!session || !session.user){
+    CLOUD_ON = false; CLOUD_USER = null;
+    cloudNote(reason || "");
+    DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null;
+    unsubscribeRealtime();
+    setCloudStatus("off");
+    renderCloudUI();
+    return;
+  }
+  const u = describeUser(session.user);
+  CLOUD_ON = true; CLOUD_USER = u; cloudNote("");
+  if (PROFILE !== u.id){
+    /* First load for this account on this browser: switch the whole local
+       namespace over before reading or writing anything else. */
+    setProfile(u.id);
+    await seedProfileFromCloud();   // before initNotes(), or the sample note syncs up as a stray
+    reloadForProfile();
+    loadPending();
+    await maybeAdoptLocalNotes();
+  }
+  setCloudStatus("sync");
+  renderCloudUI();
+  await cloudPull();
+  await cloudPush();
+  subscribeRealtime();
+  setCloudStatus(DIRTY.size || DEAD.size ? "queue" : "idle");
+  startPullHeartbeat();
+}
+/* Seed a brand-new local namespace straight from the cloud BEFORE initNotes()
+   runs. Without this, a second device would find an empty store, create the
+   built-in sample sheet, and then sync that sample up as a stray note. */
+async function seedProfileFromCloud(){
+  if (!CLOUD_ON || !cloudReady()) return false;
+  try {
+    if (parseNotesStore(lsGet(LS_NOTES))) return false;    // this device already has notes
+    const { data: rows, error } = await SB.from("notes")
+      .select("id,title,content,created,updated,rev,deleted")
+      .eq("deleted", false).order("updated", { ascending: false }).limit(3000);
+    if (error || !rows || !rows.length) return false;
+    rows.forEach(r => REV.set(r.id, r.rev));
+    const store = { v: 1, current: rows[0].id, notes: rows.map(r => ({
+      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
+    const raw = JSON.stringify(store);
+    lsSet(LS_NOTES, raw, false);
+    lastNotesRaw = raw;
+    return true;
+  } catch(e){ console.error("seed from cloud:", e); return false; }
+}
+/* Re-read every local store for the profile now in effect. */
+function reloadForProfile(){
+  try { imgReloadForProfile(); } catch(_){}
+  try { initNotes(); } catch(e){ console.error(e); }
+  try { HIST_STORE = loadHistoryStore(); } catch(_){ HIST_STORE = {}; }
+  committedBase = editor.value;
+  try { updateHistUI(); } catch(_){}
+  try { renderNotesList(); } catch(_){}
+  const t = $("#note-title"); if (t && curNote) t.value = curNote.title;
+  renderNow().catch(reportRenderError);
+}
+/* One-time: the notes that were already in this browser before anyone signed in
+   are moved into the first account that signs in. They are copied, never
+   deleted — signing out still shows them — and the flag stops a second account
+   from adopting the same notes. */
+async function maybeAdoptLocalNotes(){
+  try {
+    let claimed = "";
+    try { claimed = String(localStorage.getItem(ADOPT_FLAG) || ""); } catch(_){}
+    if (claimed) return;
+    const raw = readRawKey(LS_NOTES, "");            // the signed-out profile
+    const local = parseNotesStore(raw);
+    if (!local || !local.notes.length){ markAdopted(); return; }
+    const { count } = await SB.from("notes").select("id", { count: "exact", head: true }).eq("deleted", false);
+    if (count && count > 0){ markAdopted(); return; } // this account already has its own notes
+    const moved = [];
+    for (const n of local.notes){
+      if (!n || typeof n.id !== "string") continue;
+      if (NOTES_STORE && !NOTES_STORE.notes.some(x => x.id === n.id)) NOTES_STORE.notes.push(n);
+      moved.push(n.id);
+    }
+    if (!moved.length){ markAdopted(); return; }
+    if (NOTES_STORE && (!curNote || !NOTES_STORE.notes.some(x => x.id === curNote.id))){
+      curNote = NOTES_STORE.notes[0]; NOTES_STORE.current = curNote.id;
+      editor.value = curNote.content; committedBase = curNote.content;
+      writeMirror(curNote.content);
+      const t = $("#note-title"); if (t) t.value = curNote.title;
+    }
+    moved.forEach(id => DIRTY.add(id));
+    saveNotesStore(); renderNotesList(); persistPending();
+    markAdopted();
+    /* their pictures came with them */
+    try { await adoptLocalImages(local.notes); } catch(_){}
+    reloadForProfile();
+    toast(moved.length + " note(s) stored in this browser were moved into your account.");
+  } catch(e){ console.error("adopt local notes:", e); }
+}
+function markAdopted(){
+  try { if (CLOUD_USER) localStorage.setItem(ADOPT_FLAG, CLOUD_USER.id); } catch(_){}
+}
+function readRawKey(key, profile){
+  try { return localStorage.getItem(profile ? key + "::" + profile : key); } catch(_){ return null; }
+}
+async function adoptLocalImages(notes){
+  /* Copy the signed-out profile's image bytes into this account's namespace and
+     queue them for upload, so adopted notes do not arrive with broken pictures. */
+  const ids = new Set();
+  (notes || []).forEach(n => imgIdsIn(n && n.content).forEach(i => ids.add(i)));
+  if (!ids.size) return;
+  const rawDump = readRawKey(LS_IMAGES, "");
+  let dump = {};
+  try { dump = JSON.parse(rawDump || "{}") || {}; } catch(_){ dump = {}; }
+  for (const id of ids){
+    let data = null;
+    if (typeof dump[id] === "string") data = dump[id];
+    else {
+      try {
+        const db = await openOtherProfileDb();
+        if (db) data = await imgIdbGetRaw(db, id);
+      } catch(_){}
+    }
+    if (typeof data !== "string") continue;
+    IMG_MAP.set(id, data);
+    try { if (imgDb) await imgIdbPut(imgDb, id, data); } catch(_){}
+    queueImageUpload(id, data);
+  }
+}
+function openOtherProfileDb(){
+  return new Promise((resolve) => {
+    try {
+      const rq = indexedDB.open("gnote-images", 1);
+      rq.onsuccess = () => resolve(rq.result);
+      rq.onerror = () => resolve(null);
+      rq.onblocked = () => resolve(null);
+    } catch(_){ resolve(null); }
+  });
+}
+function imgIdbGetRaw(db, bareId){
+  /* read a signed-out-profile row (bare id) while a different profile is active */
+  return new Promise((resolve) => {
+    try {
+      const rq = db.transaction("images", "readonly").objectStore("images").get(bareId);
+      rq.onsuccess = () => resolve(rq.result && rq.result.data);
+      rq.onerror = () => resolve(null);
+    } catch(_){ resolve(null); }
+  });
+}
+
+/* ---------------- auth entry points ---------------- */
+async function cloudSignIn(email, password){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { data, error } = await SB.auth.signInWithPassword({ email: String(email).trim(), password: String(password) });
+  if (error) throw new Error(friendlyAuthError(error));
+  await adoptSession(data.session);
+  return data.user;
+}
+async function cloudSignUp(email, password){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { data, error } = await SB.auth.signUp({ email: String(email).trim(), password: String(password) });
+  if (error) throw new Error(friendlyAuthError(error));
+  if (!data.session) throw new Error("Check your email to confirm the address, then sign in.");
+  await adoptSession(data.session);
+  return data.user;
+}
+async function cloudSignInGoogle(){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { error } = await SB.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } },
+  });
+  if (error) throw new Error(friendlyAuthError(error));
+}
+async function cloudSignOut(){
+  const had = CLOUD_USER;
+  try { if (SB) await SB.auth.signOut(); } catch(_){}
+  /* Local namespace first, then the credential: a hanging request must never be
+     able to write into the account we just left. */
+  CLOUD_ON = false; CLOUD_USER = null;
+  DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null;
+  unsubscribeRealtime(); stopPullHeartbeat();
+  setProfile("");
+  reloadForProfile();
+  loadPending();
+  cloudNote("");
+  setCloudStatus("off", "Signed out — showing the notes stored in this browser");
+  renderCloudUI();
+  if (had) toast("Signed out of " + had.email + ". Their notes stay in the cloud.");
+}
+function friendlyAuthError(err){
+  const m = String((err && (err.message || err)) || "Sign-in failed.");
+  if (/invalid login credentials/i.test(m)) return "That email and password do not match.";
+  if (/email not confirmed/i.test(m)) return "That address is not confirmed yet.";
+  if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
+  if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
+  if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
+  if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
+  return m;
+}
+
+/* ---------------- pending queue (survives a reload) ---------------- */
+function persistPending(){
+  try { lsSet(LS_PENDING, JSON.stringify({ dirty: [...DIRTY], dead: [...DEAD] }), false); } catch(_){}
+}
+function loadPending(){
+  DIRTY.clear(); DEAD.clear();
+  try {
+    const p = JSON.parse(lsGet(LS_PENDING) || "{}");
+    if (p && Array.isArray(p.dirty)) p.dirty.forEach(x => typeof x === "string" && DIRTY.add(x));
+    if (p && Array.isArray(p.dead)) p.dead.forEach(x => typeof x === "string" && DEAD.add(x));
+  } catch(_){}
+}
+
+/* ---------------- push ---------------- */
+function rowOf(n){
+  return {
+    id: n.id,
+    title: String(n.title || "Untitled note").slice(0, 120),
+    content: String(n.content == null ? "" : n.content),
+    created: Number.isFinite(+n.created) ? +n.created : Date.now(),
+    updated: Number.isFinite(+n.updated) ? +n.updated : Date.now(),
+  };
+}
+function cloudMarkDirty(id){
+  if (!CLOUD_ON || !id) return;
+  DIRTY.add(id); DEAD.delete(id);
+  persistPending();
+  schedulePush();
+}
+function cloudMarkDeleted(id){
+  if (!CLOUD_ON || !id) return;
+  DEAD.add(id); DIRTY.delete(id);
+  persistPending();
+  schedulePush();
+}
+function schedulePush(){
+  if (!CLOUD_ON) return;
+  clearTimeout(pushTimer);
+  setCloudStatus("sync");
+  pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 2200);
+}
+async function cloudPush(){
+  if (!CLOUD_ON || !cloudReady() || pushing) return false;
+  if (!DIRTY.size && !DEAD.size) return true;
+  if (navigator.onLine === false){ setCloudStatus("queue"); return false; }
+  pushing = true;
+  setCloudStatus("sync");
+  let ok = true;
+  try {
+    for (const id of [...DEAD]){
+      const known = REV.get(id);
+      const q = SB.from("notes").update({ deleted: true, updated: Date.now(), ...(known ? { rev: known + 1 } : {}) })
+                  .eq("id", id);
+      const { data, error } = await (known ? q.eq("rev", known).select("rev") : q.select("rev"));
+      if (error){ if (!isMissingRow(error)) { handleCloudError(error); ok = false; } }
+      else if (data && data.length){ REV.set(id, data[0].rev); DEAD.delete(id); }
+      else { DEAD.delete(id); }              // nothing on the server to tombstone
+      persistPending();
+    }
+    for (const id of [...DIRTY]){
+      const n = NOTES_STORE && NOTES_STORE.notes.find(x => x.id === id);
+      if (!n){ DIRTY.delete(id); continue; }
+      if (!await pushNote(n)) ok = false;
+      persistPending();
+      /* ~3 writes/second is the ceiling Google/Supabase impose on sustained
+         writes; a short gap keeps a burst of edits well inside it. */
+      await new Promise(r => setTimeout(r, 120));
+    }
+  } catch(e){ handleCloudError(e); ok = false; }
+  finally {
+    pushing = false;
+    persistPending();
+    setCloudStatus(ok ? "idle" : (DIRTY.size || DEAD.size ? "queue" : "error"));
+  }
+  return ok;
+}
+async function pushNote(n){
+  const row = rowOf(n);
+  let known = REV.get(n.id);
+  if (known === undefined){
+    const { data, error } = await SB.from("notes").select("rev, updated, deleted").eq("id", n.id).maybeSingle();
+    if (error){ handleCloudError(error); return false; }
+    if (data){ REV.set(n.id, data.rev); known = data.rev; }
+  }
+  if (known === undefined){
+    const { data, error } = await SB.from("notes")
+      .insert({ ...row, rev: 1, deleted: false }).select("rev");
+    if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+    if (error && isUniqueViolation(error)){
+      const again = await SB.from("notes").select("rev").eq("id", n.id).maybeSingle();
+      if (again.data){ REV.set(n.id, again.data.rev); return pushNote(n); }
+    }
+    if (error) handleCloudError(error);
+    return false;
+  }
+  const { data, error } = await SB.from("notes")
+    .update({ ...row, rev: known + 1, deleted: false }).eq("id", n.id).eq("rev", known).select("rev");
+  if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+  if (error){ handleCloudError(error); return false; }
+  return resolveConflict(n);              // 0 rows: the server moved on under us
+}
+/* The server has a different revision. Whoever is newer wins the note; the other
+   version is kept as its own note so nothing is ever silently destroyed. */
+async function resolveConflict(n){
+  const { data: remote, error } = await SB.from("notes")
+    .select("id,title,content,created,updated,rev,deleted").eq("id", n.id).maybeSingle();
+  if (error){ handleCloudError(error); return false; }
+  if (!remote){ REV.delete(n.id); return pushNote(n); }
+  REV.set(n.id, remote.rev);
+  if (remote.content === n.content && remote.title === n.title){
+    DIRTY.delete(n.id); applyRemoteNote(remote); return true;
+  }
+  if ((+remote.updated || 0) >= (+n.updated || 0)){
+    const stampTxt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const copy = makeNote((n.title || "Untitled note") + " (unsent edits " + stampTxt + ")", n.content);
+    copy.created = +n.created || Date.now(); copy.updated = Date.now();
+    NOTES_STORE.notes.push(copy);
+    DIRTY.add(copy.id);
+    applyRemoteNote(remote);
+    saveNotesStore(); renderNotesList(); persistPending();
+    toast("Another device had newer changes for “" + (n.title || "this note") + "” — your version was kept as a separate note.");
+    return true;
+  }
+  const { data, error: e2 } = await SB.from("notes")
+    .update({ ...rowOf(n), rev: remote.rev + 1, deleted: false }).eq("id", n.id).eq("rev", remote.rev).select("rev");
+  if (!e2 && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+  if (e2) handleCloudError(e2);
+  return false;
+}
+function applyRemoteNote(r){
+  if (!NOTES_STORE || !r) return;
+  const mine = NOTES_STORE.notes.find(x => x.id === r.id);
+  const incoming = { id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated };
+  if (mine) Object.assign(mine, incoming); else NOTES_STORE.notes.push(incoming);
+  if (curNote && curNote.id === r.id && !DIRTY.has(r.id)){
+    curNote.content = incoming.content; curNote.title = incoming.title; curNote.updated = incoming.updated;
+    if (editor.value !== incoming.content){
+      editor.value = incoming.content; committedBase = incoming.content;
+      writeMirror(incoming.content);
+      const t = $("#note-title"); if (t) t.value = incoming.title;
+    }
+  }
+}
+
+/* ---------------- pull ---------------- */
+async function cloudPull(){
+  if (!CLOUD_ON || !cloudReady() || pulling) return false;
+  if (navigator.onLine === false) return false;
+  pulling = true;
+  try {
+    const { data: rows, error } = await SB.from("notes")
+      .select("id,title,content,created,updated,rev,deleted")
+      .order("updated", { ascending: false }).limit(3000);
+    if (error){ handleCloudError(error); return false; }
+    if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+    const editingId = curNote && curNote.id;
+    (rows || []).forEach(r => REV.set(r.id, r.rev));
+    /* tombstones from another device remove the note here too — unless this
+       device has unsent edits to it, in which case the push will reconcile */
+    const gone = new Set((rows || []).filter(r => r.deleted).map(r => r.id));
+    if (gone.size){
+      NOTES_STORE.notes = NOTES_STORE.notes.filter(n => !gone.has(n.id) || DIRTY.has(n.id));
+      if (editingId && gone.has(editingId) && !DIRTY.has(editingId)){
+        curNote = NOTES_STORE.notes[0] || null;
+        if (!curNote){ curNote = makeNote("Untitled note", ""); NOTES_STORE.notes.push(curNote); }
+        NOTES_STORE.current = curNote.id;
+        editor.value = curNote.content; committedBase = curNote.content;
+        writeMirror(curNote.content);
+        const t = $("#note-title"); if (t) t.value = curNote.title;
+      }
+    }
+    const remote = { v: 1, current: NOTES_STORE.current, notes: (rows || []).filter(r => !r.deleted).map(r => ({
+      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
+    if (remote.notes.length){
+      NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
+      curNote = NOTES_STORE.notes.find(n => n.id === editingId) ||
+                NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || curNote || NOTES_STORE.notes[0];
+      if (curNote){
+        NOTES_STORE.current = curNote.id;
+        const fresh = remote.notes.find(r => r.id === curNote.id);
+        if (fresh && !DIRTY.has(curNote.id) && editor.value !== fresh.content){
+          editor.value = fresh.content; committedBase = fresh.content;
+          curNote.content = fresh.content; curNote.title = fresh.title;
+          writeMirror(fresh.content);
+          const t = $("#note-title"); if (t) t.value = fresh.title;
+        }
+      }
+      HIST_STORE = pruneHistory(HIST_STORE, NOTES_STORE);
+      lastNotesRaw = JSON.stringify(NOTES_STORE);
+      try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+      renderNotesList();
+      renderNow().catch(reportRenderError);
+    }
+    await refreshCloudImageIds();
+    return true;
+  } catch(e){ handleCloudError(e); return false; }
+  finally { pulling = false; }
+}
+function startPullHeartbeat(){
+  stopPullHeartbeat();
+  pullTimer = setInterval(() => {
+    if (!CLOUD_ON || document.hidden) return;
+    cloudPull().catch(() => {});
+  }, 60000);
+}
+function stopPullHeartbeat(){ if (pullTimer) clearInterval(pullTimer); pullTimer = null; }
+
+/* ---------------- realtime: another device changed something ---------------- */
+function subscribeRealtime(){
+  if (!CLOUD_ON || !cloudReady() || rtChannel) return;
+  try {
+    rtChannel = SB.channel("gnote-notes-" + PROFILE)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notes" }, (payload) => {
+        const id = payload && payload.new && payload.new.id;
+        if (id && REV.has(id) && payload.new && payload.new.rev) REV.set(id, payload.new.rev);
+        /* a short settle delay: a burst of edits on the other device should
+           produce one pull, not ten */
+        clearTimeout(subscribeRealtime._t);
+        subscribeRealtime._t = setTimeout(() => { cloudPull().catch(() => {}); }, 900);
+      })
+      .subscribe();
+  } catch(_){ rtChannel = null; }
+}
+function unsubscribeRealtime(){
+  if (!rtChannel || !SB) { rtChannel = null; return; }
+  try { SB.removeChannel(rtChannel); } catch(_){}
+  rtChannel = null;
+}
+
+/* ---------------- images ---------------- */
+function dataUriToBlob(uri){
+  try {
+    const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(String(uri));
+    if (!m) return null;
+    const type = m[1] || "application/octet-stream";
+    if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type });
+    const bin = atob(m[3]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type });
+  } catch(_){ return null; }
+}
+function blobToDataUri(blob){
+  return new Promise((resolve, reject) => {
+    try {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(fr.error || new Error("read failed"));
+      fr.readAsDataURL(blob);
+    } catch(e){ reject(e); }
+  });
+}
+const IMG_UPLOADS = new Map();     // id -> promise, so a retry cannot double-upload
+function queueImageUpload(id, dataUri){
+  if (!CLOUD_ON || !cloudReady() || !id || typeof dataUri !== "string") return;
+  if (IMG_UPLOADS.has(id)) return;
+  const p = (async () => {
+    const blob = dataUriToBlob(dataUri);
+    if (!blob) return false;
+    const path = PROFILE + "/" + id;
+    const { error } = await SB.storage.from(CLOUD_CFG.bucket).upload(path, blob, {
+      contentType: blob.type || "image/png", upsert: true,
+    });
+    if (error){ handleCloudError(error); return false; }
+    if (imgCloudIds) imgCloudIds.add(id);
+    return true;
+  })();
+  IMG_UPLOADS.set(id, p);
+  p.catch(() => {}).then(() => { setTimeout(() => IMG_UPLOADS.delete(id), 4000); });
+}
+async function refreshCloudImageIds(){
+  if (!CLOUD_ON || !cloudReady()) return;
+  try {
+    const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, { limit: 1000 });
+    if (error){ if (!isMissingFolder(error)) handleCloudError(error); return; }
+    imgCloudIds = new Set((data || []).map(f => f.name));
+    try { lsSet(LS_IMGCACHE, JSON.stringify([...imgCloudIds]), false); } catch(_){}
+  } catch(_){}
+}
+/* Pull the pictures this note needs but this browser does not have — a second
+   device, or a fresh sign-in. Anything already cached costs nothing. */
+async function cloudEnsureImages(ids){
+  if (!CLOUD_ON || !cloudReady() || !ids || !ids.length) return;
+  const missing = ids.filter(id => !IMG_MAP.has(id) && (!imgCloudIds || imgCloudIds.has(id)));
+  if (!missing.length) return;
+  for (const id of missing.slice(0, 24)){
+    try {
+      const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
+      if (error || !data) continue;
+      const uri = await blobToDataUri(data);
+      if (typeof uri !== "string") continue;
+      IMG_MAP.set(id, uri);
+      try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
+    } catch(_){}
+  }
+  imgMemTrim(new Set(ids));
+}
+
+/* ---------------- error handling ---------------- */
+function isMissingRow(err){ return /0 rows|no rows|Not found|406/i.test(String((err && err.message) || "")); }
+function isUniqueViolation(err){ return (err && (err.code === "23505" || /duplicate key/i.test(String(err.message || "")))); }
+function isMissingFolder(err){ return /not found|Bucket not found|404/i.test(String((err && err.message) || "")); }
+function handleCloudError(err){
+  const status = err && (err.status || (err.originalError && err.originalError.status));
+  const msg = String((err && (err.message || err)) || "");
+  if (status === 401 || /invalid token|token expired|JWT/i.test(msg)){
+    /* The session died. Local work is untouched; the next click reconnects. */
+    CLOUD_ON = false; CLOUD_USER = null;
+    cloudNote("Session expired — sign in again to sync.");
+    setCloudStatus("off"); renderCloudUI();
+    return;
+  }
+  if (status === 402 || /payment required|restricted/i.test(msg)){
+    setCloudStatus("asleep");
+    cloudNote("Cloud storage is asleep or over its free quota.");
+    return;
+  }
+  if (status === 429 || /rate limit|too many/i.test(msg)){
+    setCloudStatus("queue");
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 15000);   // back off
+    return;
+  }
+  if (/Failed to fetch|NetworkError|timeout|ECONN/i.test(msg) || navigator.onLine === false){
+    setCloudStatus("queue");
+    return;
+  }
+  console.error("cloud:", err);
+  setCloudStatus("error");
+}
+
+/* ---------------- boot ---------------- */
+async function cloudBoot(){
+  if (cloudBooted) return;
+  cloudBooted = true;
+  loadPending();
+  setCloudStatus("off");
+  renderCloudUI();
+  if (!cloudReady()){ setCloudStatus("off"); return; }
+  try {
+    /* Restore whoever was signed in on this browser. The local notes for that
+       profile were already loaded synchronously at boot, so the app was usable
+       while this round-trip happened. */
+    const { data } = await SB.auth.getSession();
+    if (data && data.session && data.session.user){
+      if (PROFILE !== data.session.user.id){ setProfile(data.session.user.id); reloadForProfile(); loadPending(); }
+      await adoptSession(data.session);
+    } else {
+      /* No live session. Deliberately NOT switching the profile: an explicit
+         sign-out already did that, and wiping the namespace here would hide
+         notes this browser holds perfectly good copies of. The app stays fully
+         usable offline; signing in again resumes syncing. */
+      cloudNote("Sign in to sync these notes to your other devices.");
+      setCloudStatus("off");
+      renderCloudUI();
+    }
+    SB.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
+      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
+      if (session && session.user) adoptSession(session, "").catch(() => {});
+    });
+  } catch(e){
+    console.error("cloud boot:", e);
+    setCloudStatus("error");
+  }
+}
+
+/* ---------------- cloud UI ---------------- */
+function renderCloudUI(){
+  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
+  if (!out || !inn) return;
+  const on = !!CLOUD_ON;
+  out.hidden = on; inn.hidden = !on;
+  const g = $("#cloud-google");
+  if (g) g.hidden = !(CLOUD_CFG.google && !on);
+  const gn = $("#cloud-google-note");
+  if (gn){
+    gn.hidden = !(!CLOUD_CFG.google && !on);
+    gn.textContent = "“Continue with Google” is not switched on yet (it needs the one-time step in CLOUD.md §4). Email sign-in works right now.";
+  }
+  const btn = $("#btn-cloud");
+  if (btn){
+    const label = btn.querySelector(".btn-label");
+    if (label) label.textContent = on ? "Cloud" : "Sign in";
+    btn.title = on ? "Cloud sync — " + (CLOUD_USER ? CLOUD_USER.email : "signed in")
+                   : "Sign in to sync your notes across devices";
+  }
+  if (on && CLOUD_USER){
+    const nameEl = $("#cloud-name"), mailEl = $("#cloud-acct-email");
+    if (nameEl) nameEl.textContent = CLOUD_USER.name || CLOUD_USER.email;
+    if (mailEl) mailEl.textContent = CLOUD_USER.email;
+    const av = $("#cloud-avatar");
+    if (av){
+      const initial = String(CLOUD_USER.name || CLOUD_USER.email || "?").charAt(0).toUpperCase();
+      if (CLOUD_USER.avatar){
+        const img = document.createElement("img");
+        img.id = "cloud-avatar"; img.src = CLOUD_USER.avatar; img.alt = "";
+        av.replaceWith(img);
+      } else if (av.tagName === "IMG"){
+        const d = document.createElement("div");
+        d.id = "cloud-avatar"; d.className = "cloud-avatar"; d.textContent = initial;
+        av.replaceWith(d);
+      } else av.textContent = initial;
+    }
+    const cnt = $("#cloud-counts");
+    if (cnt){
+      const n = NOTES_STORE ? NOTES_STORE.notes.length : 0;
+      const pend = DIRTY.size + DEAD.size;
+      cnt.textContent = n + " note" + (n === 1 ? "" : "s") + " on this device · "
+        + (imgCloudIds ? imgCloudIds.size + " image" + (imgCloudIds.size === 1 ? "" : "s") + " in the cloud"
+                       : "images upload as you add them")
+        + (pend ? " · " + pend + " change" + (pend === 1 ? "" : "s") + " waiting to send" : "");
+    }
+  }
+  const pill = document.getElementById("cloud-state");
+  if (pill) pill.hidden = !cloudReady();
+}
+function cloudSetError(msg){
+  const el = $("#cloud-err");
+  if (!el) return;
+  el.textContent = String(msg || "");
+  el.hidden = !msg;
+}
+function openCloudDialog(){
+  const dlg = $("#clouddlg");
+  if (!dlg) return;
+  renderCloudUI();
+  cloudSetError("");
+  try { dlg.showModal(); } catch(e){ dlg.setAttribute("open", ""); }
+  setTimeout(() => {
+    const f = CLOUD_ON ? $("#cloud-syncnow") : $("#cloud-email");
+    if (f) f.focus();
+  }, 0);
+}
+function closeCloudDialog(){
+  const dlg = $("#clouddlg");
+  if (!dlg) return;
+  try { dlg.close(); } catch(_){ dlg.removeAttribute("open"); }
+}
+function cloudDownload(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function cloudExportAll(){
+  if (!NOTES_STORE || !NOTES_STORE.notes.length){ toast("Nothing to export yet."); return; }
+  /* Gather every image the notes reference so the archive is self-contained. */
+  const ids = new Set();
+  NOTES_STORE.notes.forEach(n => imgIdsIn(n.content).forEach(i => ids.add(i)));
+  try { await imgEnsure([...ids]); } catch(_){}
+  const images = {};
+  ids.forEach(id => { const d = IMG_MAP.get(id); if (typeof d === "string") images[id] = d; });
+  const missing = [...ids].filter(id => !images[id]);
+  const archive = {
+    app: "G/note.", archive: 1,
+    exported: new Date().toISOString(),
+    account: (CLOUD_USER && CLOUD_USER.email) || "this browser",
+    notes: NOTES_STORE.notes.map(n => ({ id: n.id, title: n.title, content: n.content, created: n.created, updated: n.updated })),
+    images,
+  };
+  const when = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  cloudDownload(new Blob([JSON.stringify(archive)], { type: "application/json" }),
+                "g-note-backup-" + when + ".json");
+  toast("Exported " + archive.notes.length + " note(s)" + (missing.length ? " — " + missing.length + " image(s) were unavailable" : ""));
+}
+async function cloudRestoreAll(file){
+  let text = "";
+  try { text = await file.text(); } catch(e){ toast("Could not read that file."); return; }
+  let arc = null;
+  try { arc = JSON.parse(text); } catch(e){ toast("That is not a G/note. backup file."); return; }
+  if (!arc || !Array.isArray(arc.notes) || !arc.notes.length){ toast("That file has no notes in it."); return; }
+  const imgCount = arc.images ? Object.keys(arc.images).length : 0;
+  if (!await askConfirm("Restore " + arc.notes.length + " note(s)" + (imgCount ? " and " + imgCount + " image(s)" : "")
+      + " from " + (arc.exported ? new Date(arc.exported).toLocaleString() : "this backup")
+      + "? Notes already here are kept — a restored note only replaces its own older copy.",
+      { title: "Restore this backup?", okLabel: "Restore" })) return;
+  if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+  if (imgCount){
+    for (const [id, data] of Object.entries(arc.images)){
+      if (typeof data !== "string") continue;
+      try { await imgPut(id, data); } catch(_){}
+    }
+  }
+  let added = 0, replaced = 0;
+  arc.notes.forEach(raw => {
+    if (!raw || typeof raw.id !== "string" || typeof raw.content !== "string") return;
+    const n = { id: raw.id, title: String(raw.title || deriveTitle(raw.content)).slice(0, 120),
+                content: raw.content, created: +raw.created || Date.now(), updated: +raw.updated || Date.now() };
+    const mine = NOTES_STORE.notes.find(x => x.id === n.id);
+    if (!mine){ NOTES_STORE.notes.push(n); added++; DIRTY.add(n.id); }
+    else if ((n.updated || 0) > (mine.updated || 0)){ Object.assign(mine, n); replaced++; DIRTY.add(n.id); }
+  });
+  if (!NOTES_STORE.notes.some(x => x.id === NOTES_STORE.current)) NOTES_STORE.current = NOTES_STORE.notes[0].id;
+  saveNotesStore(); renderNotesList(); persistPending();
+  renderNow().catch(reportRenderError);
+  cloudPush().catch(() => {});
+  toast("Restored: " + added + " added, " + replaced + " updated.");
+}
+(async function wireCloudUI(){
+  const btn = $("#btn-cloud"), pill = document.getElementById("cloud-state"), dlg = $("#clouddlg");
+  if (btn) btn.addEventListener("click", openCloudDialog);
+  if (pill) pill.addEventListener("click", openCloudDialog);
+  const c1 = $("#cloud-close"), c2 = $("#cloud-close2");
+  if (c1) c1.addEventListener("click", closeCloudDialog);
+  if (c2) c2.addEventListener("click", closeCloudDialog);
+  if (dlg) dlg.addEventListener("cancel", () => cloudSetError(""));
+
+  const busy = (on, label) => {
+    ["#cloud-signin", "#cloud-signup", "#cloud-google"].forEach(sel => {
+      const b = $(sel); if (!b) return;
+      b.disabled = !!on;
+      if (on && sel === label) b.textContent = "Working…";
+    });
+  };
+  const restoreLabels = () => {
+    const si = $("#cloud-signin"), su = $("#cloud-signup"), gg = $("#cloud-google");
+    if (si){ si.disabled = false; si.textContent = "Sign in"; }
+    if (su){ su.disabled = false; su.textContent = "Create account"; }
+    if (gg){ gg.disabled = false; gg.textContent = "Continue with Google"; }
+  };
+  async function attempt(fn, label){
+    cloudSetError(""); busy(true, label);
+    try { await fn(); closeCloudDialog(); }
+    catch(e){ cloudSetError((e && e.message) || "That did not work."); restoreLabels(); }
+  }
+  const si = $("#cloud-signin");
+  if (si) si.addEventListener("click", () => {
+    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
+    if (!email.trim() || !pass) { cloudSetError("Enter your email and password."); return; }
+    attempt(() => cloudSignIn(email, pass), "#cloud-signin");
+  });
+  const su = $("#cloud-signup");
+  if (su) su.addEventListener("click", () => {
+    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
+    if (!email.trim()) { cloudSetError("Enter an email address."); return; }
+    if (String(pass).length < 6) { cloudSetError("Use a password of at least 6 characters."); return; }
+    attempt(() => cloudSignUp(email, pass), "#cloud-signup");
+  });
+  const gg = $("#cloud-google");
+  if (gg) gg.addEventListener("click", () => attempt(() => cloudSignInGoogle(), "#cloud-google"));
+  const pass = $("#cloud-pass");
+  if (pass) pass.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const b = $("#cloud-signin"); if (b) b.click(); } });
+
+  const sn = $("#cloud-syncnow");
+  if (sn) sn.addEventListener("click", async () => {
+    sn.disabled = true; sn.textContent = "Syncing…";
+    try { await cloudPull(); await cloudPush(); await refreshCloudImageIds(); }
+    catch(_){}
+    sn.disabled = false; sn.textContent = "Sync now";
+    renderCloudUI();
+    toast(DIRTY.size || DEAD.size ? "Some changes could not be sent yet — they are queued." : "Up to date.");
+  });
+  const ea = $("#cloud-exportall");
+  if (ea) ea.addEventListener("click", () => { cloudExportAll().catch(e => toast("Export failed: " + e.message)); });
+  const ra = $("#cloud-restoreall"), rf = $("#cloud-restore-file");
+  if (ra && rf) ra.addEventListener("click", () => { try { rf.click(); } catch(_){} });
+  if (rf) rf.addEventListener("change", async () => {
+    const f = rf.files && rf.files[0];
+    rf.value = "";
+    if (f) await cloudRestoreAll(f);
+  });
+  const so = $("#cloud-signout");
+  if (so) so.addEventListener("click", async () => {
+    const who = CLOUD_USER ? CLOUD_USER.email : "this account";
+    if (!await askConfirm("Sign out of " + who + "? Their notes stay safe in the cloud and this browser goes back to the notes stored locally on it.",
+        { title: "Sign out?", okLabel: "Sign out", danger: true })) return;
+    so.disabled = true;
+    try { await cloudSignOut(); } finally { so.disabled = false; }
+    closeCloudDialog();
+  });
+})();
+
 /* ---------------- boot ---------------- */
 applySettingsToControls(); applyCSSVars();
 initNotes();                        // notes library + content mirror (synchronous → refresh-safe)
 HIST_STORE = loadHistoryStore();
 committedBase = editor.value;
 updateHistUI();
+/* Cloud restore is deliberately async and after the local boot: the notes above
+   are already on screen from this browser's own store, so a slow or dead network
+   cannot delay or break the app. */
+cloudBoot().catch(() => {});
 /* Embedded images: let the browser store open (short grace period), migrate any
    legacy inline base64 blobs into stored tags, then render ONCE. Migrating
    before the first render keeps the preview from flickering or re-paginating
@@ -3894,9 +4901,11 @@ function onForeignNotes(newValue){
 }
 window.addEventListener("storage", e => {
   if (e.newValue === null) return;
-  if (e.key === LS_CONTENT) return onForeignMirror(e.newValue);
-  if (e.key === LS_NOTES) return onForeignNotes(e.newValue);
-  if (e.key === LS_HISTORY){
+  /* Compared against this profile's keys, so a second tab signed into a
+     different account is (correctly) ignored instead of merging its notes in. */
+  if (e.key === nsKey(LS_CONTENT)) return onForeignMirror(e.newValue);
+  if (e.key === nsKey(LS_NOTES)) return onForeignNotes(e.newValue);
+  if (e.key === nsKey(LS_HISTORY)){
     try {
       const parsed = JSON.parse(e.newValue);
       if (parsed && parsed.notes && typeof parsed.notes === "object" && editor.value !== lastWrittenValue){
@@ -3915,7 +4924,13 @@ function setNetState(){
   el.hidden = !offline;
   document.documentElement.classList.toggle("is-offline", offline);
 }
-window.addEventListener("online", () => { setNetState(); try { toast("Back online."); } catch(_){} });
+window.addEventListener("online", () => {
+  setNetState();
+  try { toast("Back online."); } catch(_){}
+  /* Anything queued while offline goes now, and the cloud copy is re-read in
+     case another device wrote in the meantime. */
+  try { if (CLOUD_ON){ cloudPush().catch(() => {}); cloudPull().catch(() => {}); } } catch(_){}
+});
 window.addEventListener("offline", () => { setNetState(); try { toast("No connection — editing and Export still work."); } catch(_){} });
 try { setNetState(); } catch(_){}
 

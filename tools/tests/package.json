@@ -1,0 +1,7 @@
+{
+  "name": "gnote-cloud-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser-free test harnesses for G/note. Install with: npm install (then run the .mjs suites with node).",
+  "devDependencies": { "jsdom": "^31.3.0" }
+}

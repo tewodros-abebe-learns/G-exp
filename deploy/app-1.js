@@ -18,24 +18,70 @@ let repaginateQueued = false;
 let storageWarningShown = false;
 
 function lsGet(key){
-  try { return localStorage.getItem(key); } catch(e) { return null; }
+  try { return localStorage.getItem(nsKey(key)); } catch(e) { return null; }
+}
+/* Autosave failures must never be silent: the old code said "Saved in this
+   browser" no matter what, so a full storage quota could lose a whole note on
+   the next refresh. The truth now lives in the footer and stays there. */
+let saveFailed = false;
+let lastWrittenValue = null;   // what this tab last persisted to the content mirror
+function setSaveState(ok){
+  if (saveFailed === !ok) return;
+  saveFailed = !ok;
+  const dot = document.getElementById("save-dot"), label = document.getElementById("save-state");
+  if (dot) dot.classList.toggle("bad", !ok);
+  if (label){
+    label.textContent = ok
+      ? "Saved in this browser · Paste or drop images & .md files"
+      : "NOT saved — browser storage is full or blocked. Use Save .md to keep a copy.";
+    label.classList.toggle("bad", !ok);
+  }
+  if (!ok) setTimeout(() => { try { toast("Autosave unavailable (storage full or blocked). Use Save .md to keep a copy."); } catch(_){} }, 0);
 }
 function lsSet(key, value, warnOnFailure = false){
   try {
-    localStorage.setItem(key, value);
-    storageWarningShown = false;
+    localStorage.setItem(nsKey(key), value);
+    if (warnOnFailure) setSaveState(true);
     return true;
   } catch(e) {
-    if (warnOnFailure && !storageWarningShown){
-      storageWarningShown = true;
-      setTimeout(() => { try { toast("Autosave unavailable (browser storage is full or blocked). Use Save .md to keep a copy."); } catch(_){} }, 0);
-    }
+    if (warnOnFailure) setSaveState(false);
     return false;
   }
 }
+/* The mirror used to be one bare string for the whole app, so a second tab
+   sitting on a different note looked "newer" and bled its text across. It now
+   carries the id of the note it belongs to; a plain string from an older build
+   is still read (and rewritten in the new shape on first save). */
+const MIRROR_V = 1;
+function writeMirror(text){
+  const payload = JSON.stringify({ v: MIRROR_V, id: (curNote && curNote.id) || "", text: String(text == null ? "" : text) });
+  return lsSet(LS_CONTENT, payload, true);
+}
+function readMirror(){
+  const raw = lsGet(LS_CONTENT);
+  if (raw === null) return null;
+  if (raw.charAt(0) === "{"){
+    let parsed = null, threw = false;
+    try { parsed = JSON.parse(raw); } catch(_) { threw = true; }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)){
+      if (parsed.v === MIRROR_V && typeof parsed.text === "string"){
+        return { id: typeof parsed.id === "string" ? parsed.id : "", text: parsed.text, legacy: false };
+      }
+      /* Envelope-shaped but invalid — a torn write, or something else wrote this
+         key. Never adopt its JSON as note text; the notes store still has the
+         real content. (A note that is itself a JSON object has no v/text keys
+         and falls through to the legacy branch below.) */
+      if ("v" in parsed || "text" in parsed || "id" in parsed) return null;
+      return { id: "", text: raw, legacy: true };
+    }
+    if (threw && /"v"\s*:|"text"\s*:/.test(raw.slice(0, 200))) return null;   // half-written envelope
+  }
+  return { id: "", text: raw, legacy: true };   // pre-envelope mirror: belongs to whatever note is open
+}
 function saveContent(){
-  const ok = lsSet(LS_CONTENT, editor.value, true); // immediate mirror — a refresh can never lose typed work
-  scheduleNotesSave();                              // the notes library write is throttled + flushed on hide
+  const ok = writeMirror(editor.value);   // immediate mirror — a refresh can never lose typed work
+  if (ok) lastWrittenValue = editor.value;
+  scheduleNotesSave();                    // the notes library write is throttled + flushed on hide
   return ok;
 }
 
@@ -45,6 +91,36 @@ function saveContent(){
    `cs-studio:history:v1`. Everything is plain localStorage = synchronous,
    so nothing is ever pending when the tab reloads or the browser closes. */
 const LS_NOTES = "cs-studio:notes:v1", LS_HISTORY = "cs-studio:history:v1", LS_IMAGES = "cs-studio:images:v1";
+
+/* ---------------- profiles: whose work is this browser showing? ----------------
+   These four keys used to be one shared set for the whole browser. That was safe
+   across tabs but not across accounts: sign out of one Google account, sign into
+   another on the same machine, and the second person booted straight into the
+   first person's notes — and the next autosave would have uploaded them into the
+   wrong account. So every account-scoped key now carries a namespace suffix.
+
+   PROFILE is "" for the signed-out profile, which maps to the historical bare
+   key — an upgrade therefore adopts whatever is already stored with no migration
+   and no risk. Design settings, dark mode and panel state deliberately stay
+   per-browser (they are device preferences, not work), which is also why the
+   first-paint script at the top of <body> needs no change. */
+const PROFILE_KEY = "cs-studio:profile";
+const ACCOUNT_SCOPED = new Set([LS_CONTENT, LS_NOTES, LS_HISTORY, LS_IMAGES]);
+let PROFILE = "";
+try { PROFILE = String(localStorage.getItem(PROFILE_KEY) || ""); } catch(_){ PROFILE = ""; }
+function nsKey(key){
+  /* defensive: if this is ever reached before the block above has run, fall back
+     to the bare key rather than throwing inside a storage read */
+  try { return (PROFILE && ACCOUNT_SCOPED.has(key)) ? key + "::" + PROFILE : key; }
+  catch(_){ return key; }
+}
+function setProfile(id){
+  PROFILE = String(id || "");
+  try {
+    if (PROFILE) localStorage.setItem(PROFILE_KEY, PROFILE);
+    else localStorage.removeItem(PROFILE_KEY);
+  } catch(_){}
+}
 const HIST_MAX = 3;               // up to 3 undo steps and 3 redo steps, persisted
 let NOTES_STORE = null;           // {v:1,current:noteId,notes:[{id,title,content,created,updated}]}
 let curNote = null;               // the open note object (a reference inside NOTES_STORE)
@@ -63,9 +139,8 @@ function deriveTitle(text){
 function makeNote(title, content){
   return { id: uid("n"), title: String(title || "Untitled note").slice(0, 120), content: String(content || ""), created: Date.now(), updated: Date.now() };
 }
-function loadNotesStore(){
+function parseNotesStore(raw){
   try {
-    const raw = lsGet(LS_NOTES);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.notes)) return null;
@@ -84,10 +159,53 @@ function loadNotesStore(){
     return { v: 1, current, notes };
   } catch(e){ return null; }
 }
+function loadNotesStore(){ return parseNotesStore(lsGet(LS_NOTES)); }
+
+/* Fold another tab's library into ours instead of replacing it. Notes that only
+   exist over there are kept (so saving here cannot delete them) and, for notes
+   this tab is not editing, the newer copy wins. The object for the note that is
+   open here is mutated in place, so `curNote` and the editor stay in sync. */
+function mergeNotesStore(local, remote){
+  if (!local) return remote;
+  if (!remote) return local;
+  const byId = new Map(local.notes.map(n => [n.id, n]));
+  remote.notes.forEach(r => {
+    const mine = byId.get(r.id);
+    if (!mine){ local.notes.push(r); byId.set(r.id, r); return; }
+    const editingHere = curNote && r.id === curNote.id;
+    if (!editingHere && (r.updated || 0) > (mine.updated || 0)) Object.assign(mine, r);
+  });
+  if (!local.notes.length) return local;
+  if (!local.notes.some(n => n.id === local.current)) local.current = local.notes[0].id;
+  return local;
+}
+let lastNotesRaw = null;      // what we last read or wrote, to spot a foreign write
 function saveNotesStore(){
   if (!NOTES_STORE) return;
+  const editingId = curNote && curNote.id;
   if (curNote) { curNote.content = editor.value; curNote.updated = Date.now(); }
-  lsSet(LS_NOTES, JSON.stringify(NOTES_STORE), true);
+  /* another tab may have written while this one was typing: merge before writing,
+     so a save can never drop a note that only exists in the other tab */
+  const disk = lsGet(LS_NOTES);
+  if (disk && disk !== lastNotesRaw){
+    const remote = parseNotesStore(disk);
+    if (remote){
+      NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
+      /* stay on the note being edited, not whatever the other tab had open */
+      curNote = NOTES_STORE.notes.find(n => n.id === editingId) ||
+                NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || curNote;
+      if (curNote) NOTES_STORE.current = curNote.id;
+      HIST_STORE = pruneHistory(HIST_STORE, NOTES_STORE);
+    }
+  }
+  const out = JSON.stringify(NOTES_STORE);
+  if (out === lastNotesRaw) return;
+  if (lsSet(LS_NOTES, out, true)){
+    lastNotesRaw = out;
+    /* the local write is the source of truth; the cloud is told afterwards and
+       never blocks it. No-op when signed out. */
+    try { cloudMarkDirty(curNote && curNote.id); } catch(_){}
+  }
 }
 function scheduleNotesSave(){
   if (notesSaveTimer) return;
@@ -99,18 +217,20 @@ function flushNotesSave(){
 }
 function initNotes(){
   NOTES_STORE = loadNotesStore();
-  const mirror = lsGet(LS_CONTENT);         // immediate mirror is the freshest copy of the open note
+  lastNotesRaw = lsGet(LS_NOTES);
+  const mirror = readMirror();              // immediate mirror is the freshest copy of the open note
   if (!NOTES_STORE){
-    let content = mirror;
-    if (content === null) content = SAMPLE; // first ever run
-    const note = makeNote(deriveTitle(content), content);
+    const note = makeNote(deriveTitle(mirror ? mirror.text : SAMPLE), mirror ? mirror.text : SAMPLE);
     NOTES_STORE = { v: 1, current: note.id, notes: [note] };
   }
   curNote = NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || NOTES_STORE.notes[0];
   NOTES_STORE.current = curNote.id;
-  if (mirror !== null && mirror !== curNote.content){ curNote.content = mirror; curNote.updated = Date.now(); }
+  /* only trust the mirror for the note it says it belongs to (a legacy bare
+     string belongs to whichever note is open) */
+  const mirrorFits = !!mirror && (mirror.legacy || !mirror.id || mirror.id === curNote.id);
+  if (mirrorFits && mirror.text !== curNote.content){ curNote.content = mirror.text; curNote.updated = Date.now(); }
   editor.value = curNote.content;
-  lsSet(LS_CONTENT, curNote.content, true); // (re)establish the mirror
+  writeMirror(curNote.content);            // (re)establish the mirror for *this* note
   saveNotesStore();
   const titleEl = $("#note-title"); if (titleEl) titleEl.value = curNote.title;
 }
@@ -121,7 +241,7 @@ function switchToNote(id){
   curNote = note; NOTES_STORE.current = note.id;
   editor.value = note.content; committedBase = note.content;
   const titleEl = $("#note-title"); if (titleEl) titleEl.value = note.title;
-  lsSet(LS_CONTENT, note.content, true); saveNotesStore();
+  writeMirror(note.content); saveNotesStore();
   updateHistUI(); renderNow().catch(reportRenderError);
 }
 function createNote(){
@@ -131,7 +251,7 @@ function createNote(){
   curNote = note; NOTES_STORE.current = note.id;
   editor.value = ""; committedBase = "";
   const titleEl = $("#note-title"); if (titleEl) titleEl.value = note.title;
-  lsSet(LS_CONTENT, "", true); saveNotesStore();
+  writeMirror(""); saveNotesStore();
   updateHistUI(); renderNow().catch(reportRenderError);
   return note;
 }
@@ -145,6 +265,7 @@ function deleteNote(id){
     else createNote();
   }
   delete HIST_STORE[id];   // after any switch, so no orphan entry is re-created
+  try { cloudMarkDeleted(id); } catch(_){}   // tombstone, so the delete reaches other devices
   saveNotesStore(); persistHistory();
 }
 function renameCurrent(raw){
@@ -155,7 +276,23 @@ function renameCurrent(raw){
   curNote.title = t; saveNotesStore(); renderNotesList();
 }
 function safeFileName(name){
-  return String(name || "").replace(/[\\/:*?"<>|]/g, "").replace(/^\.+/, "").replace(/\.+$/, "").trim().slice(0, 80);
+  /* This string becomes the PDF's file name in two ways: the browser reads it
+     from document.title for print-to-PDF, and Share uses it for the download.
+     So it must survive an OS file system: no path characters, no control or
+     bidi-override characters (they can make a name look like a different file),
+     no zero-width joiners, no trailing dots/spaces, and never half of an emoji
+     at the cut point — a lone surrogate makes some file systems write a name
+     like "…\uFFFD" or refuse the file outright. */
+  let s = String(name == null ? "" : name)
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")         // C0/C1 controls
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "") // bidi + zero width
+    .replace(/[\\/:*?"<>|]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+/, "")
+    .replace(/[.\s]+$/, "")
+    .slice(0, 80);
+  if (/[\uD800-\uDBFF]$/.test(s)) s = s.slice(0, -1);      // never split a surrogate pair
+  return s.trim();
 }
 
 /* ---------------- undo / redo (3 steps each way, survives reloads) ---------------- */
@@ -172,7 +309,16 @@ function loadHistoryStore(){
   } catch(e){ return {}; }
 }
 function histFor(id){ if (!HIST_STORE[id]) HIST_STORE[id] = { undo: [], redo: [] }; return HIST_STORE[id]; }
+/* Undo history for notes that no longer exist is dead weight — it used to be
+   written back on every save, so deleting notes quietly filled the quota. */
+function pruneHistory(store, notes){
+  const alive = new Set(((notes && notes.notes) || []).map(n => n.id));
+  Object.keys(store).forEach(id => { if (!alive.has(id)) delete store[id]; });
+  return store;
+}
+let lastHistRaw = null;      // skip the write (and its quota churn) when nothing changed
 function persistHistory(){
+  if (NOTES_STORE) pruneHistory(HIST_STORE, NOTES_STORE);
   const build = () => JSON.stringify({ v: 1, notes: HIST_STORE });
   let raw = build(), guard = 0;
   // Undo history must never be the thing that fills the quota: trim oldest
@@ -186,7 +332,9 @@ function persistHistory(){
     target.shift();
     raw = build();
   }
-  if (!lsSet(LS_HISTORY, raw, false)) console.warn("G/note.: undo history kept in memory only (storage full).");
+  if (raw === lastHistRaw) return;
+  if (lsSet(LS_HISTORY, raw, false)) lastHistRaw = raw;
+  else console.warn("G/note.: undo history kept in memory only (storage full).");
 }
 function updateHistUI(){
   const h = curNote ? histFor(curNote.id) : { undo: [], redo: [] };
@@ -261,6 +409,15 @@ const IMAGE_REF = /(!\[[^\]\n]*\]\()gnote-img:([A-Za-z0-9_-]{1,64})\)/g;
 const DATA_URI_IMG = /(!\[[^\]\n]*\]\()(data:image\/[a-z0-9.+_-]+;base64,[A-Za-z0-9+/=]+)\)/gi;
 const IMG_MAP = new Map();
 let imgBackend = "idb", imgDb = null;
+/* The IndexedDB store is shared by every profile on this browser, so the record
+   key carries the profile: "<profile>:<image id>". A bare id with no colon is the
+   signed-out profile's, which is what an upgrading install already has. IMG_MAP
+   itself is always keyed by the bare id — only one profile is ever loaded. */
+function imgRowKey(id){ return PROFILE ? PROFILE + ":" + id : String(id); }
+function imgRowSplit(key){
+  const s = String(key), i = s.indexOf(":");
+  return i < 0 ? { profile: "", id: s } : { profile: s.slice(0, i), id: s.slice(i + 1) };
+}
 function imgIdbOpen(){
   return new Promise((resolve, reject) => {
     let req;
@@ -284,7 +441,7 @@ function imgIdbPut(db, id, data){
   return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction("images", "readwrite");
-      tx.objectStore("images").put({ id, data });
+      tx.objectStore("images").put({ id: imgRowKey(id), data });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error("write aborted"));
@@ -302,7 +459,13 @@ async function imgStoreInit(){
     const race = p => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("storage timeout")), 2500))]);
     const db = await race(imgIdbOpen());
     const rows = await race(imgIdbAll(db));
-    rows.forEach(r => { if (r && typeof r.id === "string" && typeof r.data === "string") IMG_MAP.set(r.id, r.data); });
+    /* One store holds every profile's bytes, so adopt only this profile's rows —
+       the previous account's pictures must never appear in the next one's sheet. */
+    rows.forEach(r => {
+      if (!r || typeof r.id !== "string" || typeof r.data !== "string") return;
+      const parts = imgRowSplit(r.id);
+      if (parts.profile === PROFILE) IMG_MAP.set(parts.id, r.data);
+    });
     imgDb = db; imgBackend = "idb";
   } catch(e){
     imgDb = null; imgBackend = "ls";   // file:// and blocked-storage browsers still work via localStorage
@@ -310,14 +473,69 @@ async function imgStoreInit(){
     Object.entries(dump).forEach(([id, data]) => { if (typeof data === "string") IMG_MAP.set(id, data); });
   }
 }
-const IMG_READY = imgStoreInit();
+let IMG_READY = imgStoreInit();
+/* Switching account re-reads the store for the new profile. IMG_MAP is cleared
+   first so nothing from the previous account can survive into the new sheet. */
+function imgReloadForProfile(){
+  IMG_MAP.clear();
+  IMG_READY = imgStoreInit();
+  return IMG_READY;
+}
 function makeImgId(){
   let id;
   do { id = "i" + Math.random().toString(36).slice(2, 10); } while (IMG_MAP.has(id));
   return id;
 }
+/* Embedded photos are held in memory so a render can resolve `gnote-img:` tags.
+   Keeping every photo of a long session there is a slow leak — and the PDF path
+   holds a second copy while it rasterises — so the cache is capped and anything
+   evicted is simply read back from IndexedDB when a note needs it. */
+const IMG_MEM_MAX = 48e6;                 // ~48 M characters of base64
+function imgIdsIn(text){
+  const out = [];
+  if (typeof text !== "string" || text.indexOf("gnote-img:") < 0) return out;
+  text.replace(IMAGE_REF, (m, pre, id) => { out.push(id); return m; });
+  return out;
+}
+function imgMemTrim(keep){
+  let total = 0;
+  IMG_MAP.forEach(v => { total += (v || "").length; });
+  if (total <= IMG_MEM_MAX) return;
+  for (const id of [...IMG_MAP.keys()]){
+    if (total <= IMG_MEM_MAX) break;
+    if (keep && keep.has(id)) continue;
+    const v = IMG_MAP.get(id) || "";
+    IMG_MAP.delete(id);
+    total -= v.length;
+  }
+}
+function imgIdbGet(db, id){
+  return new Promise((resolve, reject) => {
+    try {
+      const rq = db.transaction("images", "readonly").objectStore("images").get(imgRowKey(id));
+      rq.onsuccess = () => resolve(rq.result && rq.result.data);
+      rq.onerror = () => reject(rq.error);
+    } catch(e){ reject(e); }
+  });
+}
+/* Load just the images this note references; nothing else is paged back in. */
+async function imgEnsure(ids){
+  const missing = ids.filter(id => !IMG_MAP.has(id));
+  if (!missing.length) return;
+  if (imgBackend === "idb" && imgDb){
+    for (const id of missing){
+      try { const d = await imgIdbGet(imgDb, id); if (typeof d === "string") IMG_MAP.set(id, d); } catch(_){}
+    }
+  }
+  /* Whatever the browser store did not have may exist in the cloud — this is how
+     a second device gets its pictures. No-op when signed out. */
+  try { await cloudEnsureImages(ids); } catch(_){}
+  imgMemTrim(new Set(ids));
+}
 async function imgPut(id, data){
   IMG_MAP.set(id, data);
+  try { queueImageUpload(id, data); } catch(_){}   // fire-and-forget; local store stays the truth
+  imgMemTrim(new Set(imgIdsIn(editor.value)));
   if (imgBackend === "idb" && imgDb){
     try { await imgIdbPut(imgDb, id, data); return true; }
     catch(e){ imgDb = null; imgBackend = "ls"; }
@@ -440,3 +658,410 @@ Work is done when an applied force causes a displacement parallel to the force. 
 ### Work Formula
 $$W = FS\cos\theta$$
 - **Components:** $W$ in Joules (J); $F$ in Newtons (N); $S$ in metres (m); $\theta$ = angle between $\vec{F}$ and $\vec{S}$.
+- **Special cases:** $\theta=0^\circ \Rightarrow W=FS$ (maximum); $\theta=90^\circ \Rightarrow W=0$; $\theta=180^\circ \Rightarrow W=-FS$ (e.g. friction).
+
+### Kinetic Energy Formula
+$$E_k = \tfrac{1}{2}mv^2$$
+- **Components:** $E_k$ in Joules (J); $m$ in kg; $v$ in m/s.
+- **Application:** Motion-based energy of a moving body. Doubling $v$ quadruples $E_k$.
+
+## Gravitational Potential Energy
+Gravitational potential energy ($E_p$) is the stored energy possessed by an object due to its vertical position relative to a reference level, working against the downward pull of gravity.
+
+### Gravitational Potential Energy Formula
+$$E_p = mgh$$
+- **Components:**
+  - $E_p$: Gravitational potential energy, measured in Joules (J).
+  - $m$: Mass of the object, measured in kilograms (kg).
+  - $g$: Acceleration due to gravity, in metres per second squared ($\mathrm{m/s^2}$).
+  - $h$: Vertical height above the reference level, measured in metres (m).
+- **Application:** Applied to calculate stored energy based on height and mass.
+
+## Mechanical Energy
+Mechanical energy is the total sum of an object's kinetic and potential energies:
+$$E_{\text{mechanical}} = E_k + E_p$$
+
+## Power
+Power is defined as the rate at which work is done or the rate at which energy is being transferred. It is a scalar quantity.
+
+### Power Formula
+$$P = \frac{W}{t} \qquad \text{or} \qquad P = \frac{E}{t}$$
+- **Components:**
+  - $P$: Power, measured in Watts (W) or Joules per second ($\mathrm{J/s}$).
+  - $W$: Work done, measured in Joules (J). $E$: Energy transferred, in Joules (J).
+  - $t$: Time taken for the transfer/work, measured in seconds (s).
+- **Application:** Used to measure how rapidly work is performed or how quickly energy is consumed/produced by machines, motors, or pumps.
+- **Definition of 1 Watt:** $1\ \mathrm{W} = 1\ \mathrm{J/s}$. It represents the power developed when $1\ \mathrm{J}$ of energy is transferred in $1\ \mathrm{s}$.
+
+## Comprehensive Unit Synthesis
+1. **Systematic Classification of Forces:** Mechanical systems are driven by forces classified into contact forces (requiring physical touch — friction, normal force, tension, spring forces) and non-contact forces (field forces acting through space — gravity, magnetism).
+2. **Work–Energy Connection:** Work ($W = F_{\parallel}S$) is the mechanical process of translating forces into energy transfers, changing either kinetic energy ($E_k=\tfrac{1}{2}mv^2$) or potential energy ($E_p=mgh$).
+3. **The Temporal Element (Power):** Performing the same work in half the time requires doubling the power output ($P=W/t$).
+
+### Formula index (table demo)
+| Formula | Use it when |
+|---|---|
+| $\vec{F}=m\vec{a}$ | Net force / acceleration |
+| $W=mg$ | Weight of a mass |
+| $E_k=\frac12 mv^2$ | Energy of motion |
+| $E_p=mgh$ | Stored energy of height |
+| $P=\dfrac{W}{t}$ | Rate of doing work |
+
+## KEY NOTES
+1. **Zero Work Conditions:**
+   1. If displacement is zero, work is zero — holding a heavy book still for two hours does $W=0$.
+   2. If force is perpendicular to displacement, work is zero — the lifting force does no work when carrying a bucket horizontally.
+- **Friction Extremes:** $f_{\text{static}} > f_{\text{kinetic}}$ for the same surfaces.
+- **Misconception:** Action–reaction pairs never cancel — they act on different bodies.
+- **Unit Conversions:** Always convert mass to kg ($200\ \mathrm{g}=0.2\ \mathrm{kg}$).
+- **Links work too:** see the [KaTeX supported functions](https://katex.org/docs/supported.html) reference.
+
+> **How to test this tool:** edit anything on the left and watch pagination update. Paste an image into the editor, add your own display formulas and Markdown tables, drag the Font slider, then **Download PDF (Print)**.
+`;
+
+/* ---------------- settings ---------------- */
+const defaultSettings = {
+  cols:3, paper:"a4", margin:10, columnGap:4.8,
+  font:6.5, lineHeight:1.24, density:"1.24",
+  wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0,
+  listGap:0.14, listIndent:1.35, headingBefore:0.95, headingAfter:0.4,
+  firstLineIndent:0, mathSpacing:0.35, tablePadding:0.22,
+  bodyWeight:400, emphasisWeight:700, headingWeight:700,
+  fontFamily:"serif", sheetBg:"#ffffff",
+  rules:true, justify:true, hyphens:true, pageno:false, footer:"", zoom:1, zoomMode:"fit",
+  uiTheme:"light", topicFit:false
+};
+
+const STYLE_PRESETS = {
+  gpai: {
+    cols:3, paper:"a4", margin:10, columnGap:4.8, font:6.5, lineHeight:1.24,
+    wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0, listGap:0.14,
+    listIndent:1.35, headingBefore:0.95, headingAfter:0.4, firstLineIndent:0,
+    mathSpacing:0.35, tablePadding:0.22, bodyWeight:400, emphasisWeight:700,
+    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff",
+    rules:true, justify:true, hyphens:true
+  },
+  compact: {
+    cols:3, paper:"a4", margin:8.5, columnGap:4, font:6.25, lineHeight:1.14,
+    wordSpacing:-0.01, letterSpacing:-0.005, paragraphSpacing:0.2, listGap:0.06,
+    listIndent:1.15, headingBefore:0.65, headingAfter:0.25, firstLineIndent:0,
+    mathSpacing:0.22, tablePadding:0.14, bodyWeight:400, emphasisWeight:700,
+    headingWeight:700, rules:true, justify:true, hyphens:true
+  },
+  readable: {
+    cols:3, paper:"a4", margin:11, columnGap:5.5, font:7.25, lineHeight:1.38,
+    wordSpacing:0.01, letterSpacing:0, paragraphSpacing:0.6, listGap:0.22,
+    listIndent:1.45, headingBefore:1.05, headingAfter:0.45, firstLineIndent:0,
+    mathSpacing:0.45, tablePadding:0.3, bodyWeight:400, emphasisWeight:700,
+    headingWeight:700, rules:true, justify:true, hyphens:true
+  },
+  spacious: {
+    cols:3, paper:"a4", margin:12.5, columnGap:6.5, font:8, lineHeight:1.5,
+    wordSpacing:0.02, letterSpacing:0.005, paragraphSpacing:0.85, listGap:0.32,
+    listIndent:1.6, headingBefore:1.25, headingAfter:0.55, firstLineIndent:0,
+    mathSpacing:0.6, tablePadding:0.38, bodyWeight:400, emphasisWeight:700,
+    headingWeight:700, rules:true, justify:false, hyphens:true
+  }
+};
+
+let storedSettings = {};
+try { storedSettings = JSON.parse(lsGet(LS_SETTINGS) || "{}") || {}; } catch(e) { storedSettings = {}; }
+let S = { ...defaultSettings, ...storedSettings };
+// v1 used a `density` select. Migrate it to the precise line-height slider.
+// (density is kept in storage so older settings remain understandable.)
+if (storedSettings.lineHeight == null && storedSettings.density != null) {
+  const migrated = parseFloat(storedSettings.density);
+  if (Number.isFinite(migrated)) S.lineHeight = migrated;
+}
+S = normalizeSettings(S);
+
+const RANGE_FIELDS = [
+  ["#opt-margin", "margin", "#val-margin", v => trimNum(v, 1) + "mm"],
+  ["#opt-colgap", "columnGap", "#val-colgap", v => trimNum(v, 1) + "mm"],
+  ["#opt-font", "font", "#val-font", v => trimNum(v, 2) + "pt"],
+  ["#opt-line", "lineHeight", "#val-line", v => trimNum(v, 2) + "×"],
+  ["#opt-word", "wordSpacing", "#val-word", v => signedEm(v)],
+  ["#opt-sentence", "sentenceSpacing", "#val-sentence", v => em(v)],
+  ["#opt-letter", "letterSpacing", "#val-letter", v => signedEm(v, 3)],
+  ["#opt-paragraph", "paragraphSpacing", "#val-paragraph", v => em(v)],
+  ["#opt-list-gap", "listGap", "#val-list-gap", v => em(v)],
+  ["#opt-list-indent", "listIndent", "#val-list-indent", v => em(v)],
+  ["#opt-heading-before", "headingBefore", "#val-heading-before", v => em(v)],
+  ["#opt-heading-after", "headingAfter", "#val-heading-after", v => em(v)],
+  ["#opt-first-indent", "firstLineIndent", "#val-first-indent", v => em(v)],
+  ["#opt-math-gap", "mathSpacing", "#val-math-gap", v => em(v)],
+  ["#opt-table-pad", "tablePadding", "#val-table-pad", v => em(v)],
+  ["#opt-body-weight", "bodyWeight", "#val-body-weight", v => weightLabel(v)],
+  ["#opt-emphasis-weight", "emphasisWeight", "#val-emphasis-weight", v => String(Math.round(v))],
+  ["#opt-heading-weight", "headingWeight", "#val-heading-weight", v => String(Math.round(v))],
+  ["#opt-zoom", "zoom", "#val-zoom", v => Math.round(v * 100) + "%"]
+];
+
+function normalizeSettings(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const out = { ...defaultSettings };
+  const ranges = {
+    margin:[8,15], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
+    wordSpacing:[-0.05,0.3], letterSpacing:[-0.03,0.08], paragraphSpacing:[0,1.2], sentenceSpacing:[0,0.6],
+    listGap:[0,0.6], listIndent:[0.8,2.4], headingBefore:[0,1.8], headingAfter:[0,1],
+    firstLineIndent:[0,1.5], mathSpacing:[0,1], tablePadding:[0.05,0.6],
+    bodyWeight:[400,700], emphasisWeight:[500,900], headingWeight:[500,900], zoom:[0.35,1.3]
+  };
+  Object.entries(ranges).forEach(([key, [min, max]]) => {
+    const n = Number(src[key]);
+    out[key] = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaultSettings[key];
+  });
+  ["bodyWeight", "emphasisWeight", "headingWeight"].forEach(key => {
+    out[key] = Math.round(out[key] / 50) * 50;
+  });
+  const cols = Number(src.cols);
+  out.cols = [1,2,3,4].includes(cols) ? cols : defaultSettings.cols;
+  out.paper = src.paper === "letter" ? "letter" : "a4";
+  const bool = (value, fallback) => value === true || value === "true" || value === 1 ? true :
+    (value === false || value === "false" || value === 0 ? false : fallback);
+  out.rules = bool(src.rules, defaultSettings.rules);
+  out.justify = bool(src.justify, defaultSettings.justify);
+  out.hyphens = bool(src.hyphens, defaultSettings.hyphens);
+  out.topicFit = bool(src.topicFit, defaultSettings.topicFit);
+  out.pageno = bool(src.pageno, defaultSettings.pageno);
+  out.footer = typeof src.footer === "string" ? src.footer.slice(0, 300) : "";
+  out.fontFamily = ["serif","sans","georgia","jakarta","google"].includes(src.fontFamily) ? src.fontFamily : defaultSettings.fontFamily;
+  out.sheetBg = (typeof src.sheetBg === "string" && /^#[0-9a-f]{6}$/i.test(src.sheetBg.trim()))
+    ? src.sheetBg.trim().toLowerCase() : defaultSettings.sheetBg;
+  out.zoomMode = src.zoomMode === "manual" ? "manual" : "fit";
+  out.uiTheme = src.uiTheme === "dark" ? "dark" : "light";
+  out.density = String(out.lineHeight);
+  return out;
+}
+/* Locally bundled webfonts, by setting value. Pagination measures real text, so
+   a face that is still loading would pack the columns against fallback metrics;
+   renderNow waits for these faces before it measures anything. */
+const SHEET_WEB_FONTS = { jakarta: '"Plus Jakarta Sans"', google: '"Google Sans"' };
+function sheetFontFamilyOf(value){
+  const map = {
+    serif: "Liberation Serif", sans: "Liberation Sans",
+    georgia: "Georgia", jakarta: "Plus Jakarta Sans", google: "Google Sans"
+  };
+  return map[value] || "Liberation Serif";
+}
+async function ensureSheetFontReady(){
+  const fam = SHEET_WEB_FONTS[S.fontFamily];
+  if (!fam || !document.fonts || !document.fonts.load) return;
+  try {
+    await Promise.all([
+      document.fonts.load('400 12px ' + fam),
+      document.fonts.load('700 12px ' + fam),
+      document.fonts.load('italic 400 12px ' + fam)
+    ]).catch(() => {});
+  } catch(_){}
+}
+function trimNum(value, decimals = 2){
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "0";
+  return n.toFixed(decimals).replace(/\.?0+$/, "");
+}
+function em(value){ return trimNum(value, 2) + "em"; }
+function signedEm(value, decimals = 2){
+  const n = Number(value) || 0;
+  return (n > 0 ? "+" : "") + trimNum(n, decimals) + "em";
+}
+function weightLabel(value){
+  const n = Math.round(Number(value) || 400);
+  if (n <= 425) return n + " Regular";
+  if (n <= 550) return n + " Medium";
+  if (n <= 650) return n + " Semi-bold";
+  return n + " Bold";
+}
+function setRangeFill(input){
+  if (!input) return;
+  const min = parseFloat(input.min || 0), max = parseFloat(input.max || 100), value = parseFloat(input.value || 0);
+  const pct = max === min ? 0 : ((value - min) / (max - min)) * 100;
+  input.style.setProperty("--fill", Math.max(0, Math.min(100, pct)) + "%");
+}
+function syncSegmented(id, value){
+  document.querySelectorAll("#" + id + " button").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.value) === String(value) ? "true" : "false");
+  });
+}
+function segmentedValue(id, fallback){
+  const active = document.querySelector("#" + id + " button[aria-pressed='true']");
+  return active ? active.dataset.value : fallback;
+}
+function markActivePreset(){
+  document.querySelectorAll(".preset-chip").forEach(chip => {
+    const preset = STYLE_PRESETS[chip.dataset.preset];
+    if (!preset) return;
+    const active = Object.entries(preset).every(([key, value]) => {
+      if (typeof value === "number") return Math.abs((+S[key] || 0) - value) < 0.001;
+      return S[key] === value;
+    });
+    chip.classList.toggle("active", active);
+    chip.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+function applySettingsToControls(){
+  syncSegmented("seg-cols", S.cols);
+  syncSegmented("seg-paper", S.paper);
+  syncSegmented("seg-fontfamily", S.fontFamily);
+  document.querySelectorAll("#sw-sheetbg .swatch[data-value]").forEach(btn => {
+    btn.setAttribute("aria-pressed", btn.dataset.value.toLowerCase() === S.sheetBg ? "true" : "false");
+  });
+  const bgCustom = $("#opt-sheetbg-custom");
+  if (bgCustom && document.activeElement !== bgCustom) bgCustom.value = S.sheetBg;
+  const bgOut = $("#val-sheetbg");
+  if (bgOut) bgOut.textContent = S.sheetBg.toUpperCase();
+
+  RANGE_FIELDS.forEach(([inputSel, key, outputSel, format]) => {
+    const input = $(inputSel), output = $(outputSel);
+    if (input) { input.value = S[key]; setRangeFill(input); }
+    if (output) output.textContent = format(S[key]);
+  });
+
+  const footer = $("#opt-footer");
+  if (footer && document.activeElement !== footer) footer.value = S.footer || "";
+  // If the user is typing the footer, do not move their cursor by rewriting it.
+  if (footer && document.activeElement === footer && footer.value !== (S.footer || "")) S.footer = footer.value;
+
+  $("#opt-rules").checked = !!S.rules;
+  $("#opt-justify").checked = !!S.justify;
+  syncSegmented("seg-hyphens", S.hyphens ? "hyphenated" : "whole");
+  const topicFitBox = $("#opt-topicfit");
+  if (topicFitBox) topicFitBox.checked = !!S.topicFit;
+  $("#opt-pageno").checked = !!S.pageno;
+
+  const paperName = S.paper === "letter" ? "US Letter" : "A4";
+  ["#help-paper", "#print-paper"].forEach(sel => { const el = $(sel); if (el) el.textContent = paperName; });
+
+  const themeBtn = $("#btn-theme");
+  if (themeBtn){
+    themeBtn.setAttribute("aria-pressed", String(S.uiTheme === "dark"));
+    themeBtn.title = S.uiTheme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  }
+  markActivePreset();
+}
+
+function readControls(){
+  S.cols = +segmentedValue("seg-cols", S.cols);
+  S.paper = segmentedValue("seg-paper", S.paper);
+  S.fontFamily = segmentedValue("seg-fontfamily", S.fontFamily);
+  // sheetBg is written by its swatch/colour listeners; it already lives in S,
+  // so readControls must simply not clobber it.
+
+  RANGE_FIELDS.forEach(([inputSel, key]) => {
+    const input = $(inputSel);
+    if (input) S[key] = parseFloat(input.value);
+  });
+  S.density = String(S.lineHeight);
+
+  S.rules = $("#opt-rules").checked;
+  S.justify = $("#opt-justify").checked;
+  S.hyphens = (document.querySelector("#seg-hyphens button[aria-pressed='true']")?.dataset.value || "hyphenated") === "hyphenated";
+  S.topicFit = !!$("#opt-topicfit")?.checked;
+  S.pageno = $("#opt-pageno").checked;
+  S.footer = $("#opt-footer").value;
+  S = normalizeSettings(S);
+
+  persistSettings();
+  applySettingsToControls();
+  applyCSSVars();
+}
+
+function persistSettings(){
+  lsSet(LS_SETTINGS, JSON.stringify(S));
+}
+
+function setSettings(patch, render = true){
+  S = normalizeSettings({ ...S, ...(patch || {}) });
+  persistSettings();
+  applySettingsToControls();
+  applyCSSVars();
+  if (render) queueRender();
+}
+
+function calculateFitZoom(){
+  const pane = $("#preview-pane");
+  if (!pane || !pane.clientWidth) return Number.isFinite(+S.zoom) ? +S.zoom : 1;
+  const cs = getComputedStyle(pane);
+  const available = pane.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  const pagePx = (S.paper === "letter" ? 215.9 : 210) * 96 / 25.4;
+  if (!available || !pagePx) return 1;
+  return Math.max(0.35, Math.min(1.3, Math.floor((available / pagePx) * 100) / 100));
+}
+function syncZoomControl(){
+  const input = $("#opt-zoom"), output = $("#val-zoom");
+  if (input && document.activeElement !== input){ input.value = S.zoom; setRangeFill(input); }
+  if (output) output.textContent = Math.round(S.zoom * 100) + "%";
+}
+
+/* Scale the preview with a transform and give the wrapper the scaled size, so
+   the sheet keeps the exact layout it will be printed with. */
+function applyZoomScale(){
+  if (!pagesEl) return;
+  const z = Number(S.zoom) > 0 ? Number(S.zoom) : 1;
+  pagesEl.style.transform = Math.abs(z - 1) < 0.0001 ? "" : "scale(" + z + ")";
+  const scaler = $("#pages-scaler");
+  if (!scaler) return;
+  const w = pagesEl.offsetWidth || 0, h = pagesEl.offsetHeight || 0;
+  scaler.style.width = Math.round(w * z) + "px";
+  scaler.style.height = Math.round(h * z) + "px";
+}
+function applyCSSVars(){
+  document.documentElement.dataset.theme = S.uiTheme === "dark" ? "dark" : "light";
+  if (S.zoomMode === "fit") S.zoom = calculateFitZoom();
+  const r = document.documentElement.style;
+  const dims = S.paper === "letter" ? [215.9, 279.4] : [210, 297];
+  r.setProperty("--page-w", dims[0] + "mm");
+  r.setProperty("--page-h", dims[1] + "mm");
+  r.setProperty("--margin-mm", S.margin);
+  r.setProperty("--gap-mm", S.columnGap);
+  r.setProperty("--body-pt", S.font);
+  r.setProperty("--leading", S.lineHeight);
+  r.setProperty("--word-spacing", S.wordSpacing + "em");
+  r.setProperty("--letter-spacing", S.letterSpacing + "em");
+  r.setProperty("--paragraph-gap", S.paragraphSpacing + "em");
+  r.setProperty("--list-gap", S.listGap + "em");
+  r.setProperty("--list-indent", S.listIndent + "em");
+  r.setProperty("--heading-before", S.headingBefore + "em");
+  r.setProperty("--heading-after", S.headingAfter + "em");
+  r.setProperty("--first-line-indent", S.firstLineIndent + "em");
+  r.setProperty("--math-gap", S.mathSpacing + "em");
+  r.setProperty("--table-pad-y", S.tablePadding + "em");
+  r.setProperty("--table-pad-x", (Number(S.tablePadding) + 0.12) + "em");
+  r.setProperty("--body-weight", S.bodyWeight);
+  r.setProperty("--emphasis-weight", S.emphasisWeight);
+  r.setProperty("--heading-weight", S.headingWeight);
+  r.setProperty("--sheet-bg", S.sheetBg);
+  r.setProperty("--sentence-gap", S.sentenceSpacing + "em");
+  const SHEET_FONTS = {
+    serif: '"Liberation Serif","Times New Roman",Times,serif',
+    sans: '"Liberation Sans",Arial,"Helvetica Neue",sans-serif',
+    georgia: 'Georgia,"Times New Roman",Times,serif',
+    jakarta: '"Plus Jakarta Sans","Liberation Sans",Arial,sans-serif',
+    /* Google Sans has no Ethiopic/Arabic coverage; the rest of the stack carries
+       those scripts instead of showing tofu. */
+    google: '"Google Sans","Liberation Sans",Arial,sans-serif'
+  };
+  r.setProperty("--sheet-font", SHEET_FONTS[S.fontFamily] || SHEET_FONTS.serif);
+
+  r.setProperty("--preview-zoom", S.zoom);
+  applyZoomScale();
+  syncZoomControl();
+
+  const st = document.getElementById("pagesize-style") || document.createElement("style");
+  st.id = "pagesize-style";
+  st.textContent = "@page{size:" + (S.paper === "letter" ? "letter" : "A4") + ";margin:0}";
+  document.head.appendChild(st);
+}
+
+/* ---------------- Markdown + math pipeline ---------------- */
+const TOKEN = i => "\uE000" + i + "\uE001";
+function escapeHtml(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+function renderMarkdown(md, errors = []){
+  if (dependencyError) throw new Error(dependencyError);
+  const store = [];   // {kind:'code'|'math', display, text, lang}
+  const keep = item => { store.push(item); return TOKEN(store.length-1); };
+
+  // 1) fenced code blocks first (so math inside code stays literal)
+  md = md.replace(/```([^\n`]*)\n([\s\S]*?)(?:```|(?=$))/g, (m, lang, code) => "\n\n" + keep({kind:"code", lang:lang.trim(), text:code.replace(/\n$/,"")}) + "\n\n");

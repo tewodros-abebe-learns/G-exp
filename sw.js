@@ -11,7 +11,7 @@
  *     makes vendor/ and the fonts instant on later visits.
  * Bump VERSION when the shell changes shape; old caches are dropped on activate.
  */
-const VERSION = "2";   // v2 adds the Google Sans faces to the shell
+const VERSION = "3";   // v3 adds the Supabase client to the shell
 const CACHE = "gnote-shell-v" + VERSION;
 const CORE = [
   "./",
@@ -22,6 +22,7 @@ const CORE = [
   "./vendor/purify.min.js",
   "./vendor/html2canvas.min.js",
   "./vendor/jspdf.umd.min.js",
+  "./vendor/supabase.min.js",
 ];
 /* The sheet and the formulas are set in local font files; without them an
    offline visit would fall back to system faces and re-flow the whole sheet. */

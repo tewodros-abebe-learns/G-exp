@@ -12,9 +12,15 @@
   background:transparent;border:0;border-radius:0;padding:0;position:relative;z-index:5;
 }
 .preview-toolbar .spacer{flex:1}
+.toolbar-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
 
 /* ============================= The sheet (screen = print) ============================= */
-.pages{margin:0 auto;width:var(--page-w);transform-origin:top center}
+.pages-scaler{position:relative;margin:0 auto;width:calc(var(--page-w) * var(--preview-zoom));height:1px}
+/* The preview is scaled with a transform, never with CSS zoom: zoom rounds every
+   block's position to device pixels, so a zoomed sheet is a few pixels taller
+   than the printed one and the last lines of a column get clipped. A transform
+   scales the exact layout that is printed. */
+.pages{position:absolute;left:0;top:0;margin:0;width:var(--page-w);transform-origin:top left}
 .page{
   position:relative;background:var(--sheet-bg);color:#000;
   width:var(--page-w);height:var(--page-h);
@@ -89,6 +95,38 @@
 
 /* ============================= Dialog / toast ============================= */
 dialog#errors{border:1px solid var(--line);border-radius:20px;max-width:min(680px,94vw);padding:22px 24px;box-shadow:var(--shadow);color:var(--ink)}
+dialog#askdlg{border:1px solid var(--line);border-radius:18px;max-width:min(440px,92vw);width:100%;padding:0;box-shadow:var(--shadow)}
+dialog#askdlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px)}
+/* ---- cloud (Supabase) sign-in + account panel ---- */
+dialog#clouddlg{border:1px solid var(--line);border-radius:18px;max-width:min(460px,92vw);width:100%;padding:0;box-shadow:var(--shadow)}
+dialog#clouddlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px)}
+.cloud-card{padding:20px 22px 18px}
+.cloud-card h2{margin:0 0 6px;font-size:17px}
+.cloud-lede{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.cloud-field{display:block;margin:0 0 10px}
+.cloud-field span{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2);margin-bottom:4px}
+.cloud-field input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2,#fff);color:var(--ink);font:inherit;font-size:13.5px}
+.cloud-field input:focus{outline:2px solid var(--accent,#f7b955);outline-offset:1px}
+.cloud-err{margin:2px 0 10px;font-size:12.5px;color:#a3281c;font-weight:600}
+.cloud-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px}
+.cloud-google{width:100%;margin-top:10px;justify-content:center}
+.cloud-acct{display:flex;gap:11px;align-items:center;margin:2px 0 12px}
+.cloud-acct img{width:38px;height:38px;border-radius:50%;border:1px solid var(--line)}
+.cloud-avatar{width:38px;height:38px;border-radius:50%;background:var(--accent,#f7b955);color:#171310;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px}
+.cloud-acct b{display:block;font-size:13.5px}
+.cloud-acct span{display:block;font-size:12px;color:var(--ink-2);word-break:break-all}
+.cloud-counts{font-size:12.5px;color:var(--ink-2);margin:0 0 12px;line-height:1.6}
+.cloud-row{display:flex;gap:8px;flex-wrap:wrap}
+#cloud-state{cursor:pointer}
+#cloud-state[data-state="sync"]{opacity:.75}
+#cloud-state[data-state="error"],#cloud-state[data-state="asleep"]{color:#a3281c;font-weight:650}
+#cloud-state[data-state="idle"]{color:var(--ink-2)}
+.ask-card{padding:20px 22px 16px;display:flex;flex-direction:column;gap:10px}
+.ask-card h2{margin:0;font-size:15px;line-height:1.3;color:var(--ink)}
+.ask-card p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
+.ask-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+#ask-ok.danger{background:#a3281c;border-color:#8d2118}
+[data-theme="dark"] dialog#askdlg::backdrop{background:rgba(0,0,0,.62)}
 dialog#errors::backdrop{background:rgba(43,32,14,.42);backdrop-filter:blur(2px)}
 dialog#errors li{margin:.35em 0;font-family:ui-monospace,monospace;font-size:12px;word-break:break-word}
 .toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,8px);background:var(--ink);color:#fff3d6;padding:9px 16px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:200;box-shadow:0 10px 28px rgba(94,64,18,.3);border:1px solid rgba(249,198,92,.25)}
@@ -196,10 +234,104 @@ dialog#notesdlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px
 [data-theme="dark"] .preview-pane{scrollbar-color:#4c4132 transparent}
 [data-theme="dark"] .notes-dlg-foot{border-top-color:var(--line)}
 
+/* Share: the "PDF ready" sheet (its tap is the user gesture the OS needs) */
+.share-card{position:fixed;right:16px;bottom:16px;z-index:95;width:min(330px,calc(100vw - 24px));
+  background:#fffdf8;border:1px solid var(--line);border-radius:16px;padding:14px 14px 12px;
+  box-shadow:0 18px 45px rgba(32,29,24,.24);display:flex;flex-direction:column;gap:10px}
+.share-card-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.share-card-head strong{font-size:13.5px;color:var(--ink)}
+.share-card-sub{font-size:11px;color:var(--muted)}
+.share-card-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.share-card-actions #share-go{flex:1 1 auto;justify-content:center}
+.share-card-note{margin:0;font-size:11px;line-height:1.45;color:var(--muted)}
+[data-theme="dark"] .share-card{background:#241f18;border-color:#3a3128;box-shadow:0 18px 45px rgba(0,0,0,.45)}
+@media (max-width:760px){ .share-card{left:12px;right:12px;bottom:12px;width:auto} }
+
+/* nothing slides while the first paint is settling (see the boot script) */
+html.booting .inspector,html.booting .outline-pane{transition:none !important}
+
+/* the mobile drawer is an overlay: the page behind it must not scroll */
+@media (max-width:1180px){ body.outline-lock{overflow:hidden} }
+
+/* Share: full-screen scrim while the PDF is rendered */
+.pdf-busy{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
+  background:rgba(43,32,14,.42)}
+#pdf-cancel{margin-left:4px}
+.pdf-busy-card{display:flex;align-items:center;gap:11px;background:#fffdf8;color:#25231f;
+  border:1px solid var(--line);border-radius:14px;padding:15px 20px;
+  font:600 13px/1.3 inherit;box-shadow:0 18px 45px rgba(32,29,24,.28)}
+.pdf-spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(224,138,0,.28);
+  border-top-color:var(--accent);animation:pdfspin .7s linear infinite;flex:0 0 auto}
+@keyframes pdfspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){ .pdf-spin{animation-duration:2.4s} }
+
+/* ============================= Outline panel (left) ============================= */
+.outline-pane{
+  min-width:0;min-height:0;display:flex;flex-direction:column;
+  background:var(--panel-2);border-right:1px solid var(--line);
+}
+body.outline-closed .outline-pane{display:none}
+.outline-head{padding:11px 12px 9px;border-bottom:1px solid var(--line);background:var(--panel-2)}
+.outline-head-row{display:flex;align-items:center;gap:6px}
+.outline-head-row>.outline-head-left{display:flex;align-items:center;gap:6px;min-width:0;margin-right:auto}
+.outline-kicker{font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--accent);font-weight:800}
+.outline-title{font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap}
+.outline-close{display:none;flex:0 0 auto}
+.outline-count{
+  margin-top:4px;font-size:10.5px;color:var(--muted);line-height:1.35;
+  font-variant-numeric:tabular-nums;
+}
+.outline-list{
+  flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:4px 0 20px;scrollbar-width:thin;scrollbar-color:#e0cba3 transparent;
+}
+.outline-page{padding-top:2px}
+/* a page's outline is a block of its own: the next page starts after a rule */
+.outline-page + .outline-page{
+  margin-top:9px;padding-top:9px;border-top:1px dashed var(--line-strong);
+}
+.outline-page-label{
+  position:sticky;top:0;z-index:1;
+  display:flex;align-items:center;gap:6px;margin:0 12px 3px;padding:4px 0 3px;
+  background:var(--panel-2);
+  font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+}
+.outline-page-label::after{content:"";flex:1 1 auto;height:1px;background:var(--line)}
+.outline-item{
+  display:block;width:calc(100% - 8px);margin:0 4px;text-align:left;
+  border:0;border-left:2px solid transparent;border-radius:7px;
+  background:transparent;color:var(--ink-2);
+  font-family:inherit;font-size:11.5px;font-weight:500;line-height:1.3;
+  padding:4px 8px 4px 10px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
+}
+.outline-item:hover{background:#fff3df;color:var(--ink)}
+.outline-item:focus-visible{outline:2px solid rgba(224,138,0,.55);outline-offset:-2px}
+.outline-item.lvl-1{font-weight:700;color:var(--ink)}
+.outline-item.lvl-2{padding-left:20px}
+.outline-item.lvl-3{padding-left:30px;font-size:11px;color:var(--muted)}
+.outline-item.lvl-4,.outline-item.lvl-5,.outline-item.lvl-6{padding-left:39px;font-size:10.5px;color:var(--muted)}
+.outline-item.current{background:var(--brand-soft);border-left-color:var(--accent);color:var(--ink);font-weight:700}
+.outline-item.cont::before{content:"↳";display:inline-block;width:11px;margin-left:-11px;color:var(--faint)}
+.outline-empty{padding:16px 14px;color:var(--muted);font-size:11.5px;line-height:1.5}
+/* brief marker on the heading you jumped to (paint only — never moves layout) */
+.outline-flash{animation:outlineFlash .95s ease}
+@media print{ .outline-flash{animation:none !important;background-color:transparent !important} }
+@keyframes outlineFlash{
+  0%{background-color:transparent}
+  22%,58%{background-color:rgba(247,185,85,.5)}
+  100%{background-color:transparent}
+}
+[data-theme="dark"] .outline-item:hover{background:#2e271d;color:var(--ink)}
+[data-theme="dark"] .outline-item.current{background:var(--brand-soft)}
+[data-theme="dark"] .outline-list{scrollbar-color:#4c4132 transparent}
+
 /* ============================= Responsive ============================= */
 @media (max-width:1180px){
   main{grid-template-columns:minmax(320px,42%) minmax(0,1fr)}
   body.design-closed main{grid-template-columns:minmax(320px,42%) minmax(0,1fr)}
+  body.outline-closed main{grid-template-columns:minmax(320px,42%) minmax(0,1fr)}
+  body.outline-closed.design-closed main{grid-template-columns:minmax(320px,42%) minmax(0,1fr)}
   .inspector{
     position:fixed;top:var(--header-h);right:0;bottom:0;width:min(310px,88vw);z-index:70;
     box-shadow:-18px 0 45px rgba(94,64,18,.2);border-left:1px solid var(--line);border-right:0;
@@ -207,6 +339,15 @@ dialog#notesdlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px
   body.design-closed .inspector{display:block;transform:translateX(105%);pointer-events:none}
   .inspector{transition:transform .22s ease}
   .inspector-close{display:inline-flex}
+  /* the outline becomes a left drawer so the sheet keeps the full width */
+  .outline-pane{
+    position:fixed;top:var(--header-h);left:0;bottom:0;width:min(268px,86vw);z-index:70;
+    box-shadow:18px 0 45px rgba(94,64,18,.2);border-right:1px solid var(--line);
+    transition:transform .22s ease;
+  }
+  body.outline-closed .outline-pane{display:flex;transform:translateX(-105%);pointer-events:none}
+  .outline-close{display:inline-flex}
+  .outline-page-label{background:var(--panel-2)}
   .brand-copy p{display:none}
   .header-center{margin-left:2px}
 }
@@ -222,13 +363,18 @@ dialog#notesdlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px
   .header-actions .btn.primary .btn-label{display:inline}
   main{display:flex;flex-direction:column;overflow:visible}
   body.design-closed main{display:flex}
+  body.outline-closed main{display:flex}
+  body.outline-closed.design-closed main{display:flex}
+  .outline-pane{width:min(300px,90vw)}
   .editor-pane{height:48vh;min-height:360px;border-right:0;border-bottom:1px solid var(--line);flex:0 0 auto}
   .preview-pane{min-height:60vh;overflow:auto;padding:14px 8px 44px;flex:1 0 auto}
   .pane-actions .btn .btn-label{display:none}
   .pane-actions .btn{width:30px;padding:0}
   .preview-toolbar{align-items:center;width:100%;max-width:100%;flex-wrap:wrap;row-gap:6px}
   .preview-toolbar .spacer{display:none}
-  .preview-toolbar .btn{margin-left:auto}
+  .preview-toolbar>.btn{margin-left:auto}
+  .toolbar-actions{flex:1 1 auto;margin-left:0}
+  .toolbar-actions .btn{flex:1 1 0}
 }
 @media (max-width:480px){
   .brand-copy{display:none}
@@ -238,13 +384,71 @@ dialog#notesdlg::backdrop{background:rgba(43,32,14,.45);backdrop-filter:blur(2px
 /* ============================= Print ============================= */
 @page{size:A4;margin:0}
 @media print{
-  body{background:#fff;display:block;overflow:visible}
-  .app-header,.inspector,.editor-pane,.preview-toolbar,.toast,.fatal-error{display:none !important}
+  html,body{background:#fff;height:auto}
+  body{display:block;overflow:visible}
+  .app-header,.inspector,.editor-pane,.preview-toolbar,.toast,.fatal-error,.outline-pane,.editor-highlights{display:none !important}
   main{display:block}
   .preview-pane{overflow:visible;padding:0;background:#fff;background-image:none}
-  .pages{zoom:1 !important;width:auto;margin:0}
+  .pages-scaler{width:auto !important;height:auto !important}
+  .pages{position:static !important;transform:none !important;width:auto;margin:0}
   .page{box-shadow:none;margin:0;border-radius:0;page-break-after:always;break-after:page}
+  /* Nothing but the sheet may reach paper. Dialogs are promoted to the browser's
+     top layer, so they escaped the rule below and were composited straight into
+     the PDF — together with their full-page blurred ::backdrop, painted over the
+     sheet. That is how a perfectly good preview turns into an unopenable or
+     blank-looking file, so every floating surface is named here and the
+     backdrops are switched off as well. */
+  dialog,.pdf-busy,.toast,.share-card,.helpbody{display:none !important}
+  dialog::backdrop{display:none !important;background:transparent !important;
+    -webkit-backdrop-filter:none !important;backdrop-filter:none !important}
   .page:last-child{page-break-after:auto;break-after:auto}
   .overflow-note{outline:none}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+/* ============================= Editor find bar ============================= */
+.editor-search{
+  display:none;flex:0 0 auto;align-items:center;gap:6px;padding:6px 10px;
+  background:var(--panel-2);border-bottom:1px solid var(--line);
+}
+.editor-search.open{display:flex}
+.editor-search>svg.icon{width:14px;height:14px;color:var(--faint)}
+.editor-search-input{
+  flex:1 1 auto;min-width:0;height:28px;padding:0 9px;
+  border:1px solid var(--line-strong);border-radius:9px;
+  background:var(--panel);color:var(--ink);font-size:12px;line-height:1.2;
+}
+.editor-search-input::placeholder{color:var(--faint)}
+.editor-search-count{
+  flex:0 0 auto;min-width:44px;text-align:right;font-size:11px;color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.editor-search-count.empty{color:var(--danger)}
+.editor-search .btn{width:28px;min-height:26px;padding:0;border-radius:8px}
+.editor-search .btn.icon-only{width:28px}
+#editor-search-case{width:auto;padding:0 7px;font-size:11px;font-weight:800;letter-spacing:.02em}
+.editor-search .btn.active{background:var(--accent);border-color:var(--accent);color:#171310}
+.editor-search .btn.active:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+
+/* Metrics-matched overlay that paints find hits above the textarea. It is
+   empty (and therefore invisible) unless the find bar has matches. */
+.editor-body{position:relative;flex:1 1 auto;min-height:0;display:flex}
+.editor-body>#editor{flex:1 1 auto;min-width:0}
+.editor-highlights{
+  position:absolute;left:0;top:0;z-index:2;overflow:hidden;pointer-events:none;
+  padding:18px 18px 22px;color:transparent;
+  font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  tab-size:2;white-space:pre-wrap;word-break:break-word;
+}
+.editor-highlights.off{visibility:hidden}
+.editor-highlights mark{background:rgba(247,185,85,.45);color:transparent;border-radius:3px;box-shadow:none}
+.editor-highlights mark.current{background:rgba(247,185,85,.18);box-shadow:0 0 0 2px var(--accent)}
+[data-theme="dark"] .editor-highlights mark{background:rgba(247,185,85,.26)}
+[data-theme="dark"] .editor-highlights mark.current{background:rgba(247,185,85,.14);box-shadow:0 0 0 2px var(--accent)}
+@media (max-width:760px){
+  .editor-search{gap:5px;padding:6px 8px}
+  .editor-search>svg.icon{display:none}
+  .editor-search-count{min-width:36px}
+  .editor-search .btn,.editor-search .btn.icon-only{width:26px;min-height:24px}
+  #editor-search-case{width:auto}
 }

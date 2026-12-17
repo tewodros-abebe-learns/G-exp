@@ -14,6 +14,12 @@
 @font-face{font-family:"Plus Jakarta Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/plus-jakarta-sans@latest/latin-600-normal.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
 @font-face{font-family:"Plus Jakarta Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/plus-jakarta-sans@latest/latin-700-normal.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:"Plus Jakarta Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/plus-jakarta-sans@latest/latin-800-normal.woff2") format("woff2");font-weight:800;font-style:normal;font-display:swap}
+/* Google Sans ships under the SIL Open Font License (see GoogleSans-OFL.txt). */
+@font-face{font-family:"Google Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/google-sans@latest/latin-400-normal.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Google Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/google-sans@latest/latin-500-normal.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Google Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/google-sans@latest/latin-700-normal.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"Google Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/google-sans@latest/latin-400-italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"Google Sans";src:url("https://cdn.jsdelivr.net/fontsource/fonts/google-sans@latest/latin-700-italic.woff2") format("woff2");font-weight:700;font-style:italic;font-display:swap}
 @font-face{font-family:"Playfair Display";src:url("https://cdn.jsdelivr.net/fontsource/fonts/playfair-display@latest/latin-500-italic.woff2") format("woff2");font-weight:500;font-style:italic;font-display:swap}
 @font-face{font-family:"Playfair Display";src:url("https://cdn.jsdelivr.net/fontsource/fonts/playfair-display@latest/latin-600-italic.woff2") format("woff2");font-weight:600;font-style:italic;font-display:swap}
 
@@ -163,10 +169,12 @@ svg.icon{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stro
 /* ============================= Workspace ============================= */
 main{
   flex:1;min-height:0;display:grid;
-  grid-template-columns:minmax(340px,39%) 292px minmax(0,1fr);
+  grid-template-columns:208px minmax(300px,30%) 292px minmax(0,1fr);
   background:var(--canvas);
 }
-body.design-closed main{grid-template-columns:minmax(340px,40%) minmax(0,1fr)}
+body.design-closed main{grid-template-columns:208px minmax(340px,38%) minmax(0,1fr)}
+body.outline-closed main{grid-template-columns:minmax(340px,39%) 292px minmax(0,1fr)}
+body.outline-closed.design-closed main{grid-template-columns:minmax(340px,40%) minmax(0,1fr)}
 body.design-closed .inspector{display:none}
 
 .pane-head{
@@ -190,9 +198,15 @@ body.design-closed .inspector{display:none}
 #editor::placeholder{color:#c4b294}
 .editor-footer{
   min-height:34px;padding:6px 12px;border-top:1px solid var(--line);background:var(--panel-2);
-  display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px;
+  display:flex;align-items:center;gap:8px;color:var(--ink-2);font-size:11px;
 }
+/* 11 px text needs 4.5:1 — --muted only reached 3.8:1 on this panel */
+.editor-footer #save-state,.editor-footer .editor-meta{color:var(--ink-2)}
 .editor-footer .dot{width:6px;height:6px;border-radius:50%;background:#3c8c5a;flex:0 0 auto}
+.editor-footer .dot.bad{background:#c0392b}
+.editor-footer #save-state.bad{color:#a3281c;font-weight:650}
+.editor-footer .net-pill{flex:0 0 auto;font-size:11px;font-weight:650;letter-spacing:.02em;color:#6b4a12;
+  background:#f6e6bf;border:1px solid #e3c98d;border-radius:999px;padding:2px 8px;white-space:nowrap}
 .editor-footer .editor-meta{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 body.dragging .editor-pane::after{
   content:"Drop to add";position:absolute;inset:52px 12px 44px;border:1.5px dashed var(--accent);

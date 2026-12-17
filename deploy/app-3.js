@@ -1,441 +1,1116 @@
-      return '<span class="math-error" title="KaTeX error">' + escapeHtml((it.display?"$$":"$") + it.text + (it.display?"$$":"$")) + "</span>";
-    }
-  });
-  // a display-math token standing alone became <p>…</p> — unwrap it
-  html = html.replace(/<p>(<div class="math-display">[\s\S]*?<\/div>)<\/p>/g, "$1");
-
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html;
-  postProcess(tmp);
-  return tmp;
-}
-
-/* Extra space after sentence-ending punctuation ("double spacing", tunable).
-   Wraps the sentence-final word+punctuation in .sent-end (margin-right comes
-   from --sentence-gap). Only matches inside a single text node, requires the
-   next sentence to start with a capital/digit/quote, and never touches
-   code, pre or KaTeX. At the default 0 the rendered sheet is the untouched
-   GPAI original. Text content is unchanged, so the exported PDF's text
-   (and word counts) stay exact. */
-function applySentenceSpacing(root){
-  if (!(S.sentenceSpacing > 0)) return;
-  const re = /(\S*?[.!?]+["'”’)\]]*)(\s+)(?=[A-Z0-9"“‘'(])/;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node){
-      if (!node.nodeValue || !/[.!?]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
-      const p = node.parentElement;
-      if (!p || p.closest("code,pre,.katex,.math-error,script,style")) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    }
-  });
-  const nodes = [];
-  let n;
-  while ((n = walker.nextNode())) nodes.push(n);
-  const globalRe = new RegExp(re.source, "g");
-  nodes.forEach(node => {
-    const text = node.nodeValue;
-    if (!re.test(text)) return;
-    const frag = document.createDocumentFragment();
-    let last = 0, m;
-    globalRe.lastIndex = 0;
-    while ((m = globalRe.exec(text))){
-      const wordEnd = m.index + m[1].length;
-      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-      const span = document.createElement("span");
-      span.className = "sent-end";
-      span.textContent = m[1];
-      frag.appendChild(span);
-      last = wordEnd; // the original whitespace stays as plain text in the next slice
-    }
-    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-    node.replaceWith(frag);
-  });
-}
-function postProcess(root){
-  // links: new tab on screen; still clickable in PDF (same-page anchors stay same-tab)
-  root.querySelectorAll("a[href]").forEach(a => {
-    const href = a.getAttribute("href") || "";
-    if (href.startsWith("#")) { a.removeAttribute("target"); a.removeAttribute("rel"); }
-    else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
-  });
-  // SVG <use> may reference local defs/markers only; never fetch an external document.
-  root.querySelectorAll("use").forEach(u => {
-    ["href", "xlink:href"].forEach(attr => {
-      const value = u.getAttribute(attr);
-      if (value && !value.startsWith("#")) u.removeAttribute(attr);
     });
-    const xlink = u.getAttributeNS && u.getAttributeNS("http://www.w3.org/1999/xlink", "href");
-    if (xlink && !xlink.startsWith("#")) u.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
-  });
-  // images → figure (+ caption from title if present, else no forced caption)
-  root.querySelectorAll("img").forEach(img => {
-    img.loading = "eager"; img.decoding = "sync";
-    // No load listener here: imagesReady() already waits for load before
-    // pagination. Listening unconditionally made every render queue another
-    // render (new <img> → load → render → …) for any document with an image.
-    // an image that is the sole content of a <p> becomes a top-level <figure>
-    const par = img.parentElement;
-    if (par && par.tagName === "P" && par.childElementCount === 1 && !par.textContent.trim()){
-      const fig = document.createElement("figure");
-      par.replaceWith(fig); fig.appendChild(img);
-      const cap = img.getAttribute("title");
-      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
-    } else if (par && par.tagName !== "FIGURE") {
-      const fig = document.createElement("figure");
-      img.replaceWith(fig); fig.appendChild(img);
-      const cap = img.getAttribute("title");
-      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
+    ti.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); ti.blur(); } });
+    row.appendChild(ti);
+    if (n.id === curNote.id){
+      const badge = document.createElement("span");
+      badge.className = "note-row-badge"; badge.textContent = "editing";
+      row.appendChild(badge);
     }
+    const meta = document.createElement("span");
+    meta.className = "note-row-meta";
+    const d = new Date(n.updated || Date.now());
+    meta.textContent = d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " +
+      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    row.appendChild(meta);
+    const open = document.createElement("button");
+    open.className = "btn small note-row-open"; open.textContent = "Open";
+    if (n.id === curNote.id) open.disabled = true;
+    open.addEventListener("click", () => { notesDlg.close(); switchToNote(n.id); });
+    row.appendChild(open);
+    const del = document.createElement("button");
+    del.className = "btn small ghost icon-only note-row-del";
+    del.title = "Delete this note"; del.setAttribute("aria-label", "Delete note");
+    del.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
+    del.addEventListener("click", async () => {
+      if (await askConfirm('Delete "' + String(n.title || "this note").slice(0, 120) + '"? This cannot be undone.', { title: "Delete this note?", okLabel: "Delete", danger: true })){ deleteNote(n.id); renderNotesList(); }
+    });
+    row.appendChild(del);
+    list.appendChild(row);
   });
-  // a lone <svg> inside a <p> becomes a figure (atomic for the paginator)
-  root.querySelectorAll("p > svg").forEach(svg => {
-    const p = svg.parentElement;
-    // Ignore text inside the SVG itself (labels); only reject real prose around it.
-    const onlySvg = p && [...p.childNodes].every(n => n === svg || (n.nodeType === 3 && !n.textContent.trim()));
-    if (p && p.childElementCount === 1 && onlySvg){
-      const fig = document.createElement("figure"); p.replaceWith(fig); fig.appendChild(svg);
-    }
-  });
-  // tables → wrapper (lets the paginator split by rows)
-  root.querySelectorAll("table").forEach(t => {
-    if (t.parentElement && t.parentElement.classList.contains("table-wrap")) return;
-    const w = document.createElement("div"); w.className = "table-wrap";
-    t.replaceWith(w); w.appendChild(t);
-  });
-  // heading semantics: first H1 = document title; later H1s look like sections.
-  // A lone short paragraph immediately before the first H1 becomes the kicker line ("G11, Phy, U4:").
-  const h1s = root.querySelectorAll("h1");
-  h1s.forEach((h, i) => { if (i > 0) h.classList.add("sectionlike"); });
-  if (h1s.length){
-    let prev = h1s[0].previousElementSibling;
-    if (prev && prev.tagName === "P" && prev.textContent.trim().length <= 60) prev.classList.add("doc-kicker-line"), prev.style.marginBottom = ".1em";
-  }
-  applySentenceSpacing(root);
 }
-
-/* ---------------- pagination: blocks → columns → pages ---------------- */
-function newPage(pagesRoot, pageNo){
-  const page = document.createElement("section");
-  page.className = "page";
-  const cols = [];
-  for (let i = 0; i < S.cols; i++){
-    const c = document.createElement("div");
-    c.className = "col sheet" + (S.rules ? " rules" : "") + (S.justify ? "" : " no-justify") + (S.hyphens ? "" : " no-hyphens");
-    page.appendChild(c); cols.push(c);
-  }
-  if (S.footer || S.pageno){
-    const f = document.createElement("div"); f.className = "pagefoot";
-    f.innerHTML = "<span>" + escapeHtml(S.footer || "") + "</span><span>" + (S.pageno ? pageNo : "") + "</span>";
-    page.appendChild(f);
-  }
-  pagesRoot.appendChild(page);
-  return cols;
-}
-/* NOTE: scrollHeight of a fixed-height column is always >= clientHeight,
-   so measure the real content bottom (last flow child's rect) instead. */
-function contentHeight(col){
-  const last = col.lastElementChild;
-  if (!last) return 0;
-  const mb = parseFloat(getComputedStyle(last).marginBottom) || 0;
-  return last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + mb;
-}
-const overflows = col => contentHeight(col) > col.clientHeight + 1;
-
-/* Group sections (h2/h3/sectionlike-h1 + everything until the next such
-   heading) into .topic-group wrappers. `auto` groups every topic; otherwise
-   only topics tagged with a preceding <!-- keep-topic --> line (a tag with no
-   heading after it groups the next single block). Break directives close the
-   current group and pass through untouched. */
-function groupTopics(blocks, auto){
-  const isStarter = n => n.tagName === "H2" || n.tagName === "H3" || (n.tagName === "H1" && n.classList.contains("sectionlike"));
-  const out = [];
-  let cur = null, keep = false;
-  const close = () => { if (cur){ out.push(cur); cur = null; } };
-  const open = marked => { cur = document.createElement("div"); cur.className = "topic-group"; if (marked) cur.dataset.keep = "1"; };
-  for (const n of blocks){
-    if (n.dataset && n.dataset.break === "topic"){ keep = true; continue; }
-    if (n.dataset && (n.dataset.break === "column" || n.dataset.break === "page")){ close(); out.push(n); continue; }
-    if (isStarter(n) && (auto || keep)){ close(); open(keep); keep = false; cur.appendChild(n); }
-    else if (cur){ cur.appendChild(n); }
-    else if (keep){ open(true); keep = false; cur.appendChild(n); close(); }
-    else out.push(n);
-  }
-  close();
-  return out;
-}
-
-function paginate(contentRoot){
-  // Measure at true print scale. Chromium's rect geometry under CSS `zoom`
-  // is not a reliable basis for pagination; restoring the preview zoom at
-  // the end keeps the visible page breaks identical to the exported PDF.
-  const previewZoom = S.zoom;
-  pagesEl.style.zoom = 1;
-  pagesEl.innerHTML = "";
-  let pageNo = 1;
-  let cols = newPage(pagesEl, pageNo), ci = 0;
-  const col = () => cols[ci];
-  const advance = (forcePage) => {
-    if (forcePage || ci >= cols.length - 1){ pageNo++; cols = newPage(pagesEl, pageNo); ci = 0; }
-    else ci++;
-  };
-  const blocks = [...contentRoot.childNodes].filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
-  // normalise stray text nodes into <p>
-  let norm = blocks.map(n => {
-    if (n.nodeType === 3){ const p = document.createElement("p"); p.textContent = n.textContent.trim(); return p; }
-    return n;
+/* Native confirm() cannot be relied on. Chrome silently returns false for every
+   dialog once the user has ticked "prevent this page from creating additional
+   dialogs", and several embedded browsers do the same — which made deleting a
+   note, resetting the design and replacing the editor impossible, with no
+   explanation. This asks in the page instead and returns a promise. */
+let askInFlight = null;
+/* keep Tab inside the prompt: two buttons, so cycle them explicitly instead of
+   letting focus visit the document in between */
+(function trapAskFocus(){
+  const dlg = $("#askdlg");
+  if (!dlg) return;
+  dlg.addEventListener("keydown", e => {
+    if (e.key !== "Tab") return;
+    const items = [$("#ask-cancel"), $("#ask-ok")].filter(Boolean);
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    if (e.shiftKey){
+      if (i <= 0){ e.preventDefault(); items[items.length - 1].focus(); }
+    } else if (i === -1 || i === items.length - 1){
+      e.preventDefault(); items[0].focus();
+    }
   });
-  // "Keep topics intact" mode (or explicit <!-- keep-topic --> tags): wrap each
-  // section in a .topic-group so the packer can move it to a fresh column
-  // whole, instead of letting it start at the foot of the current one.
-  if (S.topicFit || norm.some(n => n.nodeType === 1 && n.dataset && n.dataset.break === "topic")){
-    norm = groupTopics(norm, S.topicFit);
-  }
-
-  let placedBlocks = 0;
-  for (let bi = 0; bi < norm.length; bi++){
-    let node = norm[bi];
-    // A break before any content must not manufacture a blank first column/page.
-    // Later consecutive breaks are left alone (an intentional blank column/page).
-    if (node.dataset && node.dataset.break === "column"){ if (placedBlocks) advance(false); continue; }
-    if (node.dataset && node.dataset.break === "page"){ if (placedBlocks) advance(true); continue; }
-    // keep headings with (at least the start of) what follows
-    place(node, norm[bi+1]);
-    placedBlocks++;
-  }
-  // drop a trailing empty page if breaks created one
-  const allPages = [...pagesEl.querySelectorAll(".page")];
-  const last = allPages[allPages.length-1];
-  if (allPages.length > 1 && last && ![...last.querySelectorAll(".col")].some(c => c.childNodes.length)) last.remove();
-  fitWideMath();
-  pagesEl.style.zoom = previewZoom;
-  updateStats();
-
-  /* A topic enters the current column only when it fits the remaining space
-     completely; otherwise it moves — whole — to the top of the next column.
-     Topics taller than a full column split as usual (block by block). */
-  function placeTopic(node){
-    col().appendChild(node);
-    if (!overflows(col())) return;
-    col().removeChild(node);
-    if (col().childNodes.length) advance(false);
-    col().appendChild(node);
-    if (!overflows(col())) return;
-    col().removeChild(node);
-    splitPlace(node, true);
-  }
-
-  function place(node, nextNode){
-    if (node.classList && node.classList.contains("topic-group")){ placeTopic(node); return; }
-    // heading keep-with-next: need heading + a little of next block in same column
-    if (/^H[1-4]$/.test(node.tagName) && nextNode){
-      col().appendChild(node);
-      const need = 26; // px of following content
-      if (contentHeight(col()) > col().clientHeight - need && col().childNodes.length > 1){
-        col().removeChild(node); advance(false); col().appendChild(node);
-      }
-      if (overflows(col()) && col().childNodes.length > 1){ col().removeChild(node); advance(false); col().appendChild(node); }
-      return;
-    }
-    col().appendChild(node);
-    if (!overflows(col())) return;
-    // doesn't fit here…
-    if (col().childNodes.length === 1){
-      // alone in a fresh column but still too tall → must split it in place
-      col().removeChild(node);
-      splitPlace(node, /*freshColumn=*/true);
-      return;
-    }
-    col().removeChild(node);
-    // try to fill the remaining space with the head of a splittable block
-    if (isSplittable(node) && splitPlace(node, false)) return;
-    advance(false);
-    col().appendChild(node);
-    if (overflows(col())){ col().removeChild(node); splitPlace(node, true); }
-  }
-
-  function isSplittable(node){
-    return ["UL","OL","P","BLOCKQUOTE","PRE"].includes(node.tagName)
-        || (node.classList && node.classList.contains("table-wrap"));
-  }
-
-  /* Split `node` across the current column (remainder) and following
-     columns. Returns true if any part was placed. */
-  function splitPlace(node, freshColumn){
-    const parts = splitUnits(node);       // {shellProto, units:[Node...]} or null
-    if (!parts){
-      // Atomic block. In a fresh column we have no choice but to place it
-      // (flagged). In a partly-filled column, decline so the caller moves
-      // it to the next column instead of clipping it here.
-      if (!freshColumn) return false;
-      col().appendChild(node); node.classList.add("overflow-note");
-      renderErrors.push("Oversized block placed without splitting: <" + node.tagName.toLowerCase() + "> " + node.textContent.trim().slice(0,80) + "…");
-      return true;
-    }
-    let { shellProto, units } = parts;
-    let placedAny = false, guard = 0, unitIndex = 0; // index, not shift(): O(n) on huge blocks
-    const decorateShell = shell => {
-      if (!placedAny && parts.decorateFirstShell) parts.decorateFirstShell(shell);
+})();
+function askConfirm(message, opts = {}){
+  const dlg = $("#askdlg");
+  const native = () => { try { return Promise.resolve(!!window.confirm(message)); } catch(_) { return Promise.resolve(false); } };
+  if (!dlg || typeof dlg.showModal !== "function") return native();
+  if (askInFlight) return Promise.resolve(false);   // one question at a time
+  const msg = $("#askdlg-msg"), ok = $("#ask-ok"), cancel = $("#ask-cancel"), title = $("#askdlg-title");
+  if (msg) msg.textContent = String(message || "");
+  if (title) title.textContent = opts.title || "Please confirm";
+  if (ok){ ok.textContent = opts.okLabel || "Continue"; ok.classList.toggle("danger", !!opts.danger); }
+  if (cancel) cancel.textContent = opts.cancelLabel || "Cancel";
+  dlg.returnValue = "";
+  askInFlight = new Promise(resolve => {
+    const finish = () => {
+      dlg.removeEventListener("close", finish);
+      askInFlight = null;
+      resolve(dlg.returnValue === "ok");
     };
-    while (unitIndex < units.length && guard++ < 5000){
-      const shell = shellProto.cloneNode(false);
-      decorateShell(shell);
-      if (placedAny) shell.classList.add("split-continuation");
-      // for <ol> continuations keep numbering
-      if (shell.tagName === "OL" && placedAny) shell.start = (shellProto._nextStart || 1);
-      col().appendChild(shell);
-      let took = 0;
-      // Batch-append with binary refinement: overflow is monotonic as units
-      // are added, so this finds the identical fill point as one-by-one
-      // appending but with O(log n) forced layouts instead of one per word.
-      let batch = (shell.tagName === "P" || shell.tagName === "PRE" || shell.tagName === "BLOCKQUOTE") ? 32 : 8;
-      while (unitIndex < units.length){
-        const n = Math.min(batch, units.length - unitIndex);
-        for (let j = 0; j < n; j++) shellAppend(shell, units[unitIndex + j]);
-        if (!overflows(col())){
-          unitIndex += n; took += n; placedAny = true;
-          batch = Math.min(batch * 2, 256);
-          continue;
+    dlg.addEventListener("close", finish);
+    try { dlg.showModal(); } catch(_) {
+      dlg.removeEventListener("close", finish);
+      askInFlight = null;
+      resolve(false);
+      return;
+    }
+    /* the safe choice gets the focus, so a stray Enter never destroys anything */
+    setTimeout(() => { const c = $("#ask-cancel"); if (c) c.focus(); }, 0);
+  });
+  return askInFlight;
+}
+$("#btn-notes").addEventListener("click", () => {
+  renderNotesList();
+  try { notesDlg.showModal(); } catch(e){ notesDlg.setAttribute("open", ""); }
+});
+$("#btn-notes-close").addEventListener("click", () => notesDlg.close());
+$("#btn-new-note").addEventListener("click", () => {
+  notesDlg.close();
+  createNote();
+  toast("New note — give it a name above the editor");
+  const el = $("#note-title");
+  if (el){ el.focus(); el.select(); }
+});
+$("#btn-theme").addEventListener("click", () => setSettings({ uiTheme: S.uiTheme === "dark" ? "light" : "dark" }, false));
+$("#btn-download-md").addEventListener("click", () => {
+  // Tags are expanded so the saved .md is fully self-contained (images included).
+  const url = URL.createObjectURL(new Blob([expandRefs(editor.value)], { type:"text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = (safeFileName(curNote && curNote.title) || "g-note") + ".md";
+  document.body.appendChild(a); // required by some browsers for a synthetic download click
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+});
+const APP_TITLE = document.title;
+/* The sheet is only safe to hand to the browser once the chosen face is in, every
+   image is decoded and the layout has actually been painted. imagesReady() gives a
+   slow photo 2.5 s and then paginates provisionally, which is exactly what an
+   Export must not do — on a phone that is when a pasted photo is still arriving. */
+async function waitForSheetImages(budget){
+  const until = Date.now() + budget;
+  for (;;){
+    /* Only images that are still *arriving* are worth waiting for. One that is
+       complete with no pixels is broken (dead URL, blocked host) — it will never
+       improve, so Export must not sit on it. */
+    const pending = [...document.querySelectorAll("#pages img")].filter(i => !i.complete);
+    if (!pending.length) return true;
+    if (Date.now() > until) return false;
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
+async function waitForPrintReady(budget){
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, wait(budget)]);
+  } catch(_){}
+  await waitForSheetImages(budget);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));  // one painted frame
+}
+$("#btn-print").addEventListener("click", async () => {
+  const btn = $("#btn-print");
+  if (btn.disabled) return;
+  if (pdfBuildInFlight){ toast("The PDF is being prepared — one moment."); return; }
+  if (typeof window.print !== "function"){
+    toast("This browser can't open a print dialog — use Share to get a PDF file.");
+    return;
+  }
+  btn.disabled = true;
+  holdRenderForPrint(true);            // nothing may re-paginate while the browser captures
+  const slowNotice = setTimeout(() => toast("Waiting for the sheet to finish loading…"), 700);
+  try {
+    await flushRender();               // never print a stale preview after a just-typed edit / slider move
+    await waitForPrintReady(10000);    // fonts in, slow images decoded, layout painted
+    await flushRender();               // paginate once more now that everything has landed
+    document.title = safeFileName(curNote && curNote.title) || "g-note";   // nice default PDF filename = note name
+    window.print();
+  } catch(e) {
+    reportRenderError(e);
+  } finally {
+    clearTimeout(slowNotice);
+    holdRenderForPrint(false);
+    document.title = APP_TITLE;
+    btn.disabled = false;
+  }
+});
+/* Covers Ctrl/⌘+P as well: freeze the sheet for the capture, and keep the tab
+   title pointing at the note so the suggested file name is the note's name. */
+window.addEventListener("beforeprint", () => { holdRenderForPrint(true); });
+window.addEventListener("afterprint", () => { holdRenderForPrint(false); document.title = APP_TITLE; });
+
+/* ---------------- Share: a real PDF file ----------------
+   Export goes through the browser's print dialog, which owns the PDF and never
+   hands the file to the page. Share builds the PDF itself instead — every
+   rendered sheet page is rasterised at print resolution and laid into a
+   jsPDF document at the exact paper size — so the actual file can go straight
+   into the phone's share sheet (WhatsApp, Gmail, Drive…) or be downloaded. */
+let PDF_LIBS = null;
+function loadScriptOnce(src){
+  return new Promise((resolve, reject) => {
+    const abs = new URL(src, location.href).href;
+    if ([...document.scripts].some(s => s.src === abs)) return resolve();
+    const el = document.createElement("script");
+    el.src = src; el.async = true;
+    el.onload = () => resolve();
+    el.onerror = () => reject(new Error("Could not load " + src));
+    document.head.appendChild(el);
+  });
+}
+function loadPdfLibs(){
+  if (!PDF_LIBS){
+    PDF_LIBS = (async () => {
+      await loadScriptOnce("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js");
+      await loadScriptOnce("https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js");
+      if (typeof window.html2canvas !== "function" || !window.jspdf || typeof window.jspdf.jsPDF !== "function"){
+        throw new Error("PDF engine unavailable");
+      }
+      return { html2canvas: window.html2canvas, jsPDF: window.jspdf.jsPDF };
+    })().catch(err => { PDF_LIBS = null; throw err; });
+  }
+  return PDF_LIBS;
+}
+/* A long sheet can take a while to rasterise page by page, so the scrim carries
+   a Cancel button: the loop between pages checks the flag and bails out cleanly
+   instead of leaving someone stuck behind an overlay they cannot dismiss. */
+let exportCancel = false;
+let pdfBuildInFlight = false;   // two builds at once fight over the preview's transform
+function pdfBusy(show, msg, cancellable){
+  let el = $("#pdf-busy");
+  if (!show){ if (el) el.remove(); exportCancel = false; return; }
+  if (!el){
+    el = document.createElement("div");
+    el.id = "pdf-busy";
+    el.className = "pdf-busy";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.innerHTML = '<div class="pdf-busy-card"><span class="pdf-spin" aria-hidden="true"></span><span id="pdf-busy-msg"></span>' +
+                   '<button type="button" class="btn small ghost" id="pdf-cancel" hidden>Cancel</button></div>';
+    document.body.appendChild(el);
+    const btn = el.querySelector("#pdf-cancel");
+    if (btn) btn.addEventListener("click", () => { exportCancel = true; btn.disabled = true; btn.textContent = "Cancelling…"; });
+  }
+  const m = $("#pdf-busy-msg"), c = $("#pdf-cancel");
+  if (m && msg) m.textContent = msg;
+  if (c) c.hidden = !cancellable;
+  if (cancellable) c.disabled = false, c.textContent = "Cancel";
+  if (show) exportCancel = false;
+}
+async function buildPdfBlob(){
+  if (pdfBuildInFlight) throw new Error("busy");
+  pdfBuildInFlight = true;
+  try { return await buildPdfBlobInner(); }
+  finally { pdfBuildInFlight = false; }
+}
+async function buildPdfBlobInner(){
+  /* captured first: flushing the render (below) re-paginates the sheet, which
+     drops the preview back to the top before we ever get to measure it */
+  const savedAnchor = computePreviewAnchor();
+  await flushRender();                                   // share exactly what is on screen
+  const { html2canvas, jsPDF } = await loadPdfLibs();
+  const pagesEl = $("#pages");
+  const pages = [...pagesEl.querySelectorAll(".page")];
+  if (!pages.length) throw new Error("Nothing to export");
+  /* WYSIWYG: the preview is scaled with CSS zoom, which confuses the copy the
+     rasteriser makes, so it is briefly neutralised (behind a scrim). */
+  /* Shared PDFs are read on phones, so they need real resolution: a 2x raster is
+     only ~190 dpi and looks soft the moment you pinch in. Text sheets are stored
+     losslessly (a text page compresses well as PNG and stays crisp); sheets with
+     photos stay JPEG, where PNG would balloon the file. */
+  const hasPhoto = !!pagesEl.querySelector("img");
+  /* Long sheets are rasterised page by page, so a 20-page book would spend
+     minutes on a phone. Quality stays 3x where it matters (one or two pages,
+     which is what a cheat sheet almost always is) and steps down with length;
+     phones and tablets get a lower ceiling, and the pixel budget is capped so a
+     huge paper size can never allocate a canvas the browser refuses. */
+  const coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  let scale = pages.length <= 2 ? 3 : pages.length <= 6 ? 2.25 : pages.length <= 20 ? 1.75 : 1.5;
+  if (coarse) scale = Math.min(scale, 2);
+  const first = pages[0];
+  if (first){
+    const w = first.offsetWidth || 794, h = first.offsetHeight || 1123;
+    const budget = 16e6;                       // iOS caps canvases near 16.7 MP
+    scale = Math.max(1, Math.min(scale, Math.sqrt(budget / (w * h))));
+    scale = Math.round(scale * 100) / 100;
+  }
+  /* very long sheets also switch to JPEG: lossless pages would add tens of MB */
+  const lossless = !hasPhoto && pages.length <= 6;
+  const prevTransform = pagesEl.style.transform;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--sheet-bg").trim() || "#ffffff";
+  /* rendering at 100% collapses the preview's layout and the flush above
+     re-paginates it — both would drop the reader back to the top */
+  applyPreviewAnchor(savedAnchor);
+  exportCancel = false;
+  pdfBusy(true, pages.length > 2 ? "Preparing PDF… " + pages.length + " pages" : "Preparing PDF…", pages.length > 2);
+  pagesEl.style.transform = "none";   // rasterise the real, unscaled page
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  try {
+    const a4 = S.paper !== "letter";
+    const wmm = a4 ? 210 : 215.9, hmm = a4 ? 297 : 279.4;
+    const pdf = new jsPDF({ unit: "mm", format: [wmm, hmm], orientation: "portrait", compress: true });
+    const title = (curNote && curNote.title) || "G/note sheet";
+    try { pdf.setProperties({ title, creator: "G/note", subject: "Cheat sheet" }); } catch(_){}
+    for (let i = 0; i < pages.length; i++){
+      if (exportCancel) throw new Error("cancelled");
+      pdfBusy(true, "Preparing PDF… page " + (i + 1) + " of " + pages.length, true);
+      await new Promise(r => setTimeout(r, 30));         // let that message paint
+      const canvas = await html2canvas(pages[i], {
+        scale, backgroundColor: bg, logging: false, useCORS: true, imageTimeout: 20000,
+        windowWidth: document.documentElement.clientWidth,
+      });
+      if (i) pdf.addPage([wmm, hmm], "portrait");
+      if (lossless) pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, wmm, hmm, undefined, "FAST");
+      else pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, wmm, hmm, undefined, "FAST");
+    }
+    return { blob: pdf.output("blob"), name: (safeFileName((curNote && curNote.title)) || "g-note") + ".pdf", pages: pages.length };
+  } finally {
+    pagesEl.style.transform = prevTransform;
+    applyPreviewAnchor(savedAnchor);
+    requestAnimationFrame(() => applyPreviewAnchor(savedAnchor));   // in case the browser lays out again
+    pdfBusy(false);
+  }
+}
+function saveBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+
+/* Handing a file to the system share sheet needs a *fresh* user gesture. Building
+   the PDF takes seconds, which is longer than Chrome keeps that gesture alive, so
+   the direct attempt often fails — and the old code then quietly downloaded the
+   file instead, which made Share look like a second download button. Now the file
+   is offered in a small sheet whose tap is itself the gesture. */
+function pdfFileOf(blob, name){
+  try { return new File([blob], name, { type: "application/pdf" }); }
+  catch(_) { const f = new Blob([blob], { type: "application/pdf" }); f.name = name; return f; }
+}
+function canShareFile(file){
+  try {
+    if (typeof navigator.share !== "function") return false;
+    if (typeof navigator.canShare !== "function") return true;   // older API: try it
+    return navigator.canShare({ files: [file] });
+  } catch(_) { return false; }
+}
+async function tryShare(file, title){
+  try {
+    await navigator.share({ files: [file], title, text: "Cheat sheet from G/note" });
+    return "shared";
+  } catch (err){
+    if (err && err.name === "AbortError") return "aborted";      // they backed out on purpose
+    return "blocked";                                           // no gesture / unsupported
+  }
+}
+let shareCardEl = null;
+function hideShareCard(){
+  if (shareCardEl){ shareCardEl.remove(); shareCardEl = null; }
+  document.removeEventListener("keydown", onShareCardKey, true);
+}
+function onShareCardKey(e){ if (e.key === "Escape") hideShareCard(); }
+function showShareCard(st){
+  hideShareCard();
+  const kb = Math.max(1, Math.round(st.blob.size / 1024));
+  const card = document.createElement("div");
+  card.id = "share-card";
+  card.className = "share-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "Share the finished PDF");
+
+  const head = document.createElement("div");
+  head.className = "share-card-head";
+  const title = document.createElement("strong");
+  title.textContent = "PDF ready";
+  const sub = document.createElement("span");
+  sub.className = "share-card-sub";
+  sub.textContent = st.pages + (st.pages === 1 ? " page" : " pages") + " · " + kb + " KB";
+  head.append(title, sub);
+
+  const actions = document.createElement("div");
+  actions.className = "share-card-actions";
+  if (st.canFile){
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "btn primary"; go.id = "share-go";
+    go.textContent = "Share PDF";
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      const res = await tryShare(st.file, st.title);
+      go.disabled = false;
+      if (res !== "blocked") hideShareCard();
+      else toast("This browser blocked the share sheet — download it instead");
+    });
+    actions.appendChild(go);
+  }
+  const dl = document.createElement("button");
+  dl.type = "button"; dl.className = "btn"; dl.id = "share-dl";
+  dl.textContent = "Download";
+  dl.addEventListener("click", () => { saveBlob(st.blob, st.name); hideShareCard(); toast("Saved " + st.name); });
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "btn ghost icon-only"; x.id = "share-x";
+  x.setAttribute("aria-label", "Close");
+  x.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  x.addEventListener("click", hideShareCard);
+  actions.append(dl, x);
+  card.append(head, actions);
+  if (!st.canFile){
+    const note = document.createElement("p");
+    note.className = "share-card-note";
+    note.textContent = "This browser can't hand files to other apps. Download it and attach it yourself.";
+    card.appendChild(note);
+  }
+  document.body.appendChild(card);
+  shareCardEl = card;
+  document.addEventListener("keydown", onShareCardKey, true);
+  setTimeout(() => {
+    document.addEventListener("pointerdown", function outside(e){
+      if (!shareCardEl || shareCardEl.contains(e.target)) return;
+      if (e.target.closest && e.target.closest("#btn-share")) return;
+      hideShareCard();
+      document.removeEventListener("pointerdown", outside, true);
+    }, true);
+  }, 0);
+  const primary = card.querySelector("#share-go") || card.querySelector("#share-dl");
+  if (primary) primary.focus({ preventScroll: true });
+}
+
+$("#btn-share").addEventListener("click", async () => {
+  const btn = $("#btn-share");
+  if (btn.disabled) return;
+  const label = btn.querySelector(".btn-label");
+  btn.disabled = true;
+  if (label) label.textContent = "Preparing…";
+  try {
+    const { blob, name, pages } = await buildPdfBlob();
+    const file = pdfFileOf(blob, name);
+    const title = name.replace(/\.pdf$/i, "");
+    const canFile = canShareFile(file);
+    /* fast path: if the gesture is still alive, the system sheet opens right away */
+    if (canFile){
+      const res = await tryShare(file, title);
+      if (res !== "blocked") return;
+    }
+    showShareCard({ blob, file, name, title, pages, canFile });
+  } catch(e){
+    if (String(e && e.message) === "cancelled"){ toast("PDF build cancelled"); }
+    else if (String(e && e.message) === "busy"){ toast("The PDF is already being prepared — one moment."); }
+    else { console.error(e); toast("Could not build the PDF — try Export instead"); }
+  } finally {
+    exportCancel = false;
+    btn.disabled = false;
+    if (label) label.textContent = "Share";
+  }
+});
+/* Idle work, done once the sheet is on screen: warm the PDF engine so Share
+   starts instantly, pull the sheet fonts in so a slow connection never swaps
+   them under a finished layout, and register the offline shell. */
+try {
+  const warm = () => {
+    loadPdfLibs().catch(() => {});
+    ensureSheetFontReady();
+    registerOfflineShell();
+  };
+  if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 4000 });
+  else setTimeout(warm, 2500);
+} catch(_){}
+/* The app is fully static, so a tiny service worker makes it work with no
+   connection after the first visit. It never pins an old build: navigations are
+   network-first, so online visitors always get the newest index.html. */
+function registerOfflineShell(){
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  } catch(_){}
+}
+
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* ===================== cloud sync (Supabase) =====================
+   The browser stores stay the live copy: typing, undo, rendering, Export and
+   offline editing all work exactly as they did before this existed, and nothing
+   here can block them. The cloud is a mirror that is pushed after a short idle
+   debounce and pulled on sign-in, on boot, when the connection returns and when
+   another device changes something (Realtime).
+
+   Three rules keep it safe:
+     1. Signed out, offline, or with the cloud unreachable, the app is the old
+        app. Every entry point below starts by checking and then returns.
+     2. A write carries the server revision it was based on (`rev`). If the
+        server has moved on, the write affects 0 rows and we reconcile instead of
+        clobbering — the losing version is kept as a separate note, never lost.
+     3. Deletes are tombstones. Without one, the other device would simply
+        re-upload its copy and the note would come back.
+
+   Per-account isolation lives in the profile namespacing above: each account has
+   its own local namespace, so switching accounts on one browser cannot show or
+   upload the previous person's notes. */
+const CLOUD_CFG = {
+  url: "https://sqknldphrozmkimneioh.supabase.co",
+  /* The publishable key is public by design — it ships in this file. It grants
+     nothing on its own: Row Level Security limits every request to the signed-in
+     account's own rows. Never put a secret key here. */
+  key: "sb_publishable_OlLqCIbS5Jt7NGY-uN23Kg_5IFyf_nk",
+  bucket: "gnote-images",
+  /* Flipped to true once the owner has finished CLOUD.md §4 (Google OAuth client
+     pasted into the Supabase dashboard). Until then the button stays hidden and
+     email + password sign-in works with no further setup. */
+  google: false,
+};
+const LS_PENDING = "cs-studio:pending:v1";   // unsent changes, so a reload cannot lose them
+const LS_IMGCACHE = "cs-studio:cloudimg:v1"; // image ids known to exist in the bucket
+const ADOPT_FLAG = "cs-studio:local-adopted"; // which account claimed the pre-account notes
+try { ACCOUNT_SCOPED.add(LS_PENDING); ACCOUNT_SCOPED.add(LS_IMGCACHE); } catch(_){}
+
+let SB = null;
+let CLOUD_ON = false;
+let CLOUD_USER = null;
+let CLOUD_NOTE = "";                 // why we are not syncing, in plain words
+const DIRTY = new Set();             // note ids with local edits not yet pushed
+const DEAD = new Set();              // note ids deleted locally, tombstone not yet pushed
+const REV = new Map();               // note id -> last server revision we saw
+let pushing = false, pulling = false, pushTimer = null, pullTimer = null, rtChannel = null;
+let cloudBooted = false, imgCloudIds = null;
+
+function cloudReady(){
+  if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud library did not load."; return false; }
+  if (!CLOUD_CFG.url || !CLOUD_CFG.key) return false;
+  if (!SB){
+    try {
+      SB = supabase.createClient(CLOUD_CFG.url, CLOUD_CFG.key, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
+                storageKey: "gnote.cloud.auth" },
+        realtime: { params: { eventsPerSecond: 2 } },
+      });
+    } catch(e){ CLOUD_NOTE = "Cloud client failed to start."; return false; }
+  }
+  return !!SB;
+}
+function cloudStatus(){ return CLOUD_ON ? "on" : "off"; }
+
+/* ---------------- status line ----------------
+   A separate element from #save-state on purpose: that one reports the truth
+   about local storage and must never be overwritten by cloud chatter. */
+function setCloudStatus(kind, text){
+  const el = document.getElementById("cloud-state");
+  if (!el) return;
+  const labels = {
+    off:   text || (CLOUD_NOTE ? "Cloud: " + CLOUD_NOTE : "Not signed in — saved in this browser only"),
+    sync:  "Syncing…",
+    idle:  text || ("Synced" + (CLOUD_USER ? " · " + CLOUD_USER.email : "")),
+    queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
+    error: text || "Cloud unreachable — your work is safe in this browser",
+    asleep:"Cloud storage is asleep — open the Supabase dashboard and press Resume",
+  };
+  el.textContent = labels[kind] || labels.off;
+  el.dataset.state = kind;
+  /* If the cloud library never loaded (an old offline copy, a blocked script)
+     the pill stays out of the way entirely — the app is simply the local app. */
+  try { el.hidden = !cloudReady(); } catch(_){ el.hidden = true; }
+}
+function cloudNote(msg){ CLOUD_NOTE = String(msg || ""); }
+
+/* ---------------- session ---------------- */
+function describeUser(u){
+  const meta = (u && (u.user_metadata || {})) || {};
+  return {
+    id: u.id,
+    email: u.email || meta.email || "signed in",
+    name: meta.full_name || meta.name || (u.email || "").split("@")[0] || "you",
+    avatar: meta.avatar_url || "",
+  };
+}
+async function adoptSession(session, reason){
+  if (!session || !session.user){
+    CLOUD_ON = false; CLOUD_USER = null;
+    cloudNote(reason || "");
+    DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null;
+    unsubscribeRealtime();
+    setCloudStatus("off");
+    renderCloudUI();
+    return;
+  }
+  const u = describeUser(session.user);
+  CLOUD_ON = true; CLOUD_USER = u; cloudNote("");
+  if (PROFILE !== u.id){
+    /* First load for this account on this browser: switch the whole local
+       namespace over before reading or writing anything else. */
+    setProfile(u.id);
+    await seedProfileFromCloud();   // before initNotes(), or the sample note syncs up as a stray
+    reloadForProfile();
+    loadPending();
+    await maybeAdoptLocalNotes();
+  }
+  setCloudStatus("sync");
+  renderCloudUI();
+  await cloudPull();
+  await cloudPush();
+  subscribeRealtime();
+  setCloudStatus(DIRTY.size || DEAD.size ? "queue" : "idle");
+  startPullHeartbeat();
+}
+/* Seed a brand-new local namespace straight from the cloud BEFORE initNotes()
+   runs. Without this, a second device would find an empty store, create the
+   built-in sample sheet, and then sync that sample up as a stray note. */
+async function seedProfileFromCloud(){
+  if (!CLOUD_ON || !cloudReady()) return false;
+  try {
+    if (parseNotesStore(lsGet(LS_NOTES))) return false;    // this device already has notes
+    const { data: rows, error } = await SB.from("notes")
+      .select("id,title,content,created,updated,rev,deleted")
+      .eq("deleted", false).order("updated", { ascending: false }).limit(3000);
+    if (error || !rows || !rows.length) return false;
+    rows.forEach(r => REV.set(r.id, r.rev));
+    const store = { v: 1, current: rows[0].id, notes: rows.map(r => ({
+      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
+    const raw = JSON.stringify(store);
+    lsSet(LS_NOTES, raw, false);
+    lastNotesRaw = raw;
+    return true;
+  } catch(e){ console.error("seed from cloud:", e); return false; }
+}
+/* Re-read every local store for the profile now in effect. */
+function reloadForProfile(){
+  try { imgReloadForProfile(); } catch(_){}
+  try { initNotes(); } catch(e){ console.error(e); }
+  try { HIST_STORE = loadHistoryStore(); } catch(_){ HIST_STORE = {}; }
+  committedBase = editor.value;
+  try { updateHistUI(); } catch(_){}
+  try { renderNotesList(); } catch(_){}
+  const t = $("#note-title"); if (t && curNote) t.value = curNote.title;
+  renderNow().catch(reportRenderError);
+}
+/* One-time: the notes that were already in this browser before anyone signed in
+   are moved into the first account that signs in. They are copied, never
+   deleted — signing out still shows them — and the flag stops a second account
+   from adopting the same notes. */
+async function maybeAdoptLocalNotes(){
+  try {
+    let claimed = "";
+    try { claimed = String(localStorage.getItem(ADOPT_FLAG) || ""); } catch(_){}
+    if (claimed) return;
+    const raw = readRawKey(LS_NOTES, "");            // the signed-out profile
+    const local = parseNotesStore(raw);
+    if (!local || !local.notes.length){ markAdopted(); return; }
+    const { count } = await SB.from("notes").select("id", { count: "exact", head: true }).eq("deleted", false);
+    if (count && count > 0){ markAdopted(); return; } // this account already has its own notes
+    const moved = [];
+    for (const n of local.notes){
+      if (!n || typeof n.id !== "string") continue;
+      if (NOTES_STORE && !NOTES_STORE.notes.some(x => x.id === n.id)) NOTES_STORE.notes.push(n);
+      moved.push(n.id);
+    }
+    if (!moved.length){ markAdopted(); return; }
+    if (NOTES_STORE && (!curNote || !NOTES_STORE.notes.some(x => x.id === curNote.id))){
+      curNote = NOTES_STORE.notes[0]; NOTES_STORE.current = curNote.id;
+      editor.value = curNote.content; committedBase = curNote.content;
+      writeMirror(curNote.content);
+      const t = $("#note-title"); if (t) t.value = curNote.title;
+    }
+    moved.forEach(id => DIRTY.add(id));
+    saveNotesStore(); renderNotesList(); persistPending();
+    markAdopted();
+    /* their pictures came with them */
+    try { await adoptLocalImages(local.notes); } catch(_){}
+    reloadForProfile();
+    toast(moved.length + " note(s) stored in this browser were moved into your account.");
+  } catch(e){ console.error("adopt local notes:", e); }
+}
+function markAdopted(){
+  try { if (CLOUD_USER) localStorage.setItem(ADOPT_FLAG, CLOUD_USER.id); } catch(_){}
+}
+function readRawKey(key, profile){
+  try { return localStorage.getItem(profile ? key + "::" + profile : key); } catch(_){ return null; }
+}
+async function adoptLocalImages(notes){
+  /* Copy the signed-out profile's image bytes into this account's namespace and
+     queue them for upload, so adopted notes do not arrive with broken pictures. */
+  const ids = new Set();
+  (notes || []).forEach(n => imgIdsIn(n && n.content).forEach(i => ids.add(i)));
+  if (!ids.size) return;
+  const rawDump = readRawKey(LS_IMAGES, "");
+  let dump = {};
+  try { dump = JSON.parse(rawDump || "{}") || {}; } catch(_){ dump = {}; }
+  for (const id of ids){
+    let data = null;
+    if (typeof dump[id] === "string") data = dump[id];
+    else {
+      try {
+        const db = await openOtherProfileDb();
+        if (db) data = await imgIdbGetRaw(db, id);
+      } catch(_){}
+    }
+    if (typeof data !== "string") continue;
+    IMG_MAP.set(id, data);
+    try { if (imgDb) await imgIdbPut(imgDb, id, data); } catch(_){}
+    queueImageUpload(id, data);
+  }
+}
+function openOtherProfileDb(){
+  return new Promise((resolve) => {
+    try {
+      const rq = indexedDB.open("gnote-images", 1);
+      rq.onsuccess = () => resolve(rq.result);
+      rq.onerror = () => resolve(null);
+      rq.onblocked = () => resolve(null);
+    } catch(_){ resolve(null); }
+  });
+}
+function imgIdbGetRaw(db, bareId){
+  /* read a signed-out-profile row (bare id) while a different profile is active */
+  return new Promise((resolve) => {
+    try {
+      const rq = db.transaction("images", "readonly").objectStore("images").get(bareId);
+      rq.onsuccess = () => resolve(rq.result && rq.result.data);
+      rq.onerror = () => resolve(null);
+    } catch(_){ resolve(null); }
+  });
+}
+
+/* ---------------- auth entry points ---------------- */
+async function cloudSignIn(email, password){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { data, error } = await SB.auth.signInWithPassword({ email: String(email).trim(), password: String(password) });
+  if (error) throw new Error(friendlyAuthError(error));
+  await adoptSession(data.session);
+  return data.user;
+}
+async function cloudSignUp(email, password){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { data, error } = await SB.auth.signUp({ email: String(email).trim(), password: String(password) });
+  if (error) throw new Error(friendlyAuthError(error));
+  if (!data.session) throw new Error("Check your email to confirm the address, then sign in.");
+  await adoptSession(data.session);
+  return data.user;
+}
+async function cloudSignInGoogle(){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { error } = await SB.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } },
+  });
+  if (error) throw new Error(friendlyAuthError(error));
+}
+async function cloudSignOut(){
+  const had = CLOUD_USER;
+  try { if (SB) await SB.auth.signOut(); } catch(_){}
+  /* Local namespace first, then the credential: a hanging request must never be
+     able to write into the account we just left. */
+  CLOUD_ON = false; CLOUD_USER = null;
+  DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null;
+  unsubscribeRealtime(); stopPullHeartbeat();
+  setProfile("");
+  reloadForProfile();
+  loadPending();
+  cloudNote("");
+  setCloudStatus("off", "Signed out — showing the notes stored in this browser");
+  renderCloudUI();
+  if (had) toast("Signed out of " + had.email + ". Their notes stay in the cloud.");
+}
+function friendlyAuthError(err){
+  const m = String((err && (err.message || err)) || "Sign-in failed.");
+  if (/invalid login credentials/i.test(m)) return "That email and password do not match.";
+  if (/email not confirmed/i.test(m)) return "That address is not confirmed yet.";
+  if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
+  if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
+  if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
+  if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
+  return m;
+}
+
+/* ---------------- pending queue (survives a reload) ---------------- */
+function persistPending(){
+  try { lsSet(LS_PENDING, JSON.stringify({ dirty: [...DIRTY], dead: [...DEAD] }), false); } catch(_){}
+}
+function loadPending(){
+  DIRTY.clear(); DEAD.clear();
+  try {
+    const p = JSON.parse(lsGet(LS_PENDING) || "{}");
+    if (p && Array.isArray(p.dirty)) p.dirty.forEach(x => typeof x === "string" && DIRTY.add(x));
+    if (p && Array.isArray(p.dead)) p.dead.forEach(x => typeof x === "string" && DEAD.add(x));
+  } catch(_){}
+}
+
+/* ---------------- push ---------------- */
+function rowOf(n){
+  return {
+    id: n.id,
+    title: String(n.title || "Untitled note").slice(0, 120),
+    content: String(n.content == null ? "" : n.content),
+    created: Number.isFinite(+n.created) ? +n.created : Date.now(),
+    updated: Number.isFinite(+n.updated) ? +n.updated : Date.now(),
+  };
+}
+function cloudMarkDirty(id){
+  if (!CLOUD_ON || !id) return;
+  DIRTY.add(id); DEAD.delete(id);
+  persistPending();
+  schedulePush();
+}
+function cloudMarkDeleted(id){
+  if (!CLOUD_ON || !id) return;
+  DEAD.add(id); DIRTY.delete(id);
+  persistPending();
+  schedulePush();
+}
+function schedulePush(){
+  if (!CLOUD_ON) return;
+  clearTimeout(pushTimer);
+  setCloudStatus("sync");
+  pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 2200);
+}
+async function cloudPush(){
+  if (!CLOUD_ON || !cloudReady() || pushing) return false;
+  if (!DIRTY.size && !DEAD.size) return true;
+  if (navigator.onLine === false){ setCloudStatus("queue"); return false; }
+  pushing = true;
+  setCloudStatus("sync");
+  let ok = true;
+  try {
+    for (const id of [...DEAD]){
+      const known = REV.get(id);
+      const q = SB.from("notes").update({ deleted: true, updated: Date.now(), ...(known ? { rev: known + 1 } : {}) })
+                  .eq("id", id);
+      const { data, error } = await (known ? q.eq("rev", known).select("rev") : q.select("rev"));
+      if (error){ if (!isMissingRow(error)) { handleCloudError(error); ok = false; } }
+      else if (data && data.length){ REV.set(id, data[0].rev); DEAD.delete(id); }
+      else { DEAD.delete(id); }              // nothing on the server to tombstone
+      persistPending();
+    }
+    for (const id of [...DIRTY]){
+      const n = NOTES_STORE && NOTES_STORE.notes.find(x => x.id === id);
+      if (!n){ DIRTY.delete(id); continue; }
+      if (!await pushNote(n)) ok = false;
+      persistPending();
+      /* ~3 writes/second is the ceiling Google/Supabase impose on sustained
+         writes; a short gap keeps a burst of edits well inside it. */
+      await new Promise(r => setTimeout(r, 120));
+    }
+  } catch(e){ handleCloudError(e); ok = false; }
+  finally {
+    pushing = false;
+    persistPending();
+    setCloudStatus(ok ? "idle" : (DIRTY.size || DEAD.size ? "queue" : "error"));
+  }
+  return ok;
+}
+async function pushNote(n){
+  const row = rowOf(n);
+  let known = REV.get(n.id);
+  if (known === undefined){
+    const { data, error } = await SB.from("notes").select("rev, updated, deleted").eq("id", n.id).maybeSingle();
+    if (error){ handleCloudError(error); return false; }
+    if (data){ REV.set(n.id, data.rev); known = data.rev; }
+  }
+  if (known === undefined){
+    const { data, error } = await SB.from("notes")
+      .insert({ ...row, rev: 1, deleted: false }).select("rev");
+    if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+    if (error && isUniqueViolation(error)){
+      const again = await SB.from("notes").select("rev").eq("id", n.id).maybeSingle();
+      if (again.data){ REV.set(n.id, again.data.rev); return pushNote(n); }
+    }
+    if (error) handleCloudError(error);
+    return false;
+  }
+  const { data, error } = await SB.from("notes")
+    .update({ ...row, rev: known + 1, deleted: false }).eq("id", n.id).eq("rev", known).select("rev");
+  if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+  if (error){ handleCloudError(error); return false; }
+  return resolveConflict(n);              // 0 rows: the server moved on under us
+}
+/* The server has a different revision. Whoever is newer wins the note; the other
+   version is kept as its own note so nothing is ever silently destroyed. */
+async function resolveConflict(n){
+  const { data: remote, error } = await SB.from("notes")
+    .select("id,title,content,created,updated,rev,deleted").eq("id", n.id).maybeSingle();
+  if (error){ handleCloudError(error); return false; }
+  if (!remote){ REV.delete(n.id); return pushNote(n); }
+  REV.set(n.id, remote.rev);
+  if (remote.content === n.content && remote.title === n.title){
+    DIRTY.delete(n.id); applyRemoteNote(remote); return true;
+  }
+  if ((+remote.updated || 0) >= (+n.updated || 0)){
+    const stampTxt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const copy = makeNote((n.title || "Untitled note") + " (unsent edits " + stampTxt + ")", n.content);
+    copy.created = +n.created || Date.now(); copy.updated = Date.now();
+    NOTES_STORE.notes.push(copy);
+    DIRTY.add(copy.id);
+    applyRemoteNote(remote);
+    saveNotesStore(); renderNotesList(); persistPending();
+    toast("Another device had newer changes for “" + (n.title || "this note") + "” — your version was kept as a separate note.");
+    return true;
+  }
+  const { data, error: e2 } = await SB.from("notes")
+    .update({ ...rowOf(n), rev: remote.rev + 1, deleted: false }).eq("id", n.id).eq("rev", remote.rev).select("rev");
+  if (!e2 && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+  if (e2) handleCloudError(e2);
+  return false;
+}
+function applyRemoteNote(r){
+  if (!NOTES_STORE || !r) return;
+  const mine = NOTES_STORE.notes.find(x => x.id === r.id);
+  const incoming = { id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated };
+  if (mine) Object.assign(mine, incoming); else NOTES_STORE.notes.push(incoming);
+  if (curNote && curNote.id === r.id && !DIRTY.has(r.id)){
+    curNote.content = incoming.content; curNote.title = incoming.title; curNote.updated = incoming.updated;
+    if (editor.value !== incoming.content){
+      editor.value = incoming.content; committedBase = incoming.content;
+      writeMirror(incoming.content);
+      const t = $("#note-title"); if (t) t.value = incoming.title;
+    }
+  }
+}
+
+/* ---------------- pull ---------------- */
+async function cloudPull(){
+  if (!CLOUD_ON || !cloudReady() || pulling) return false;
+  if (navigator.onLine === false) return false;
+  pulling = true;
+  try {
+    const { data: rows, error } = await SB.from("notes")
+      .select("id,title,content,created,updated,rev,deleted")
+      .order("updated", { ascending: false }).limit(3000);
+    if (error){ handleCloudError(error); return false; }
+    if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+    const editingId = curNote && curNote.id;
+    (rows || []).forEach(r => REV.set(r.id, r.rev));
+    /* tombstones from another device remove the note here too — unless this
+       device has unsent edits to it, in which case the push will reconcile */
+    const gone = new Set((rows || []).filter(r => r.deleted).map(r => r.id));
+    if (gone.size){
+      NOTES_STORE.notes = NOTES_STORE.notes.filter(n => !gone.has(n.id) || DIRTY.has(n.id));
+      if (editingId && gone.has(editingId) && !DIRTY.has(editingId)){
+        curNote = NOTES_STORE.notes[0] || null;
+        if (!curNote){ curNote = makeNote("Untitled note", ""); NOTES_STORE.notes.push(curNote); }
+        NOTES_STORE.current = curNote.id;
+        editor.value = curNote.content; committedBase = curNote.content;
+        writeMirror(curNote.content);
+        const t = $("#note-title"); if (t) t.value = curNote.title;
+      }
+    }
+    const remote = { v: 1, current: NOTES_STORE.current, notes: (rows || []).filter(r => !r.deleted).map(r => ({
+      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
+    if (remote.notes.length){
+      NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
+      curNote = NOTES_STORE.notes.find(n => n.id === editingId) ||
+                NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || curNote || NOTES_STORE.notes[0];
+      if (curNote){
+        NOTES_STORE.current = curNote.id;
+        const fresh = remote.notes.find(r => r.id === curNote.id);
+        if (fresh && !DIRTY.has(curNote.id) && editor.value !== fresh.content){
+          editor.value = fresh.content; committedBase = fresh.content;
+          curNote.content = fresh.content; curNote.title = fresh.title;
+          writeMirror(fresh.content);
+          const t = $("#note-title"); if (t) t.value = fresh.title;
         }
-        for (let j = n - 1; j >= 0; j--) shellRemove(shell, units[unitIndex + j]);
-        if (n === 1) break;
-        batch = Math.max(1, Math.floor(n / 2));
       }
-      if (shell.tagName === "OL") shellProto._nextStart = (shell.start || 1) + took;
-      if (!took){
-        col().removeChild(shell);
-        if (!freshColumn && col().childNodes.length){ advance(false); freshColumn = true; continue; }
-        // single unit taller than a whole column: force-place it (flagged)
-        const sh2 = shellProto.cloneNode(false);
-        decorateShell(sh2);
-        if (placedAny) sh2.classList.add("split-continuation");
-        shellAppend(sh2, units[unitIndex++]);
-        sh2.classList.add("overflow-note"); col().appendChild(sh2); placedAny = true;
-        renderErrors.push("Very long item could not be split further (may overflow its column). Shorten the bullet/paragraph or add a manual break.");
-        if (unitIndex < units.length) advance(false);
-      } else if (unitIndex < units.length){
-        shell.classList.add("split-head");
-        advance(false); freshColumn = true;
-      }
-      if (shell.parentNode && !shellChildCount(shell)) shell.remove();
+      HIST_STORE = pruneHistory(HIST_STORE, NOTES_STORE);
+      lastNotesRaw = JSON.stringify(NOTES_STORE);
+      try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+      renderNotesList();
+      renderNow().catch(reportRenderError);
     }
-    if (unitIndex < units.length) {
-      renderErrors.push("A very large block could not be paginated completely; split it into smaller sections.");
-    }
-    return placedAny;
-  }
+    await refreshCloudImageIds();
+    return true;
+  } catch(e){ handleCloudError(e); return false; }
+  finally { pulling = false; }
+}
+function startPullHeartbeat(){
+  stopPullHeartbeat();
+  pullTimer = setInterval(() => {
+    if (!CLOUD_ON || document.hidden) return;
+    cloudPull().catch(() => {});
+  }, 60000);
+}
+function stopPullHeartbeat(){ if (pullTimer) clearInterval(pullTimer); pullTimer = null; }
 
-  function shellAppend(shell, unit){
-    if (shell.classList && shell.classList.contains("table-wrap")) shell.querySelector("tbody").appendChild(unit);
-    else shell.appendChild(unit);
-  }
-  function shellRemove(shell, unit){ if (unit.parentNode) unit.parentNode.removeChild(unit); }
-  function shellChildCount(shell){
-    if (shell.classList && shell.classList.contains("table-wrap")) return shell.querySelectorAll("tbody tr").length;
-    return shell.childNodes.length;
-  }
+/* ---------------- realtime: another device changed something ---------------- */
+function subscribeRealtime(){
+  if (!CLOUD_ON || !cloudReady() || rtChannel) return;
+  try {
+    rtChannel = SB.channel("gnote-notes-" + PROFILE)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notes" }, (payload) => {
+        const id = payload && payload.new && payload.new.id;
+        if (id && REV.has(id) && payload.new && payload.new.rev) REV.set(id, payload.new.rev);
+        /* a short settle delay: a burst of edits on the other device should
+           produce one pull, not ten */
+        clearTimeout(subscribeRealtime._t);
+        subscribeRealtime._t = setTimeout(() => { cloudPull().catch(() => {}); }, 900);
+      })
+      .subscribe();
+  } catch(_){ rtChannel = null; }
+}
+function unsubscribeRealtime(){
+  if (!rtChannel || !SB) { rtChannel = null; return; }
+  try { SB.removeChannel(rtChannel); } catch(_){}
+  rtChannel = null;
+}
 
-  function splitUnits(node){
-    if (node.classList && node.classList.contains("topic-group")){
-      // split a too-tall topic at section-block granularity
-      const units = [...node.children];
-      return units.length > 1 ? { shellProto: node.cloneNode(false), units } : null;
-    }
-    if (node.tagName === "UL" || node.tagName === "OL"){
-      const shell = node.cloneNode(false);
-      const units = [...node.children].map(li => li.cloneNode(true));
-      return units.length ? { shellProto: shell, units } : null;
-    }
-    if (node.classList && node.classList.contains("table-wrap")){
-      const tbl = node.querySelector("table"); if (!tbl) return null;
-      // Include footer rows: dropping <tfoot> would silently lose content when a table splits.
-      const rows = [...tbl.querySelectorAll("tbody tr, tfoot tr")];
-      if (!rows.length) return null; // atomic path: never let an unsplittable table vanish
-      const caption = tbl.querySelector(":scope > caption");
-      return {
-        shellProto: makeTableShell(tbl),
-        units: rows.map(r => r.cloneNode(true)),
-        table:true,
-        decorateFirstShell: caption ? shell => {
-          const t = shell.querySelector("table");
-          if (t && !t.querySelector(":scope > caption")) t.insertBefore(caption.cloneNode(true), t.firstChild);
-        } : null
-      };
-    }
-    if (node.tagName === "P" || node.tagName === "BLOCKQUOTE" || node.tagName === "PRE" || node.tagName === "FIGURE"){
-      const shell = node.cloneNode(false);
-      // units = child nodes; text nodes expanded word-by-word; <pre> by lines.
-      // A single oversized token (long URL, minified code, huge hash) has no
-      // whitespace split point, so chunk it by characters — otherwise it is one
-      // unsplittable unit that overflows and gets clipped by overflow:hidden.
-      let units = [];
-      const CHUNK = 120;
-      const pushText = txt => {
-        if (!txt) return;
-        if (txt.length > CHUNK){
-          for (let i = 0; i < txt.length; i += CHUNK) units.push(document.createTextNode(txt.slice(i, i + CHUNK)));
-        } else units.push(document.createTextNode(txt));
-      };
-      if (node.tagName === "PRE"){
-        node.textContent.split("\n").forEach(line => pushText(line + "\n"));
-      } else {
-        [...node.childNodes].forEach(ch => {
-          if (ch.nodeType === 3) ch.textContent.split(/(?<=\s)/).forEach(pushText);
-          else units.push(ch.cloneNode(true));
-        });
-      }
-      if (units.length < 2) return null;
-      return { shellProto: shell, units };
-    }
-    return null;
+/* ---------------- images ---------------- */
+function dataUriToBlob(uri){
+  try {
+    const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(String(uri));
+    if (!m) return null;
+    const type = m[1] || "application/octet-stream";
+    if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type });
+    const bin = atob(m[3]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type });
+  } catch(_){ return null; }
+}
+function blobToDataUri(blob){
+  return new Promise((resolve, reject) => {
+    try {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(fr.error || new Error("read failed"));
+      fr.readAsDataURL(blob);
+    } catch(e){ reject(e); }
+  });
+}
+const IMG_UPLOADS = new Map();     // id -> promise, so a retry cannot double-upload
+function queueImageUpload(id, dataUri){
+  if (!CLOUD_ON || !cloudReady() || !id || typeof dataUri !== "string") return;
+  if (IMG_UPLOADS.has(id)) return;
+  const p = (async () => {
+    const blob = dataUriToBlob(dataUri);
+    if (!blob) return false;
+    const path = PROFILE + "/" + id;
+    const { error } = await SB.storage.from(CLOUD_CFG.bucket).upload(path, blob, {
+      contentType: blob.type || "image/png", upsert: true,
+    });
+    if (error){ handleCloudError(error); return false; }
+    if (imgCloudIds) imgCloudIds.add(id);
+    return true;
+  })();
+  IMG_UPLOADS.set(id, p);
+  p.catch(() => {}).then(() => { setTimeout(() => IMG_UPLOADS.delete(id), 4000); });
+}
+async function refreshCloudImageIds(){
+  if (!CLOUD_ON || !cloudReady()) return;
+  try {
+    const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, { limit: 1000 });
+    if (error){ if (!isMissingFolder(error)) handleCloudError(error); return; }
+    imgCloudIds = new Set((data || []).map(f => f.name));
+    try { lsSet(LS_IMGCACHE, JSON.stringify([...imgCloudIds]), false); } catch(_){}
+  } catch(_){}
+}
+/* Pull the pictures this note needs but this browser does not have — a second
+   device, or a fresh sign-in. Anything already cached costs nothing. */
+async function cloudEnsureImages(ids){
+  if (!CLOUD_ON || !cloudReady() || !ids || !ids.length) return;
+  const missing = ids.filter(id => !IMG_MAP.has(id) && (!imgCloudIds || imgCloudIds.has(id)));
+  if (!missing.length) return;
+  for (const id of missing.slice(0, 24)){
+    try {
+      const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
+      if (error || !data) continue;
+      const uri = await blobToDataUri(data);
+      if (typeof uri !== "string") continue;
+      IMG_MAP.set(id, uri);
+      try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
+    } catch(_){}
   }
-  function makeTableShell(tbl){
-    const shellTbl = tbl.cloneNode(false);
-    const cg = tbl.querySelector("colgroup"), th = tbl.querySelector("thead");
-    if (cg) shellTbl.appendChild(cg.cloneNode(true));
-    if (th) shellTbl.appendChild(th.cloneNode(true));
-    shellTbl.appendChild(document.createElement("tbody"));
-    const wrap = document.createElement("div"); wrap.className = "table-wrap"; wrap.appendChild(shellTbl);
-    // make cloneNode(false) on the wrapper produce a fresh full shell:
-    wrap.cloneNode = () => { const w = document.createElement("div"); w.className = "table-wrap"; w.appendChild(shellTbl.cloneNode(true)); return w; };
-    return wrap;
+  imgMemTrim(new Set(ids));
+}
+
+/* ---------------- error handling ---------------- */
+function isMissingRow(err){ return /0 rows|no rows|Not found|406/i.test(String((err && err.message) || "")); }
+function isUniqueViolation(err){ return (err && (err.code === "23505" || /duplicate key/i.test(String(err.message || "")))); }
+function isMissingFolder(err){ return /not found|Bucket not found|404/i.test(String((err && err.message) || "")); }
+function handleCloudError(err){
+  const status = err && (err.status || (err.originalError && err.originalError.status));
+  const msg = String((err && (err.message || err)) || "");
+  if (status === 401 || /invalid token|token expired|JWT/i.test(msg)){
+    /* The session died. Local work is untouched; the next click reconnects. */
+    CLOUD_ON = false; CLOUD_USER = null;
+    cloudNote("Session expired — sign in again to sync.");
+    setCloudStatus("off"); renderCloudUI();
+    return;
+  }
+  if (status === 402 || /payment required|restricted/i.test(msg)){
+    setCloudStatus("asleep");
+    cloudNote("Cloud storage is asleep or over its free quota.");
+    return;
+  }
+  if (status === 429 || /rate limit|too many/i.test(msg)){
+    setCloudStatus("queue");
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 15000);   // back off
+    return;
+  }
+  if (/Failed to fetch|NetworkError|timeout|ECONN/i.test(msg) || navigator.onLine === false){
+    setCloudStatus("queue");
+    return;
+  }
+  console.error("cloud:", err);
+  setCloudStatus("error");
+}
+
+/* ---------------- boot ---------------- */
+async function cloudBoot(){
+  if (cloudBooted) return;
+  cloudBooted = true;
+  loadPending();
+  setCloudStatus("off");
+  renderCloudUI();
+  if (!cloudReady()){ setCloudStatus("off"); return; }
+  try {
+    /* Restore whoever was signed in on this browser. The local notes for that
+       profile were already loaded synchronously at boot, so the app was usable
+       while this round-trip happened. */
+    const { data } = await SB.auth.getSession();
+    if (data && data.session && data.session.user){
+      if (PROFILE !== data.session.user.id){ setProfile(data.session.user.id); reloadForProfile(); loadPending(); }
+      await adoptSession(data.session);
+    } else {
+      /* No live session. Deliberately NOT switching the profile: an explicit
+         sign-out already did that, and wiping the namespace here would hide
+         notes this browser holds perfectly good copies of. The app stays fully
+         usable offline; signing in again resumes syncing. */
+      cloudNote("Sign in to sync these notes to your other devices.");
+      setCloudStatus("off");
+      renderCloudUI();
+    }
+    SB.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
+      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
+      if (session && session.user) adoptSession(session, "").catch(() => {});
+    });
+  } catch(e){
+    console.error("cloud boot:", e);
+    setCloudStatus("error");
   }
 }
 
-/* shrink any display equation / table wider than its column */
-function fitWideMath(){
-  document.querySelectorAll(".col .math-display").forEach(d => {
-    d.style.fontSize = "";
-    let guard = 0;
-    while (d.scrollWidth > d.clientWidth + 1 && guard++ < 12){
-      const cur = parseFloat(getComputedStyle(d).fontSize);
-      d.style.fontSize = (cur * 0.92) + "px";
-    }
-  });
-  // Inline formulas need the same horizontal protection; otherwise one long
-  // fraction can be clipped by the fixed-width, overflow-hidden column.
-  document.querySelectorAll(".col .katex").forEach(k => {
-    if (k.closest(".math-display")) return;
-    k.style.fontSize = "";
-    const col = k.closest(".col");
-    if (!col) return;
-    let guard = 0;
-    while (k.getBoundingClientRect().width > col.clientWidth + 1 && guard++ < 16){
-      const cur = parseFloat(getComputedStyle(k).fontSize);
-      if (!Number.isFinite(cur) || cur <= 1) break;
-      k.style.fontSize = (cur * 0.92) + "px";
-    }
-  });
-  document.querySelectorAll(".col table").forEach(t => {
-    t.style.fontSize = "";
-    let guard = 0;
-    while (t.scrollWidth > t.clientWidth + 1 && guard++ < 8){
-      const cur = parseFloat(getComputedStyle(t).fontSize);
-      t.style.fontSize = (cur * 0.93) + "px";
-    }
-  });
-}
-
-/* ---------------- stats / errors ---------------- */
-function updateStats(){
-  const text = editor.value;
-  const words = (text.match(/\S+/g) || []).length;
+/* ---------------- cloud UI ---------------- */
+function renderCloudUI(){
+  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
+  if (!out || !inn) return;
+  const on = !!CLOUD_ON;
