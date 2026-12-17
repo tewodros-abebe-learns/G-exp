@@ -1,19 +1,19 @@
 {
   "app-1.js": {
-    "bytes": 52167,
-    "sha1": "f539cff1b765bc74611266495c88adedae703e10"
+    "bytes": 54446,
+    "sha1": "14c5aeac5a47fd2f479724abbd55baf2cfc1871d"
   },
   "app-2.js": {
-    "bytes": 51968,
-    "sha1": "0509db0696918d2d02182831841c89104db8b4ce"
+    "bytes": 54287,
+    "sha1": "7f6f4200a3fee1a3d43a289840241ae3848b7d78"
   },
   "app-3.js": {
-    "bytes": 52152,
-    "sha1": "9fe9b8aab6b33766a5d15c559a1b3f65298e6980"
+    "bytes": 54384,
+    "sha1": "69284dac99188709d62a05c3cddf1b9fb3075337"
   },
   "app-4.js": {
-    "bytes": 52053,
-    "sha1": "4166fd9ad564f0ee69599f575447a96c1f24b583"
+    "bytes": 54305,
+    "sha1": "0af76b1af937b2197b8060ab117db76b59551ce8"
   },
   "app.css": {
     "bytes": 19583,

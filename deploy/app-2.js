@@ -1,23 +1,3 @@
-  // 2) inline code `…` BEFORE math, so `$` inside code spans stays literal
-  md = md.replace(/`([^`\n]+)`/g, (m, t) => keep({kind:"icode", text:t}));
-  // 2b) embedded-image tags → data URIs (after code protection so tags inside
-  //     fenced/inline code stay literal; before math so nothing else shifts)
-  md = resolveImageRefs(md, errors);
-  // 3) display math: $$…$$, \[…\], \begin{env}…\end{env}
-  md = md.replace(/\$\$([\s\S]+?)\$\$/g, (m, t) => keep({kind:"math", display:true, text:t.trim()}));
-  md = md.replace(/\\\[([\s\S]+?)\\\]/g, (m, t) => keep({kind:"math", display:true, text:t.trim()}));
-  md = md.replace(/\\begin\{([a-zA-Z*]+)\}[\s\S]+?\\end\{\1\}/g, (m) => keep({kind:"math", display:true, text:m.trim()}));
-  // 4) inline math: \(…\) then $…$ (single-line, not currency-like: no space right after $ or before closing $)
-  md = md.replace(/\\\((.+?)\\\)/g, (m, t) => keep({kind:"math", display:false, text:t.trim()}));
-  md = md.replace(/(?<![\\$\w])\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\w)/g, (m, t) => keep({kind:"math", display:false, text:t.trim()}));
-  // 5) explicit breaks
-  md = md.replace(/<!--\s*column-break\s*-->/gi, '\n\n<div data-break="column"></div>\n\n')
-         .replace(/<!--\s*page-break\s*-->/gi,   '\n\n<div data-break="page"></div>\n\n')
-         .replace(/<!--\s*keep-topic\s*-->/gi,   '\n\n<div data-break="topic"></div>\n\n');
-
-  let html = marked.parse(md);
-  html = DOMPurify.sanitize(html, {
-    ADD_TAGS:["figure","figcaption","caption","svg","path","line","rect","circle","text","g","defs","marker","polygon","polyline","ellipse","use","title","desc"],
     ADD_ATTR:["target","data-break","viewBox","d","x","y","x1","y1","x2","y2","cx","cy","r","rx","ry","width","height","fill","stroke","stroke-width","points","transform","text-anchor","font-size","marker-end","marker-start","id","markerWidth","markerHeight","refX","refY","orient"],
     ALLOW_DATA_ATTR:false
   });
@@ -1071,3 +1051,81 @@ function renderNotesList(){
       n.title = t;
       if (n === curNote){ const el = $("#note-title"); if (el) el.value = t; }
       saveNotesStore();
+    });
+    ti.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); ti.blur(); } });
+    row.appendChild(ti);
+    if (n.id === curNote.id){
+      const badge = document.createElement("span");
+      badge.className = "note-row-badge"; badge.textContent = "editing";
+      row.appendChild(badge);
+    }
+    const meta = document.createElement("span");
+    meta.className = "note-row-meta";
+    const d = new Date(n.updated || Date.now());
+    meta.textContent = d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " +
+      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    row.appendChild(meta);
+    const open = document.createElement("button");
+    open.className = "btn small note-row-open"; open.textContent = "Open";
+    if (n.id === curNote.id) open.disabled = true;
+    open.addEventListener("click", () => { notesDlg.close(); switchToNote(n.id); });
+    row.appendChild(open);
+    const del = document.createElement("button");
+    del.className = "btn small ghost icon-only note-row-del";
+    del.title = "Delete this note"; del.setAttribute("aria-label", "Delete note");
+    del.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
+    del.addEventListener("click", async () => {
+      if (await askConfirm('Delete "' + String(n.title || "this note").slice(0, 120) + '"? This cannot be undone.', { title: "Delete this note?", okLabel: "Delete", danger: true })){ deleteNote(n.id); renderNotesList(); }
+    });
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+/* Native confirm() cannot be relied on. Chrome silently returns false for every
+   dialog once the user has ticked "prevent this page from creating additional
+   dialogs", and several embedded browsers do the same — which made deleting a
+   note, resetting the design and replacing the editor impossible, with no
+   explanation. This asks in the page instead and returns a promise. */
+let askInFlight = null;
+/* keep Tab inside the prompt: two buttons, so cycle them explicitly instead of
+   letting focus visit the document in between */
+(function trapAskFocus(){
+  const dlg = $("#askdlg");
+  if (!dlg) return;
+  dlg.addEventListener("keydown", e => {
+    if (e.key !== "Tab") return;
+    const items = [$("#ask-cancel"), $("#ask-ok")].filter(Boolean);
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    if (e.shiftKey){
+      if (i <= 0){ e.preventDefault(); items[items.length - 1].focus(); }
+    } else if (i === -1 || i === items.length - 1){
+      e.preventDefault(); items[0].focus();
+    }
+  });
+})();
+function askConfirm(message, opts = {}){
+  const dlg = $("#askdlg");
+  const native = () => { try { return Promise.resolve(!!window.confirm(message)); } catch(_) { return Promise.resolve(false); } };
+  if (!dlg || typeof dlg.showModal !== "function") return native();
+  if (askInFlight) return Promise.resolve(false);   // one question at a time
+  const msg = $("#askdlg-msg"), ok = $("#ask-ok"), cancel = $("#ask-cancel"), title = $("#askdlg-title");
+  if (msg) msg.textContent = String(message || "");
+  if (title) title.textContent = opts.title || "Please confirm";
+  if (ok){ ok.textContent = opts.okLabel || "Continue"; ok.classList.toggle("danger", !!opts.danger); }
+  if (cancel) cancel.textContent = opts.cancelLabel || "Cancel";
+  dlg.returnValue = "";
+  askInFlight = new Promise(resolve => {
+    const finish = () => {
+      dlg.removeEventListener("close", finish);
+      askInFlight = null;
+      resolve(dlg.returnValue === "ok");
+    };
+    dlg.addEventListener("close", finish);
+    try { dlg.showModal(); } catch(_) {
+      dlg.removeEventListener("close", finish);
+      askInFlight = null;
+      resolve(false);
+      return;
+    }
+    /* the safe choice gets the focus, so a stray Enter never destroys anything */

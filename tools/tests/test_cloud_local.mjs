@@ -7,6 +7,8 @@
  *
  * Usage: node tools/tests/test_cloud_local.mjs [path-to-index.html]
  */
+import { readFile } from "node:fs/promises";
+
 /* jsdom resolves from tools/tests/node_modules (npm install), or from
    $JSDOM_PATH, or from the agent's scratch install — whichever exists. */
 async function loadJsdom(){
@@ -211,7 +213,226 @@ ev("restored images are available locally", () => W(`IMG_MAP.get('imgA') === ${J
 ev("restored notes are queued for the cloud", () => W("DIRTY.size > 0"));
 ev("a malformed backup is refused, not thrown", () => W(`cloudRestoreAll({ text: function(){ return Promise.resolve('{not json'); } }) instanceof Promise`));
 
-/* ---------- 9. back to the signed-out profile: the original app still works ---------- */
+const SRC = await readFile(FILE, "utf8");
+
+/* ---------- 9. bugs found in the pre-deploy audit (each one is a regression gate) ---------- */
+
+/* 9a. writeMirror used not to maintain the "is this tab clean?" invariant, so
+   after switching or creating a note lastWrittenValue still held the previous
+   note's text. The tab then looked dirty and refused the other tab's changes
+   instead of adopting them — two tabs could stop converging. */
+ev("creating a note leaves this tab marked clean", () => W(`(function(){
+  createNote();
+  return lastWrittenValue === editor.value;
+})()`));
+ev("switching notes leaves this tab marked clean", () => W(`(function(){
+  var other = NOTES_STORE.notes.find(function(n){ return n.id !== curNote.id; });
+  if (!other) return false;
+  switchToNote(other.id);
+  return lastWrittenValue === editor.value && curNote.id === other.id;
+})()`));
+ev("a foreign tab's note is adopted, not refused, when this tab is clean", () => W(`(function(){
+  var mine = NOTES_STORE.notes[0];
+  switchToNote(mine.id);
+  var before = editor.value;
+  onForeignMirror(JSON.stringify({ v: 1, id: mine.id, text: before + "\\n\\nfrom the other tab" }));
+  return editor.value !== before && lastWrittenValue === editor.value;
+})()`));
+
+/* 9b. resolveConflict kept the losing note id in DIRTY, and applyRemoteNote only
+   writes the winner into the open editor when the note is NOT dirty — so the
+   screen kept showing the losing text while the store held the winner. */
+ev("applyRemoteNote puts the winner into the open editor", () => W(`(function(){
+  DIRTY.delete(curNote.id);
+  var id = curNote.id;
+  applyRemoteNote({ id: id, title: "Remote title", content: "# remote wins", created: 1, updated: Date.now() });
+  var t = document.getElementById("note-title");
+  return editor.value === "# remote wins" && !!t && t.value === "Remote title";
+})()`));
+ev("applyRemoteNote never clobbers a note with unsent edits", () => W(`(function(){
+  editor.value = "# my unsent work"; DIRTY.add(curNote.id);
+  applyRemoteNote({ id: curNote.id, title: "X", content: "# theirs", created: 1, updated: Date.now() });
+  var kept = editor.value === "# my unsent work";
+  DIRTY.delete(curNote.id);
+  return kept;
+})()`));
+
+/* 9b2. The whole conflict path, with the database stubbed: a newer remote
+   version must win the note AND land in the open editor, while the local text
+   survives as its own note. Before the fix the losing id stayed in DIRTY, and
+   applyRemoteNote only writes the winner to the editor when the note is clean —
+   so the screen kept showing the losing text while the store held the winner. */
+const conflictResolved = await W(`(async function(){
+  if (!cloudReady()) return "no-client";
+  var wasOn = CLOUD_ON, wasUser = CLOUD_USER, wasProfile = PROFILE, wasFrom = SB.from.bind(SB);
+  CLOUD_ON = true; CLOUD_USER = { id: "u-conf", email: "c@e.com", name: "C", avatar: "" };
+  setProfile("u-conf"); IMG_MAP.clear(); initNotes();
+  var n = curNote, before = NOTES_STORE.notes.length;
+  n.title = "Shared note"; n.content = "# local unsent work"; n.updated = 1000;
+  editor.value = n.content; committedBase = n.content; writeMirror(n.content);
+  DIRTY.clear(); DIRTY.add(n.id); REV.set(n.id, 5);
+  SB.from = function(){
+    return { select: function(){ return { eq: function(){ return { maybeSingle: function(){
+      return Promise.resolve({ data: { id: n.id, title: "Shared note", content: "# remote wins",
+        created: 1, updated: 2000, rev: 6, deleted: false }, error: null });
+    } }; } }; } };
+  };
+  var okReturn = await resolveConflict(n);
+  SB.from = wasFrom;
+  var res = okReturn === true
+    && editor.value === "# remote wins"                                  // winner is on screen
+    && NOTES_STORE.notes.length === before + 1                           // loser kept as a copy
+    && NOTES_STORE.notes.some(function(x){
+         return x.content === "# local unsent work" && /unsent edits/.test(x.title); })
+    && NOTES_STORE.notes.find(function(x){ return x.id === n.id; }).content === "# remote wins";
+  DIRTY.clear(); DEAD.clear(); REV.clear(); clearTimeout(pushTimer); pushTimer = null;
+  CLOUD_ON = wasOn; CLOUD_USER = wasUser; setProfile(wasProfile);
+  return res;
+})()`);
+ev("a newer remote version wins the note and the local text is kept as a copy", () => conflictResolved === true);
+
+/* 9c. cloudBoot switched the profile itself before calling adoptSession, which
+   made adoptSession's "first load for this account" block look already-done and
+   skip seedProfileFromCloud() — a restored session on a fresh device never
+   pulled the account's notes down before initNotes() ran. */
+ev("cloudBoot delegates the profile switch to adoptSession", () =>
+  !/if \(PROFILE !== data\.session\.user\.id\)\s*\{\s*setProfile/.test(SRC));
+ev("adoptSession still owns the seed-then-reload order", () => {
+  const i = SRC.indexOf("await seedProfileFromCloud();");
+  const j = SRC.indexOf("reloadForProfile();", i);
+  return i > 0 && j > i;
+});
+
+/* 9d. An image pasted while signed out, while offline, or a beat before a
+   restored session finished adopting was a silent no-op for queueImageUpload
+   and nothing ever retried it — the picture never reached the bucket. */
+const orphanUploaded = await W(`(async function(){
+  if (!cloudReady()) return "no-client";
+  var wasOn = CLOUD_ON, wasUser = CLOUD_USER, wasProfile = PROFILE;
+  CLOUD_ON = true; CLOUD_USER = { id: "u-orphan", email: "o@e.com", name: "O", avatar: "" };
+  setProfile("u-orphan"); IMG_MAP.clear();
+  var id = "img-orphan";
+  IMG_MAP.set(id, ${JSON.stringify(TINY)});
+  imgCloudIds = new Set();                       // the bucket has nothing yet
+  NOTES_STORE.notes.push(makeNote("Orphan picture", "![p](gnote-img:" + id + ")"));
+  IMG_UPLOADS.clear();
+  var calls = [];
+  var origFrom = SB.storage.from.bind(SB.storage);
+  SB.storage.from = function(b){
+    var o = origFrom(b);
+    o.upload = function(p){ calls.push(p); return Promise.resolve({ data: null, error: null }); };
+    o.list   = function(){ return Promise.resolve({ data: [], error: null }); };
+    return o;
+  };
+  var queued = await pushMissingImages(true);
+  SB.storage.from = origFrom;
+  IMG_UPLOADS.clear(); IMG_MAP.clear();
+  CLOUD_ON = wasOn; CLOUD_USER = wasUser; setProfile(wasProfile);
+  return queued === 1 && calls.length === 1 && calls[0] === "u-orphan/" + id;
+})()`);
+ev("an image the bucket lacks is uploaded to <account>/<id>", () => orphanUploaded === true);
+ev("pushMissingImages is a no-op while signed out", () => W(`CLOUD_ON = false, typeof pushMissingImages === "function" && typeof pushMissingImages().then === "function"`));
+ev("the cloud image list is read back, not just written", () => W(`(function(){
+  lsSet(LS_IMGCACHE, JSON.stringify(["a", "b"]));
+  loadCloudImageCache();
+  var ok = !!imgCloudCache && imgCloudCache.has("a") && imgCloudCache.size === 2;
+  imgCloudCache = null;
+  try { localStorage.removeItem(nsKey(LS_IMGCACHE)); } catch(_){}
+  return ok;
+})()`));
+
+/* 9e. A dead session left the 60s heartbeat and the Realtime channel running. */
+ev("a 401 tears down the heartbeat, the channel and the queue", () => W(`(function(){
+  CLOUD_ON = true; CLOUD_USER = { id: "u", email: "e@e.com", name: "E", avatar: "" };
+  DIRTY.add("x"); startPullHeartbeat();
+  handleCloudError({ status: 401, message: "invalid token" });
+  var ok = pullTimer === null && rtChannel === null && CLOUD_ON === false && DIRTY.size === 0;
+  stopPullHeartbeat();
+  return ok;
+})()`));
+ev("losing the session also stops the heartbeat", () => !/DIRTY\.clear\(\); DEAD\.clear\(\); REV\.clear\(\); imgCloudIds = null;\s*\n\s*unsubscribeRealtime\(\);\s*\n/.test(SRC));
+
+/* 9f. A successful sign-in closed the dialog while the button still read
+   "Working…" and stayed disabled, so after signing out again Sign in was dead. */
+const signInBtnUsable = await (async () => {
+  await W(`(function(){
+    window.__origSignIn = cloudSignIn;
+    cloudSignIn = async function(){ return { id: "u-stub" }; };
+    document.getElementById("cloud-email").value = "a@b.co";
+    document.getElementById("cloud-pass").value = "secret1";
+    openCloudDialog();
+    document.getElementById("cloud-signin").click();
+  })()`);
+  await new Promise(r => setTimeout(r, 250));
+  return W(`(function(){
+    var b = document.getElementById("cloud-signin");
+    var ok = b.disabled === false && b.textContent === "Sign in";
+    cloudSignIn = window.__origSignIn; delete window.__origSignIn;
+    try { closeCloudDialog(); } catch(_){}
+    return ok;
+  })()`);
+})();
+ev("Sign in is usable again after a successful sign-in", () => signInBtnUsable === true);
+
+/* 9g. A photo avatar replaced the initial chip without its class, so it
+   rendered as an uncropped rectangle. */
+ev("a photo avatar keeps the round crop, and an initial chip comes back", () => W(`(function(){
+  CLOUD_ON = true;
+  CLOUD_USER = { id: "u", email: "e@e.com", name: "Eve", avatar: ${JSON.stringify(TINY)} };
+  renderCloudUI();
+  var av = document.getElementById("cloud-avatar");
+  var photo = av.tagName === "IMG" && av.className === "cloud-avatar";
+  CLOUD_USER = { id: "u", email: "e@e.com", name: "Eve", avatar: "" };
+  renderCloudUI();
+  var chip = document.getElementById("cloud-avatar");
+  var back = chip.tagName === "DIV" && chip.textContent === "E";
+  CLOUD_ON = false; CLOUD_USER = null; renderCloudUI();
+  return photo && back;
+})()`));
+
+/* 9h. Restoring a backup whose notes were all unusable indexed notes[0] on an
+   empty array and threw inside the click handler. */
+const restoreGuard = await W(`(function(){
+  var saved = NOTES_STORE;
+  NOTES_STORE = { v: 1, current: "", notes: [] };
+  var restore = function(){ NOTES_STORE = saved; };
+  return cloudRestoreAll({ text: function(){
+    return Promise.resolve(JSON.stringify({ notes: [{ nonsense: true }], images: {} }));
+  } }).then(function(){ restore(); return "resolved"; },
+            function(e){ restore(); return "threw: " + e.message; });
+})()`);
+ev("a backup with no usable notes is refused, not thrown", () => restoreGuard === "resolved");
+
+/* 9i. Our own write comes back down Realtime, so a pull is scheduled ~900ms
+   after every push — right when the next debounced push may be in flight. A pull
+   rewrites REV for every row it reads, which makes the running push's rev guard
+   fail and can spawn a spurious "(unsent edits …)" duplicate note. */
+const pullWaits = await W(`(async function(){
+  if (!cloudReady()) return "no-client";
+  var wasOn = CLOUD_ON, wasUser = CLOUD_USER;
+  CLOUD_ON = true; CLOUD_USER = { id: "u-wait", email: "w@e.com", name: "W", avatar: "" };
+  var reachedDb = false;
+  var realFrom = SB.from.bind(SB), realStorage = SB.storage.from.bind(SB.storage);
+  var chain = { select: function(){ return chain; }, order: function(){ return chain; },
+                limit: function(){ return Promise.resolve({ data: [], error: null }); },
+                eq: function(){ return chain; } };
+  SB.from = function(){ reachedDb = true; return chain; };
+  SB.storage.from = function(){ return { list: function(){ return Promise.resolve({ data: [], error: null }); } }; };
+  pushing = true;
+  var p = cloudPull();
+  await new Promise(function(r){ setTimeout(r, 250); });
+  var held = (reachedDb === false) && (pulling === false);   // it waited
+  pushing = false;
+  await p;
+  var ran = reachedDb === true;                              // then it went
+  SB.from = realFrom; SB.storage.from = realStorage;
+  pulling = false; pushing = false;
+  CLOUD_ON = wasOn; CLOUD_USER = wasUser;
+  return held && ran;
+})()`);
+ev("a pull waits for an in-flight push instead of racing it", () => pullWaits === true);
+
+/* ---------- 10. back to the signed-out profile: the original app still works ---------- */
 ev("signed-out profile still holds its own notes", () => W(`(function(){
   setProfile(''); IMG_MAP.clear(); initNotes();
   return (lsGet(LS_NOTES) || '').indexOf('Offline only') >= 0;

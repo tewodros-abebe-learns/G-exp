@@ -1,3 +1,38 @@
+       profile were already loaded synchronously at boot, so the app was usable
+       while this round-trip happened. */
+    const { data } = await SB.auth.getSession();
+    /* adoptSession owns the whole profile switch (seed from cloud → reload →
+       pending queue → one-time adoption of pre-account notes). Switching the
+       profile here first made that block look already-done and silently skipped
+       the seed, so a restored session on a fresh device would not pull the
+       account's notes down before initNotes() ran. */
+    if (data && data.session && data.session.user){
+      await adoptSession(data.session);
+    } else {
+      /* No live session. Deliberately NOT switching the profile: an explicit
+         sign-out already did that, and wiping the namespace here would hide
+         notes this browser holds perfectly good copies of. The app stays fully
+         usable offline; signing in again resumes syncing. */
+      cloudNote("Sign in to sync these notes to your other devices.");
+      setCloudStatus("off");
+      renderCloudUI();
+    }
+    SB.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
+      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
+      if (session && session.user) adoptSession(session, "").catch(() => {});
+    });
+  } catch(e){
+    console.error("cloud boot:", e);
+    setCloudStatus("error");
+  }
+}
+
+/* ---------------- cloud UI ---------------- */
+function renderCloudUI(){
+  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
+  if (!out || !inn) return;
+  const on = !!CLOUD_ON;
   out.hidden = on; inn.hidden = !on;
   const g = $("#cloud-google");
   if (g) g.hidden = !(CLOUD_CFG.google && !on);
@@ -22,7 +57,8 @@
       const initial = String(CLOUD_USER.name || CLOUD_USER.email || "?").charAt(0).toUpperCase();
       if (CLOUD_USER.avatar){
         const img = document.createElement("img");
-        img.id = "cloud-avatar"; img.src = CLOUD_USER.avatar; img.alt = "";
+        img.id = "cloud-avatar"; img.className = "cloud-avatar";   // keep the round crop
+        img.src = CLOUD_USER.avatar; img.alt = "";
         av.replaceWith(img);
       } else if (av.tagName === "IMG"){
         const d = document.createElement("div");
@@ -120,10 +156,14 @@ async function cloudRestoreAll(file){
     if (!mine){ NOTES_STORE.notes.push(n); added++; DIRTY.add(n.id); }
     else if ((n.updated || 0) > (mine.updated || 0)){ Object.assign(mine, n); replaced++; DIRTY.add(n.id); }
   });
-  if (!NOTES_STORE.notes.some(x => x.id === NOTES_STORE.current)) NOTES_STORE.current = NOTES_STORE.notes[0].id;
+  if (NOTES_STORE.notes.length && !NOTES_STORE.notes.some(x => x.id === NOTES_STORE.current)){
+    NOTES_STORE.current = NOTES_STORE.notes[0].id;
+  }
+  if (!added && !replaced){ toast("Nothing in that backup could be used."); return; }
   saveNotesStore(); renderNotesList(); persistPending();
   renderNow().catch(reportRenderError);
   cloudPush().catch(() => {});
+  try { await pushMissingImages(true); } catch(_){}
   toast("Restored: " + added + " added, " + replaced + " updated.");
 }
 (async function wireCloudUI(){
@@ -150,8 +190,12 @@ async function cloudRestoreAll(file){
   };
   async function attempt(fn, label){
     cloudSetError(""); busy(true, label);
+    /* restoreLabels must run on success too: a successful sign-in closes the
+       dialog while the button still read "Working…" and stayed disabled, so the
+       next time it opened (after a sign-out) Sign in was dead. */
     try { await fn(); closeCloudDialog(); }
-    catch(e){ cloudSetError((e && e.message) || "That did not work."); restoreLabels(); }
+    catch(e){ cloudSetError((e && e.message) || "That did not work."); }
+    finally { restoreLabels(); }
   }
   const si = $("#cloud-signin");
   if (si) si.addEventListener("click", () => {
@@ -339,7 +383,10 @@ window.addEventListener("online", () => {
   try { toast("Back online."); } catch(_){}
   /* Anything queued while offline goes now, and the cloud copy is re-read in
      case another device wrote in the meantime. */
-  try { if (CLOUD_ON){ cloudPush().catch(() => {}); cloudPull().catch(() => {}); } } catch(_){}
+  try { if (CLOUD_ON){
+    cloudPush().catch(() => {});
+    cloudPull().catch(() => {});            // pull also re-queues never-uploaded images
+  } } catch(_){}
 });
 window.addEventListener("offline", () => { setNetState(); try { toast("No connection — editing and Export still work."); } catch(_){} });
 try { setNetState(); } catch(_){}

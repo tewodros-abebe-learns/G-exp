@@ -126,12 +126,19 @@ Two origin-related notes:
 
 - `index.html` — the whole app (UI + renderer + paginator + notes/autosave/undo); the canonical source.
 - `vendor/` — Marked, DOMPurify, KaTeX (JS/CSS/fonts), supabase-js (UMD, for optional cloud sync), Liberation Serif + Sans, Plus Jakarta Sans, Playfair Display (woff2). Liberation fonts are freely licensed (SIL OFL / Liberation license); KaTeX/Marked/DOMPurify/supabase-js are MIT.
-- `CLOUD.md` — the Supabase project record: URL and publishable key, the exact schema and RLS policies, how they were verified, the free-tier limits, and the one-time Google OAuth click-sheet.
+- `CLOUD.md` — the Supabase project record: URL and publishable key, the exact schema and RLS policies, how they were verified, the free-tier limits, the one-time Google OAuth click-sheet, and the pre-deploy bug audit.
+- `supabase/migrations/` — the schema as runnable SQL, generated from the live project's catalog and parse-validated, so the backend can be rebuilt from source on a fresh Supabase project.
 - `PLAN.md` — why Supabase rather than Google Drive, and the four design decisions behind the cloud edition.
 - `GITHUB_HANDOFF_PROMPT.md` — copy-paste instructions for pushing this app to GitHub and importing it into Vercel (Framework: Other, no build).
 - `deploy/` — the generated online build (regenerate with `tools/build_online.py`; don't hand-edit). Publish it with `vercel deploy --prod` or a dashboard drag-and-drop.
 - `tools/build_online.py` — turns `index.html` into `deploy/` and prints a SHA-1 manifest.
 - `tools/tests/` — Playwright suites: `test_final_audit_a.py` (multi-page, multi-image, feature-collision, hostile-content), `test_final_audit_b.py` (preference matrix, import/export edges, per-note isolation, responsive 320→1500px, storage-blocked boot), plus the persistence/undo/notes/dark/images, flow-modes/UI, new-features, and deploy-build regressions. Serve the folder over `python3 -m http.server 8000` (deploy on `:8010`) and run them from `tools/tests/`.
-  Two cloud suites need no browser and no Playwright — run them with plain `node`: `tools/tests/test_cloud_local.mjs` loads the real `index.html` under jsdom and asserts the 42 original features still work **plus** per-account isolation, the signed-out no-op guarantees, image namespacing, cloud error mapping and Export-all/Restore-all; `tools/tests/test_cloud_schema.mjs` loads the same vendored `vendor/supabase.min.js` and asserts the live project's RLS, `rev` conflict guard, tombstones and private image storage over real HTTP.
+  Two suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
+  - `test_features_jsdom.mjs` — **48 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify, the multi-tab merge rules, settings, flush, and that a pasted **YouTube URL becomes a safe link** (never an iframe).
+  - `test_cloud_local.mjs` — **58 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
+
+  Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.
+
+  `tools/tests/test_cloud_schema.mjs` additionally asserts the live project's RLS, `rev` conflict guard, tombstones and private image storage over real HTTP — it needs network access to `supabase.co`, so run it from your own machine.
 - `vercel.json` — static-deployment headers for Vercel; not needed for local/offline use.
 - `DEMO_from_tool.pdf` / `.png` — output of the built-in Unit-4 sample at GPAI defaults, produced by this tool's own print pipeline in headless Chromium.

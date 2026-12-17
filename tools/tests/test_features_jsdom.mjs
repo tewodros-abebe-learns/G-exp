@@ -137,6 +137,38 @@ ev("code fences keep $ literal", () => W("renderMarkdown('" + FENCE + "notmath" 
 ev("DOMPurify strips scripts", () => W(`renderMarkdown('<script>window.__pwned=1<\\/script>hello').innerHTML.indexOf('__pwned') < 0`) && W("window.__pwned === undefined"));
 ev("column-break comment is honoured", () => W(`typeof renderMarkdown('a\\n<!-- column-break -->\\nb') !== 'undefined'`));
 
+/* ---------------- links: YouTube stays link-based, never an embed ----------------
+   An <iframe> cannot survive the print/PDF pipeline, so video links are the
+   requirement. These pin down that a pasted URL actually becomes a safe link. */
+const linkOut = W(`(function(){
+  var gap = String.fromCharCode(10) + String.fromCharCode(10);
+  var md = [
+    "# Lecture",
+    "Bare: https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "Short: https://youtu.be/dQw4w9WgXcQ",
+    "Named: [Unit 4](https://www.youtube.com/watch?v=dQw4w9WgXcQ)",
+    "Playlist: https://www.youtube.com/playlist?list=PLabc123",
+    "Bad: [x](javascript:alert(1))"
+  ].join(gap);
+  var n = renderMarkdown(md);
+  var as = Array.prototype.slice.call(n.querySelectorAll("a"));
+  return {
+    hrefs:   as.map(function(a){ return a.getAttribute("href"); }),
+    targets: as.map(function(a){ return a.target || ""; }),
+    rels:    as.map(function(a){ return a.rel || ""; }),
+    html:    n.innerHTML
+  };
+})()`);
+ev("a bare YouTube watch URL becomes a link", () => linkOut.hrefs.indexOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ") >= 0);
+ev("a youtu.be short URL becomes a link", () => linkOut.hrefs.indexOf("https://youtu.be/dQw4w9WgXcQ") >= 0);
+ev("a YouTube playlist URL keeps its query string", () => linkOut.hrefs.indexOf("https://www.youtube.com/playlist?list=PLabc123") >= 0);
+ev("video links open in a new tab, safely", () => {
+  const i = linkOut.hrefs.indexOf("https://youtu.be/dQw4w9WgXcQ");
+  return i >= 0 && linkOut.targets[i] === "_blank" && /noopener/.test(linkOut.rels[i] || "");
+});
+ev("YouTube is linked, never embedded as an iframe", () => !/<iframe/i.test(linkOut.html));
+ev("a javascript: link is neutralised", () => !/javascript:/i.test(linkOut.html));
+
 /* ---------------- multi-tab safety ---------------- */
 ev("mergeNotesStore keeps a note that only exists remotely", () => W(`(function(){
   var local = {v:1,current:'a',notes:[{id:'a',title:'A',content:'a',created:1,updated:1}]};

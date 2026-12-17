@@ -55,7 +55,17 @@ function lsSet(key, value, warnOnFailure = false){
 const MIRROR_V = 1;
 function writeMirror(text){
   const payload = JSON.stringify({ v: MIRROR_V, id: (curNote && curNote.id) || "", text: String(text == null ? "" : text) });
-  return lsSet(LS_CONTENT, payload, true);
+  const ok = lsSet(LS_CONTENT, payload, true);
+  /* Keep the "does this tab have unsaved edits?" invariant in exactly one place.
+     Every caller mirrors the text that is now in the editor, so a *successful*
+     write means this tab is clean. Without this, switching or creating a note
+     left lastWrittenValue pointing at the previous note's text: the tab looked
+     dirty, so onForeignMirror/onForeignNotes refused the other tab's changes
+     ("your unsaved edits will overwrite it") instead of adopting them, and two
+     tabs could stop converging. Only set on success — a full quota must still
+     report the tab as unsaved. */
+  if (ok) lastWrittenValue = editor.value;
+  return ok;
 }
 function readMirror(){
   const raw = lsGet(LS_CONTENT);
@@ -1065,3 +1075,23 @@ function renderMarkdown(md, errors = []){
 
   // 1) fenced code blocks first (so math inside code stays literal)
   md = md.replace(/```([^\n`]*)\n([\s\S]*?)(?:```|(?=$))/g, (m, lang, code) => "\n\n" + keep({kind:"code", lang:lang.trim(), text:code.replace(/\n$/,"")}) + "\n\n");
+  // 2) inline code `…` BEFORE math, so `$` inside code spans stays literal
+  md = md.replace(/`([^`\n]+)`/g, (m, t) => keep({kind:"icode", text:t}));
+  // 2b) embedded-image tags → data URIs (after code protection so tags inside
+  //     fenced/inline code stay literal; before math so nothing else shifts)
+  md = resolveImageRefs(md, errors);
+  // 3) display math: $$…$$, \[…\], \begin{env}…\end{env}
+  md = md.replace(/\$\$([\s\S]+?)\$\$/g, (m, t) => keep({kind:"math", display:true, text:t.trim()}));
+  md = md.replace(/\\\[([\s\S]+?)\\\]/g, (m, t) => keep({kind:"math", display:true, text:t.trim()}));
+  md = md.replace(/\\begin\{([a-zA-Z*]+)\}[\s\S]+?\\end\{\1\}/g, (m) => keep({kind:"math", display:true, text:m.trim()}));
+  // 4) inline math: \(…\) then $…$ (single-line, not currency-like: no space right after $ or before closing $)
+  md = md.replace(/\\\((.+?)\\\)/g, (m, t) => keep({kind:"math", display:false, text:t.trim()}));
+  md = md.replace(/(?<![\\$\w])\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\w)/g, (m, t) => keep({kind:"math", display:false, text:t.trim()}));
+  // 5) explicit breaks
+  md = md.replace(/<!--\s*column-break\s*-->/gi, '\n\n<div data-break="column"></div>\n\n')
+         .replace(/<!--\s*page-break\s*-->/gi,   '\n\n<div data-break="page"></div>\n\n')
+         .replace(/<!--\s*keep-topic\s*-->/gi,   '\n\n<div data-break="topic"></div>\n\n');
+
+  let html = marked.parse(md);
+  html = DOMPurify.sanitize(html, {
+    ADD_TAGS:["figure","figcaption","caption","svg","path","line","rect","circle","text","g","defs","marker","polygon","polyline","ellipse","use","title","desc"],

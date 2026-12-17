@@ -1,81 +1,3 @@
-    });
-    ti.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); ti.blur(); } });
-    row.appendChild(ti);
-    if (n.id === curNote.id){
-      const badge = document.createElement("span");
-      badge.className = "note-row-badge"; badge.textContent = "editing";
-      row.appendChild(badge);
-    }
-    const meta = document.createElement("span");
-    meta.className = "note-row-meta";
-    const d = new Date(n.updated || Date.now());
-    meta.textContent = d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " +
-      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    row.appendChild(meta);
-    const open = document.createElement("button");
-    open.className = "btn small note-row-open"; open.textContent = "Open";
-    if (n.id === curNote.id) open.disabled = true;
-    open.addEventListener("click", () => { notesDlg.close(); switchToNote(n.id); });
-    row.appendChild(open);
-    const del = document.createElement("button");
-    del.className = "btn small ghost icon-only note-row-del";
-    del.title = "Delete this note"; del.setAttribute("aria-label", "Delete note");
-    del.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
-    del.addEventListener("click", async () => {
-      if (await askConfirm('Delete "' + String(n.title || "this note").slice(0, 120) + '"? This cannot be undone.', { title: "Delete this note?", okLabel: "Delete", danger: true })){ deleteNote(n.id); renderNotesList(); }
-    });
-    row.appendChild(del);
-    list.appendChild(row);
-  });
-}
-/* Native confirm() cannot be relied on. Chrome silently returns false for every
-   dialog once the user has ticked "prevent this page from creating additional
-   dialogs", and several embedded browsers do the same — which made deleting a
-   note, resetting the design and replacing the editor impossible, with no
-   explanation. This asks in the page instead and returns a promise. */
-let askInFlight = null;
-/* keep Tab inside the prompt: two buttons, so cycle them explicitly instead of
-   letting focus visit the document in between */
-(function trapAskFocus(){
-  const dlg = $("#askdlg");
-  if (!dlg) return;
-  dlg.addEventListener("keydown", e => {
-    if (e.key !== "Tab") return;
-    const items = [$("#ask-cancel"), $("#ask-ok")].filter(Boolean);
-    if (!items.length) return;
-    const i = items.indexOf(document.activeElement);
-    if (e.shiftKey){
-      if (i <= 0){ e.preventDefault(); items[items.length - 1].focus(); }
-    } else if (i === -1 || i === items.length - 1){
-      e.preventDefault(); items[0].focus();
-    }
-  });
-})();
-function askConfirm(message, opts = {}){
-  const dlg = $("#askdlg");
-  const native = () => { try { return Promise.resolve(!!window.confirm(message)); } catch(_) { return Promise.resolve(false); } };
-  if (!dlg || typeof dlg.showModal !== "function") return native();
-  if (askInFlight) return Promise.resolve(false);   // one question at a time
-  const msg = $("#askdlg-msg"), ok = $("#ask-ok"), cancel = $("#ask-cancel"), title = $("#askdlg-title");
-  if (msg) msg.textContent = String(message || "");
-  if (title) title.textContent = opts.title || "Please confirm";
-  if (ok){ ok.textContent = opts.okLabel || "Continue"; ok.classList.toggle("danger", !!opts.danger); }
-  if (cancel) cancel.textContent = opts.cancelLabel || "Cancel";
-  dlg.returnValue = "";
-  askInFlight = new Promise(resolve => {
-    const finish = () => {
-      dlg.removeEventListener("close", finish);
-      askInFlight = null;
-      resolve(dlg.returnValue === "ok");
-    };
-    dlg.addEventListener("close", finish);
-    try { dlg.showModal(); } catch(_) {
-      dlg.removeEventListener("close", finish);
-      askInFlight = null;
-      resolve(false);
-      return;
-    }
-    /* the safe choice gets the focus, so a stray Enter never destroys anything */
     setTimeout(() => { const c = $("#ask-cancel"); if (c) c.focus(); }, 0);
   });
   return askInFlight;
@@ -494,7 +416,7 @@ const DIRTY = new Set();             // note ids with local edits not yet pushed
 const DEAD = new Set();              // note ids deleted locally, tombstone not yet pushed
 const REV = new Map();               // note id -> last server revision we saw
 let pushing = false, pulling = false, pushTimer = null, pullTimer = null, rtChannel = null;
-let cloudBooted = false, imgCloudIds = null;
+let cloudBooted = false, imgCloudIds = null, imgCloudCache = null;
 
 function cloudReady(){
   if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud library did not load."; return false; }
@@ -548,8 +470,8 @@ async function adoptSession(session, reason){
   if (!session || !session.user){
     CLOUD_ON = false; CLOUD_USER = null;
     cloudNote(reason || "");
-    DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null;
-    unsubscribeRealtime();
+    DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
+    unsubscribeRealtime(); stopPullHeartbeat();
     setCloudStatus("off");
     renderCloudUI();
     return;
@@ -569,6 +491,7 @@ async function adoptSession(session, reason){
   renderCloudUI();
   await cloudPull();
   await cloudPush();
+  try { await pushMissingImages(true); } catch(_){}
   subscribeRealtime();
   setCloudStatus(DIRTY.size || DEAD.size ? "queue" : "idle");
   startPullHeartbeat();
@@ -721,7 +644,7 @@ async function cloudSignOut(){
   /* Local namespace first, then the credential: a hanging request must never be
      able to write into the account we just left. */
   CLOUD_ON = false; CLOUD_USER = null;
-  DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null;
+  DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
   unsubscribeRealtime(); stopPullHeartbeat();
   setProfile("");
   reloadForProfile();
@@ -748,6 +671,7 @@ function persistPending(){
 }
 function loadPending(){
   DIRTY.clear(); DEAD.clear();
+  loadCloudImageCache();
   try {
     const p = JSON.parse(lsGet(LS_PENDING) || "{}");
     if (p && Array.isArray(p.dirty)) p.dirty.forEach(x => typeof x === "string" && DIRTY.add(x));
@@ -860,6 +784,12 @@ async function resolveConflict(n){
     copy.created = +n.created || Date.now(); copy.updated = Date.now();
     NOTES_STORE.notes.push(copy);
     DIRTY.add(copy.id);
+    /* This copy now owns the local edits, so the original id is no longer
+       pending. Clearing it BEFORE applyRemoteNote matters: that function only
+       writes the winner into the open editor when the note is not dirty, so
+       leaving the flag set would show the losing text on screen while the store
+       held the winner — and the next push would send the loser back up. */
+    DIRTY.delete(n.id);
     applyRemoteNote(remote);
     saveNotesStore(); renderNotesList(); persistPending();
     toast("Another device had newer changes for “" + (n.title || "this note") + "” — your version was kept as a separate note.");
@@ -887,9 +817,25 @@ function applyRemoteNote(r){
 }
 
 /* ---------------- pull ---------------- */
+/* Our own write comes back down the Realtime channel, so a pull is scheduled
+   ~900ms after every push — which is exactly when the next debounced push may be
+   in flight. A pull mutates REV for every row it reads; doing that under a push
+   makes the push's rev guard fail and can spawn a spurious "(unsent edits …)"
+   duplicate. Reads therefore wait for writes to finish (bounded, never forever).
+   Writes do NOT wait for reads: typing must never be held up by a sync. */
+function waitForPushIdle(ms = 8000){
+  return new Promise(resolve => {
+    if (!pushing) return resolve();
+    const t0 = Date.now();
+    const tick = () => (!pushing || Date.now() - t0 > ms) ? resolve() : setTimeout(tick, 50);
+    tick();
+  });
+}
 async function cloudPull(){
   if (!CLOUD_ON || !cloudReady() || pulling) return false;
   if (navigator.onLine === false) return false;
+  await waitForPushIdle();
+  if (pulling) return false;
   pulling = true;
   try {
     const { data: rows, error } = await SB.from("notes")
@@ -936,6 +882,7 @@ async function cloudPull(){
       renderNow().catch(reportRenderError);
     }
     await refreshCloudImageIds();
+    try { await pushMissingImages(true); } catch(_){}   // self-heal anything never uploaded
     return true;
   } catch(e){ handleCloudError(e); return false; }
   finally { pulling = false; }
@@ -995,12 +942,54 @@ function blobToDataUri(blob){
   });
 }
 const IMG_UPLOADS = new Map();     // id -> promise, so a retry cannot double-upload
+/* The bucket rejects anything over 10 MB (file_size_limit = 10485760). The app's
+   own fitImageData only shrinks a picture when *local* browser storage is tight,
+   so on a roomy device a 12 MB paste stored fine locally and then failed to
+   upload with a generic error — the picture simply never reached the cloud, and
+   showed as broken on every other device. Shrinking here keeps the full-quality
+   original on this device and guarantees a copy always lands in the bucket. */
+const CLOUD_MAX_BYTES = 10 * 1024 * 1024;
+async function shrinkForCloud(uri){
+  try {
+    const img = await loadImageEl(uri);
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    if (!w0 || !h0) return null;
+    const png = /^image\/png/i.test(String(dataUriToBlob(uri)?.type || ""));
+    let maxSide = 2400;
+    for (let attempt = 0; attempt < 5; attempt++){
+      const k = Math.min(1, maxSide / Math.max(w0, h0));
+      const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d");
+      if (!cx) return null;
+      cx.imageSmoothingQuality = "high";
+      if (!png){ cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h); }
+      cx.drawImage(img, 0, 0, w, h);
+      /* A PNG that big almost never fits: keep the format on the first attempt
+         (transparency matters), then fall back to JPEG, which always will. */
+      const out = (png && attempt === 0) ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.88);
+      const ob = dataUriToBlob(out);
+      if (ob && ob.size <= CLOUD_MAX_BYTES) return out;
+      maxSide = Math.round(maxSide * 0.65);
+    }
+  } catch(_){}
+  return null;
+}
 function queueImageUpload(id, dataUri){
   if (!CLOUD_ON || !cloudReady() || !id || typeof dataUri !== "string") return;
   if (IMG_UPLOADS.has(id)) return;
   const p = (async () => {
-    const blob = dataUriToBlob(dataUri);
+    let blob = dataUriToBlob(dataUri);
     if (!blob) return false;
+    if (blob.size > CLOUD_MAX_BYTES){
+      const small = await shrinkForCloud(dataUri);
+      blob = small ? dataUriToBlob(small) : null;
+      if (!blob){
+        handleCloudError({ status: 413, message: "The object exceeded the maximum allowed size" });
+        return false;
+      }
+    }
     const path = PROFILE + "/" + id;
     const { error } = await SB.storage.from(CLOUD_CFG.bucket).upload(path, blob, {
       contentType: blob.type || "image/png", upsert: true,
@@ -1012,14 +1001,83 @@ function queueImageUpload(id, dataUri){
   IMG_UPLOADS.set(id, p);
   p.catch(() => {}).then(() => { setTimeout(() => IMG_UPLOADS.delete(id), 4000); });
 }
+/* The bucket is listed a page at a time. A single 1000-object page used to be
+   the whole answer, which silently broke the 1001st picture: cloudEnsureImages
+   trusts this list, so an image missing from it was never downloaded and showed
+   as broken on every other device. 5000 is a generous ceiling — at the free
+   tier's 1 GB bucket, 5000 photos would already be far over quota. */
+async function listCloudImages(){
+  const names = [];
+  const opts = { sortBy: { column: "name", order: "asc" } };
+  for (let page = 0; page < 5; page++){
+    const o = { limit: 1000, offset: page * 1000, ...opts };
+    let res = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, o);
+    /* An empty folder is a normal first-run state, not an error worth reporting. */
+    if (res.error && page === 0 && !isMissingFolder(res.error)){
+      delete o.sortBy;                                   // retry once, plain order
+      res = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, o);
+    }
+    if (res.error){ if (!isMissingFolder(res.error)) handleCloudError(res.error); return null; }
+    const batch = res.data || [];
+    batch.forEach(f => { if (f && f.name) names.push(f.name); });
+    if (batch.length < 1000) break;
+  }
+  return names;
+}
 async function refreshCloudImageIds(){
   if (!CLOUD_ON || !cloudReady()) return;
   try {
-    const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, { limit: 1000 });
-    if (error){ if (!isMissingFolder(error)) handleCloudError(error); return; }
-    imgCloudIds = new Set((data || []).map(f => f.name));
+    const names = await listCloudImages();
+    /* Keep the previous list if this pass failed: throwing it away would make
+       pushMissingImages re-upload the whole library on the next pull. */
+    if (names === null) return;
+    imgCloudIds = new Set(names);
     try { lsSet(LS_IMGCACHE, JSON.stringify([...imgCloudIds]), false); } catch(_){}
   } catch(_){}
+}
+/* The persisted list is only ever a fallback for the *upload* side, never for
+   downloads: a stale cache must not stop a second device from fetching a picture
+   that really is in the bucket. cloudEnsureImages keeps trusting imgCloudIds. */
+function loadCloudImageCache(){
+  imgCloudCache = null;
+  try {
+    const arr = JSON.parse(lsGet(LS_IMGCACHE) || "null");
+    if (Array.isArray(arr)) imgCloudCache = new Set(arr.filter(x => typeof x === "string"));
+  } catch(_){ imgCloudCache = null; }
+}
+/* Read one image straight from this browser's own store, without asking the
+   cloud — pushMissingImages wants bytes the cloud provably does not have. */
+async function localImageBytes(id){
+  if (typeof IMG_MAP.get(id) === "string") return IMG_MAP.get(id);
+  if (imgBackend === "idb" && imgDb){
+    try { const d = await imgIdbGet(imgDb, id); if (typeof d === "string") return d; } catch(_){}
+  }
+  try { const dump = imgLsDump(); if (typeof dump[id] === "string") return dump[id]; } catch(_){}
+  return null;
+}
+/* Everything this browser holds that the bucket does not goes up now.
+   This is the gap that otherwise loses pictures: an image pasted while signed
+   out, while offline, or in the second before a restored session finished
+   adopting, is a no-op for queueImageUpload and nothing ever retried it. It runs
+   after every pull, so the set self-heals without the owner doing anything. */
+async function pushMissingImages(alreadyRefreshed){
+  if (!CLOUD_ON || !cloudReady()) return 0;
+  if (!alreadyRefreshed) await refreshCloudImageIds();
+  const known = imgCloudIds || imgCloudCache;
+  if (!known) return 0;                       // listing failed: try again next pull
+  const ids = new Set();
+  ((NOTES_STORE && NOTES_STORE.notes) || []).forEach(n => { try { imgIdsIn(n.content).forEach(i => ids.add(i)); } catch(_){} });
+  const todo = [...ids].filter(id => !known.has(id) && !IMG_UPLOADS.has(id));
+  if (!todo.length) return 0;
+  let queued = 0;
+  for (const id of todo.slice(0, 200)){       // bounded: a big library uploads over a few pulls
+    const data = await localImageBytes(id);
+    if (typeof data !== "string") continue;
+    queueImageUpload(id, data);
+    queued++;
+  }
+  if (queued) setCloudStatus("sync");
+  return queued;
 }
 /* Pull the pictures this note needs but this browser does not have — a second
    device, or a fresh sign-in. Anything already cached costs nothing. */
@@ -1050,6 +1108,9 @@ function handleCloudError(err){
   if (status === 401 || /invalid token|token expired|JWT/i.test(msg)){
     /* The session died. Local work is untouched; the next click reconnects. */
     CLOUD_ON = false; CLOUD_USER = null;
+    DIRTY.clear(); DEAD.clear(); imgCloudIds = null; imgCloudCache = null;
+    unsubscribeRealtime(); stopPullHeartbeat();
+    clearTimeout(pushTimer); pushTimer = null;
     cloudNote("Session expired — sign in again to sync.");
     setCloudStatus("off"); renderCloudUI();
     return;
@@ -1057,6 +1118,12 @@ function handleCloudError(err){
   if (status === 402 || /payment required|restricted/i.test(msg)){
     setCloudStatus("asleep");
     cloudNote("Cloud storage is asleep or over its free quota.");
+    return;
+  }
+  if (status === 413 || /exceeded the maximum allowed size|payload too large|too large/i.test(msg)){
+    cloudNote("An image is bigger than the 10 MB cloud limit.");
+    setCloudStatus("error", "An image is too big for the cloud — it stays saved in this browser");
+    try { toast("That image is over the 10 MB cloud limit. It is still saved here; a smaller copy will sync next time."); } catch(_){}
     return;
   }
   if (status === 429 || /rate limit|too many/i.test(msg)){
@@ -1083,34 +1150,3 @@ async function cloudBoot(){
   if (!cloudReady()){ setCloudStatus("off"); return; }
   try {
     /* Restore whoever was signed in on this browser. The local notes for that
-       profile were already loaded synchronously at boot, so the app was usable
-       while this round-trip happened. */
-    const { data } = await SB.auth.getSession();
-    if (data && data.session && data.session.user){
-      if (PROFILE !== data.session.user.id){ setProfile(data.session.user.id); reloadForProfile(); loadPending(); }
-      await adoptSession(data.session);
-    } else {
-      /* No live session. Deliberately NOT switching the profile: an explicit
-         sign-out already did that, and wiping the namespace here would hide
-         notes this browser holds perfectly good copies of. The app stays fully
-         usable offline; signing in again resumes syncing. */
-      cloudNote("Sign in to sync these notes to your other devices.");
-      setCloudStatus("off");
-      renderCloudUI();
-    }
-    SB.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
-      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
-      if (session && session.user) adoptSession(session, "").catch(() => {});
-    });
-  } catch(e){
-    console.error("cloud boot:", e);
-    setCloudStatus("error");
-  }
-}
-
-/* ---------------- cloud UI ---------------- */
-function renderCloudUI(){
-  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
-  if (!out || !inn) return;
-  const on = !!CLOUD_ON;

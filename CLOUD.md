@@ -123,6 +123,40 @@ until the cycle resets.
 - `vendor/supabase.min.js` is supabase-js **2.120.1** (`dist/umd/supabase.js` from npm),
   vendored exactly like KaTeX/Marked/DOMPurify so the offline copy keeps working. It needs a
   matching CDN swap in `build_online.py` and an entry in `sw.js`'s precache list.
-- The imported `deploy/` bundle is **stale** relative to `index.html` (regenerating it changes
-  all 8 files — the committed copy predates ~80 KB of app code). It will be regenerated when
-  the cloud layer lands, so both builds agree again.
+- `deploy/` is regenerated from `index.html` and the two builds agree again (`app.js`
+  reassembles byte-identically). Regenerate it after any edit to `index.html`.
+- `supabase/migrations/20261217000000_gnote_cloud_schema_v1.sql` is the running schema written
+  out as SQL — generated from the live project's catalog (`pg_attribute`, `pg_policies`,
+  `pg_indexes`, `storage.buckets`) and parse-validated with `libpg_query`. To rebuild the
+  backend from scratch: create a project, run that file, then paste the new URL and publishable
+  key into `CLOUD_CFG` in `index.html`.
+
+## 7. Pre-deploy bug audit (all fixed, all gated by a test)
+
+Every item below was found by reading the code against the live Supabase catalog, then fixed,
+then given a regression check in `tools/tests/test_cloud_local.mjs`. Each check was verified to
+**fail** when its fix is reverted, so none of them is a test that passes either way.
+
+| # | Bug | Effect before the fix |
+|---|-----|----------------------|
+| 1 | `writeMirror()` did not maintain `lastWrittenValue` (**present upstream too**) | After switching or creating a note the tab looked like it had unsaved edits, so a second tab's changes were *refused* ("your unsaved edits will overwrite it") instead of adopted — two tabs could stop converging |
+| 2 | Duplicate DOM id `cloud-email` (sign-in `<input>` vs. account `<span>`) | The signed-in email never rendered; `$("#cloud-email")` always returned the input |
+| 3 | `resolveConflict()` left the losing id in `DIRTY` | `applyRemoteNote()` only writes the winner to the editor when the note is clean, so the screen kept showing the losing text while the store held the winner |
+| 4 | `cloudBoot()` switched the profile before calling `adoptSession()` | `adoptSession`'s "first load for this account" block looked already-done and skipped `seedProfileFromCloud()` — a restored session on a fresh device never pulled the account's notes down before `initNotes()` ran |
+| 5 | Nothing re-queued an image that missed its upload | A picture pasted while signed out, while offline, or a beat before the session finished adopting never reached the bucket and showed as broken on every other device |
+| 6 | `LS_IMGCACHE` was written but never read | Dead code; the cloud image list was rebuilt from scratch on every load |
+| 7 | `refreshCloudImageIds()` listed only one 1000-object page | The 1001st picture was invisible to `cloudEnsureImages()` and never downloaded — permanently broken on a second device |
+| 8 | No handling of the bucket's 10 MB per-file limit | `fitImageData()` only shrinks for *local* storage headroom, so a large paste stored fine locally and then failed to upload with a generic "Cloud unreachable" |
+| 9 | A dead session left the 60 s heartbeat and the Realtime channel running | Wasted work and repeated 401s after the token expired |
+| 10 | `attempt()` only restored button labels on failure | A *successful* sign-in closed the dialog with the button still reading "Working…" and disabled — after signing out again, Sign in was dead |
+| 11 | A pull could run while a push was in flight | Our own write echoes back down Realtime and schedules a pull ~900 ms later; the pull rewrites `REV` for every row it reads, so the running push's rev guard fails and can spawn a spurious "(unsent edits …)" duplicate note |
+| 12 | `cloudRestoreAll()` indexed `notes[0]` on a possibly empty array | A backup whose notes were all unusable threw inside the click handler |
+| 13 | A photo avatar replaced the initial chip without its CSS class | The avatar rendered as an uncropped rectangle |
+| 14 | The migration's `insert into storage.buckets` omitted `name` | `storage.buckets.name` is `NOT NULL` with no default — the file would have failed on any brand-new project |
+
+Also confirmed correct while auditing, and now covered by tests rather than assumed: YouTube
+links (bare `watch?v=`, `youtu.be`, playlists) become `target="_blank" rel="noopener noreferrer"`
+links with **no iframe**, and `javascript:` URIs are neutralised; `deleteNote()` tombstones after
+any note switch, so the right id is marked; the three DOM ids that have no static element
+(`pageinfo`, `pagesize-style`, `pdf-busy`) are created at runtime or null-guarded, and are
+absent from upstream too — not regressions.
