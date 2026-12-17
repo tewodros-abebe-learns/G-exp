@@ -12,6 +12,7 @@ Google account. Nothing here costs anything: the project is on Supabase's **Free
 | Project name | `g-note` |
 | Project ref | `sqknldphrozmkimneioh` |
 | API URL | `https://sqknldphrozmkimneioh.supabase.co` |
+| **Live app** | **https://g-note-cloud.vercel.app** |
 | Region | `eu-west-1` (London — closest low-latency Supabase region to Addis Ababa) |
 | Plan | Free ($0) |
 | Dashboard | https://supabase.com/dashboard/project/sqknldphrozmkimneioh |
@@ -27,9 +28,10 @@ Database → *Reset database password*.
 
 Auth settings already applied:
 
-- `site_url` = `http://localhost:8000`, redirect allow-list covers `localhost`, the Arena
-  preview host (`*.e2b.app`) and `https://g-note-beta.vercel.app`.
-  **Tighten this once you have a permanent domain** — remove `*.e2b.app` and add your own.
+- `site_url` = **`https://g-note-cloud.vercel.app`** (the live site). The redirect allow-list
+  covers that domain, the account-scoped `g-note-cloud-tewodros-abebe.vercel.app` alias, the
+  Arena preview host (`*.e2b.app`) and `localhost:8000`/`localhost:3000` for local development.
+  **Tighten this if the site ever moves** — and drop `*.e2b.app` once you stop using the preview.
 - **Email auto-confirm is ON**, so email + password sign-up works instantly with no SMTP and
   no confirmation email. This matters: Supabase's built-in mailer only sends 2 emails/hour.
 - Session lifetime 1 h with refresh-token rotation — `supabase-js` renews it silently, so you
@@ -160,3 +162,46 @@ links with **no iframe**, and `javascript:` URIs are neutralised; `deleteNote()`
 any note switch, so the right id is marked; the three DOM ids that have no static element
 (`pageinfo`, `pagesize-style`, `pdf-busy`) are created at runtime or null-guarded, and are
 absent from upstream too — not regressions.
+
+## 8. Hosting (deployed)
+
+| | |
+|---|---|
+| **Live URL** | **https://g-note-cloud.vercel.app** |
+| Vercel project | `g-note-cloud` (`prj_mchGS7EW8fQmI2R0YEg5kzoS7hDr`), team `tewodros-abebe`, Hobby ($0) |
+| Source | GitHub `tewodros-abebe-learns/G-exp`, branch `arena/9848f99c-g-exp` |
+| First deployment | `dpl_62PZxNnirCcPr5YTx4BVvkiMPZZa` — READY, promoted to production, 2.4 s |
+| Aliases | `g-note-cloud.vercel.app` (clean), `g-note-cloud-tewodros-abebe.vercel.app`, plus a per-branch alias |
+
+Two things worth knowing about this project's settings:
+
+- **The framework is recorded as *Vite*, which is a label and nothing more.** Vercel's API has no
+  `"other"` preset — the dashboard's "Other" is `framework: null` — and it refuses a first
+  deployment whose `projectSettings.framework` is null, because that means "auto-detect", which
+  needs a query parameter this tooling cannot send. So the first deployment carries a preset name
+  with **empty build and install commands** and output directory `.`. No build runs; the build log
+  is `vercel build` → `Build Completed in /vercel/output [60ms]`. Change the label to *Other* in
+  the dashboard if you want it to read honestly; it does not affect the site.
+- **Deploy-on-push is disabled** (`gitProviderOptions.createDeployments: "disabled"`), so pushing
+  the branch does *not* publish. Trigger a deployment explicitly: dashboard → *Deployments → ⋯ →
+  Redeploy*, `vercel deploy --prod`, or an agent with the Vercel connector. This is deliberate —
+  it means an accidental push can never replace the live site.
+
+The original cloud-free edition remains untouched at https://g-note-beta.vercel.app (a different
+project, `g-note-site`, linked to the `g-note` repo). Nothing here deploys to it.
+
+**Verified after deploying**, from the live URL rather than assumed:
+
+- `/` renders the sample sheet with KaTeX math intact.
+- The footer pill reads *Cloud: Sign in to sync these notes to your other devices.* That string is
+  produced by `setCloudStatus("off")` and the pill is hidden unless `cloudReady()` is true — so its
+  presence proves `vendor/supabase.min.js` was fetched, parsed and built a client in production.
+- `/sw.js` serves VERSION `3` with `vendor/supabase.min.js` in the precache list, so the offline
+  shell (and therefore the rest of `vendor/`) deployed.
+- The site is publicly reachable with no Vercel Authentication wall, despite the account-level
+  `ssoProtection: all_except_custom_domains` — confirmed against the existing project first.
+- Supabase `site_url` and the redirect allow-list were repointed at the production domain, and a
+  re-read confirmed nothing else in the auth config was reset by the update.
+
+Still to do by hand, because only the owner can: **`CLOUD.md` §4** (Google sign-in) — flip
+`CLOUD_CFG.google` to `true` afterwards. Email + password works right now with no further setup.

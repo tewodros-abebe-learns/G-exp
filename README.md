@@ -8,7 +8,7 @@ so the match is real: the exported PDF embeds the same LiberationSerif + KaTeX f
 
 ## Use it
 
-- **Live:** **https://g-note-beta.vercel.app** — works with no account at all, and nothing you paste leaves your browser unless you sign in and ask it to.
+- **Live:** **https://g-note-cloud.vercel.app** — works with no account at all, and nothing you paste leaves your browser unless you sign in and ask it to. (The original, cloud-free edition still lives at https://g-note-beta.vercel.app.)
 - **Offline / anywhere:** unzip `g-note.zip`, keep `index.html` and `vendor/` together, and open `index.html` in Chrome/Edge (or serve the folder with any static server, e.g. `python3 -m http.server`). All libraries and fonts are vendored — no internet needed.
 
 The two versions run the *identical* app code. The folder version (`index.html` + `vendor/`) is fully self-contained; the deployed version loads the same pinned library versions and metric-identical fonts from CDN (see *Deployment* below).
@@ -89,7 +89,9 @@ This uses the browser's print engine, so the PDF has **selectable text, vector-s
 
 **Simplest path — GitHub + Vercel import (recommended):** push this folder's contents to a GitHub repo so that `index.html` and `vendor/` sit at the **repo root**, then import that repo at https://vercel.com/new with **Framework preset: Other** and **empty** build command, output directory, and install command. Vercel serves the static `index.html` directly — there is nothing to build. A complete, copy-paste handoff for anyone (human or AI) doing the GitHub push and Vercel import is in **`GITHUB_HANDOFF_PROMPT.md`**. The `deploy/` bundle and the existing project below are optional alternates.
 
-**Existing live project:** https://g-note-beta.vercel.app — Vercel project **`g-note`** (zero-build static site: no server, API routes, environment variables, or install step).
+**The live project (this repo):** **https://g-note-cloud.vercel.app** — Vercel project **`g-note-cloud`**, connected to the GitHub repo **`tewodros-abebe-learns/G-exp`** and deployed from branch **`arena/9848f99c-g-exp`**. Zero-build static site: no server, no API routes, no environment variables, no install step. In the Vercel project settings the framework is recorded as *Vite* only because the API requires a non-empty preset for a project's first deployment — the build and install commands are **empty** and the output directory is `.`, so no build ever runs and Vercel simply serves the repo root. Set it to *Other* in the dashboard if you want the label to match.
+
+`supabase.co` is called directly from the browser, so there is nothing to proxy and no CORS setup: the publishable key in `index.html` plus Row Level Security is the whole access model.
 
 The deployed files are generated from the single canonical `index.html` by **`tools/build_online.py`**, which writes `deploy/`:
 
@@ -99,12 +101,14 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 **To ship an update:**
 
-1. Edit the canonical `index.html` (and/or `vendor/`), test it locally.
-2. Run `python3 tools/build_online.py` to regenerate `deploy/`.
-3. Deploy `deploy/` to the existing project — either drag the folder onto the project in the Vercel dashboard, or run `vercel deploy --prod` from inside `deploy/` (project already linked server-side as `g-note`; settings: no build/install command, output directory `.`).
-4. Reload https://g-note-beta.vercel.app and sanity-check the sample renders (1 page, no ⚠ badge).
+1. Edit the canonical `index.html` (and/or `vendor/`).
+2. Run the two no-browser suites — they are the regression gate:
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks) and `node test_cloud_local.mjs` (58 checks). Both must end `CLEAN`.
+3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
+4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
+5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync these notes to your other devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
 
-`deploy/` in this folder is exactly the build produced by step 2 for the current release, so step 3 alone republishes everything here. (Automated uploads through API connectors can be refused by provider content filters for code payloads of this size; the dashboard/CLI path above is the reliable one. The live URL always serves the most recent production deployment.)
+`deploy/` in this folder is the CDN-flavoured build produced by step 3. It is an **optional alternate** (it loads the same pinned libraries from jsDelivr/Fontsource instead of `vendor/`, so it needs internet); the live site is the self-contained repo root, which is what makes offline work.
 
 `vercel.json` in `deploy/` adds the security headers; it is not needed for local/offline use.
 
