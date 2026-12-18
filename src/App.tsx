@@ -288,6 +288,7 @@ export default function App() {
   useEffect(() => {
     if (!isUserDrawerOpen || !user) { if (!isUserDrawerOpen) setMediaHealth(null); return; }
     let live = true;
+    invalidateMediaHealth();
     void checkMediaHealth(user.uid, loadGuestNotes(user.uid)).then(h => { if (live) setMediaHealth({ ready: h.ready, missing: h.unverified ? 0 : h.missing.length, pending: h.pending.length }); }).catch(() => undefined);
     return () => { live = false; };
   }, [isUserDrawerOpen, user]);
