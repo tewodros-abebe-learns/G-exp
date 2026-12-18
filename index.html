@@ -437,6 +437,25 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .home-search input::placeholder{color:var(--muted)}
 .kbd{border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:6px;background:var(--panel-2);color:var(--muted);
   font:700 10px/1 ui-monospace,monospace;padding:4px 6px;flex:0 0 auto}
+/* The image-health banner. Red when a picture really is gone, blue when it is
+   merely still on its way up - the two must not look the same. */
+.home-warn{display:flex;align-items:flex-start;gap:10px;margin:15px 0 2px;padding:11px 13px;
+  border:1px solid var(--danger-soft);border-left:3px solid var(--danger);border-radius:12px;background:var(--danger-soft)}
+.home-warn.soft{border-color:var(--accent-glow);border-left-color:var(--accent);background:var(--brand-soft)}
+.home-warn>.icon{width:16px;height:16px;flex:0 0 auto;margin-top:2px;color:var(--danger-text)}
+.home-warn.soft>.icon{color:var(--accent)}
+.home-warn p{margin:0;flex:1;min-width:0;font-size:12.5px;line-height:1.5;color:var(--danger-text)}
+.home-warn.soft p{color:var(--ink-2)}
+.home-warn-act{display:flex;gap:6px;flex:0 0 auto}
+/* Google Drive: the one-time setup card, and the link back to the saved file */
+.drive-steps{margin:11px 0 3px;padding-left:19px;font-size:12.5px;line-height:1.62;color:var(--ink-2)}
+.drive-steps li{margin:6px 0}
+.drive-steps a{color:var(--accent);text-decoration:underline}
+.drive-steps code{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+.drive-origin{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);
+  background:var(--bg-hover);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
+.drive-who{margin:9px 0 0;font-size:12.5px;color:var(--ink-2)}
+.pop-link{display:inline-block;margin-top:8px;font-size:12.5px;color:var(--accent);text-decoration:underline}
 .home-sec{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;
   color:var(--muted);margin:20px 0 9px}
 .home-sec .chip{letter-spacing:.02em;text-transform:none;font-size:11px;font-weight:700;color:var(--ink);
@@ -1824,6 +1843,10 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
           <span class="btn-label">New folder</span>
         </button>
+        <button class="btn ghost" id="btn-home-import" type="button" title="Import a .md, .json or .html file into the folder you are in">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 19h16"/></svg>
+          <span class="btn-label">Import</span>
+        </button>
         <button class="btn ghost" id="btn-home-trash" type="button" title="Notes deleted in the last 30 days">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
           <span class="btn-label">Recently deleted</span>
@@ -1835,6 +1858,15 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="home-search" type="search" autocomplete="off" aria-label="Search notes">
       <span class="kbd" aria-hidden="true">/</span>
+    </div>
+
+    <div class="home-warn" id="home-img-warn" role="status" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5v4.5"/><path d="M12 16.4v.1"/><path d="M10.3 3.9 2.5 17.4a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      <p id="home-img-warn-text"></p>
+      <div class="home-warn-act">
+        <button class="btn small" id="btn-img-retry" type="button">Retry cloud sync</button>
+        <button class="btn small ghost" id="btn-img-warn-close" type="button" aria-label="Hide this message">Hide</button>
+      </div>
     </div>
 
     <div class="home-sec" id="home-recent-label">Recent notes</div>
@@ -1995,9 +2027,11 @@ $$\vec{F}=m\vec{a}$$
       <button class="pop-card" type="button" role="radio" data-ex-format="html" aria-checked="false"><b>Web page</b><span>.html - opens in any browser, plays videos</span></button>
     </div>
     <p class="pop-hint" id="ex-hint" role="status">Choose a scope and a format.</p>
+    <a class="pop-link" id="ex-drive-link" href="#" target="_blank" rel="noopener" hidden>Open the saved file in Google Drive</a>
   </div>
   <div class="pop-foot">
     <button class="btn ghost" type="button" data-pop-close="export-pop">Cancel</button>
+    <button class="btn" type="button" id="ex-drive">Set up Google Drive</button>
     <button class="btn primary" type="button" id="ex-go">Export</button>
   </div>
 </dialog>
@@ -2196,6 +2230,33 @@ $$\vec{F}=m\vec{a}$$
     </div>
   </form>
 </dialog>
+<dialog id="drivedlg" aria-labelledby="drivedlg-title">
+  <form method="dialog" class="ask-card cloud-card">
+    <h2 id="drivedlg-title">Save to Google Drive</h2>
+    <p class="cloud-lede" id="drive-lede">One-time setup, about two minutes. Create a free OAuth
+      client ID in the Google Cloud console and paste it here; after that, saving an export to your
+      Drive is one click. The client ID is not a secret and no password is ever stored here.</p>
+    <ol class="drive-steps">
+      <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud console &rarr; Credentials</a>
+        and choose <b>Create credentials &rarr; OAuth client ID</b>.</li>
+      <li>Application type <b>Web application</b>. Under <b>Authorised JavaScript origins</b> add
+        <span class="drive-origin" id="drive-origin"></span> &mdash; and any other address you use.</li>
+      <li>In the same project, enable the <b>Google Drive API</b>.</li>
+      <li>Copy the <b>Client ID</b> &mdash; it ends in <code>.apps.googleusercontent.com</code> &mdash; into the box below.</li>
+    </ol>
+    <label class="cloud-field"><span>OAuth client ID</span>
+      <input id="drive-client" type="text" spellcheck="false" autocomplete="off" aria-label="Google OAuth client ID">
+    </label>
+    <p class="cloud-err" id="drive-err" role="alert" hidden></p>
+    <p class="drive-who" id="drive-who" hidden></p>
+    <div class="cloud-actions">
+      <button type="button" class="btn small ghost" id="drive-close">Close</button>
+      <button type="button" class="btn small danger" id="drive-forget" hidden>Forget the client ID</button>
+      <button type="button" class="btn small primary" id="drive-save">Save and connect</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="clouddlg" aria-labelledby="clouddlg-title">
   <form method="dialog" class="ask-card cloud-card">
     <h2 id="clouddlg-title">Sync your notes</h2>
@@ -5325,8 +5386,83 @@ async function cloudSignInGoogle(){
   });
   if (error) throw new Error(friendlyAuthError(error));
 }
+/* ---------------- signing out must not empty the desk ----------------
+   Adoption copies this browser's notes into an account and leaves the originals
+   alone, so notes written BEFORE signing in still show after signing out. Notes
+   written WHILE signed in only ever lived in the account's namespace — signing
+   out dropped the desk to whatever was there before, which reads as "my notes
+   disappeared". So the account's work is copied back into the device's own
+   workspace first: same ids (a later sign-in merges instead of duplicating),
+   folders merged the same way a pull merges them, pictures included. */
+async function keepImagesOnDevice(ids){
+  if (!ids || !ids.size) return 0;
+  const keep = PROFILE;
+  const got = [];
+  for (const id of ids){
+    let data = IMG_MAP.get(id);
+    if (typeof data !== "string" && imgBackend === "idb" && imgDb){
+      try { data = await imgIdbGet(imgDb, id); } catch(_){}
+    }
+    if (typeof data === "string") got.push([id, data]);
+  }
+  if (!got.length) return 0;
+  PROFILE = "";                      // imgRowKey()/lsGet() now name the device rows
+  for (const pair of got){
+    try {
+      if (imgBackend === "idb" && imgDb) await imgIdbPut(imgDb, pair[0], pair[1]);
+      else { const dump = imgLsDump(); dump[pair[0]] = pair[1]; lsSet(LS_IMAGES, JSON.stringify(dump), false); }
+    } catch(_){}
+  }
+  PROFILE = keep;
+  return got.length;
+}
+async function keepWorkOnSignOut(){
+  if (!PROFILE) return 0;
+  const notes = (NOTES_STORE && NOTES_STORE.notes) || [];
+  if (!notes.length) return 0;
+  const local = parseNotesStore(readRawKey(LS_NOTES, "")) || { v: 1, current: "", notes: [] };
+  const have = new Set(local.notes.map(n => n && n.id));
+  /* every profile is seeded with the built-in sample sheet, so the account's copy
+     of it must not arrive on a device that already has one: two identical Unit-4
+     sheets after signing out looks like the copy went wrong */
+  const deviceHasSample = local.notes.some(n => n && n.content === SAMPLE);
+  let added = 0;
+  notes.forEach(n => {
+    if (!n || typeof n.id !== "string" || have.has(n.id)) return;
+    if (n.content === SAMPLE && deviceHasSample) return;
+    let copy = n;
+    try { copy = JSON.parse(JSON.stringify(n)); } catch(_){}
+    local.notes.push(copy); have.add(n.id); added++;
+  });
+  if (added){
+    if (!local.current || !have.has(local.current))
+      local.current = (curNote && curNote.id) || (local.notes[0] && local.notes[0].id) || "";
+    try { localStorage.setItem(LS_NOTES, JSON.stringify(local)); } catch(_){ return 0; }
+  }
+  /* folders and reading settings follow the notes, merged exactly as a pull
+     merges them, so a device that already has its own folders keeps them */
+  try {
+    const mine = readRawKey(HOME_KEY, PROFILE);
+    if (mine){
+      const parseHome = raw => { try { return normalizeHome(JSON.parse(raw || "null")); } catch(_){ return normalizeHome(null); } };
+      const theirs = readRawKey(HOME_KEY, "");
+      const merged = theirs ? mergeHomeState(parseHome(theirs), parseHome(mine)) : parseHome(mine);
+      if (merged) localStorage.setItem(HOME_KEY, JSON.stringify(merged));
+    }
+    const prefs = readRawKey("cs-studio:readprefs:v1", PROFILE);
+    if (prefs && !readRawKey("cs-studio:readprefs:v1", ""))
+      localStorage.setItem("cs-studio:readprefs:v1", prefs);
+  } catch(_){}
+  const ids = new Set();
+  notes.forEach(n => { try { imgIdsIn(n && n.content).forEach(i => ids.add(i)); } catch(_){} });
+  try { await keepImagesOnDevice(ids); } catch(_){}
+  return added;
+}
 async function cloudSignOut(){
   const had = CLOUD_USER;
+  /* before the profile switches: afterwards these keys and image rows belong to
+     the device, not to the account being left */
+  try { await keepWorkOnSignOut(); } catch(_){}
   try { if (SB) await SB.auth.signOut(); } catch(_){}
   /* Local namespace first, then the credential: a hanging request must never be
      able to write into the account we just left. */
@@ -5336,10 +5472,14 @@ async function cloudSignOut(){
   setProfile("");
   reloadForProfile();
   loadPending();
+  IMG_ABSENT.clear();
+  /* signed out, the cloud cannot be asked: re-audit so the banner stops claiming
+     a picture is gone when it is merely out of reach until the next sign-in */
+  try { runImageHealthAudit(); } catch(_){}
   cloudNote("");
   setCloudStatus("off", "Signed out — showing the notes stored in this browser");
   renderCloudUI();
-  if (had) toast("Signed out of " + had.email + ". Their notes stay in the cloud.");
+  if (had) toast("Signed out of " + had.email + ". The notes stay on this device, and in the cloud.");
 }
 function friendlyAuthError(err){
   const m = String((err && (err.message || err)) || "Sign-in failed.");
@@ -5574,6 +5714,7 @@ async function cloudPull(){
     }
     await refreshCloudImageIds();
     try { await pushMissingImages(true); } catch(_){}   // self-heal anything never uploaded
+    try { await runImageHealthAudit(); } catch(_){}     // and say so honestly, on Home
     return true;
   } catch(e){ handleCloudError(e); return false; }
   finally { pulling = false; }
@@ -5772,21 +5913,153 @@ async function pushMissingImages(alreadyRefreshed){
 }
 /* Pull the pictures this note needs but this browser does not have — a second
    device, or a fresh sign-in. Anything already cached costs nothing. */
+var IMG_ABSENT = new Set();        // ids this session has proven are not in the bucket
 async function cloudEnsureImages(ids){
   if (!CLOUD_ON || !cloudReady() || !ids || !ids.length) return;
-  const missing = ids.filter(id => !IMG_MAP.has(id) && (!imgCloudIds || imgCloudIds.has(id)));
+  /* A stale listing must not decide this. An image uploaded on another device
+     after our last list really is in the bucket, and skipping the download left
+     it broken here until someone pressed Sync now. So every id we do not hold is
+     asked for; a genuine 404 is remembered, so the next render does not pay for
+     the same dead request again. */
+  const missing = ids.filter(id => !IMG_MAP.has(id) && !IMG_ABSENT.has(id));
   if (!missing.length) return;
   for (const id of missing.slice(0, 24)){
     try {
       const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
-      if (error || !data) continue;
+      if (error || !data){ IMG_ABSENT.add(id); continue; }
       const uri = await blobToDataUri(data);
-      if (typeof uri !== "string") continue;
+      if (typeof uri !== "string"){ IMG_ABSENT.add(id); continue; }
       IMG_MAP.set(id, uri);
+      IMG_ABSENT.delete(id);
+      if (imgCloudIds) imgCloudIds.add(id);
       try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
     } catch(_){}
   }
   imgMemTrim(new Set(ids));
+}
+
+/* ---------------- image health: honest, and it heals itself first ---------
+   Three situations look identical on screen - a picture that is not there - and
+   only one of them is the owner's problem. So the audit asks this browser, then
+   the bucket, and separates:
+     missing  not on this device AND not in the cloud - genuinely gone
+     pending  on this device, the upload has not landed - ours to finish
+   An upload in flight, or a bucket that could not be listed, is never reported
+   as missing: telling someone a picture is lost when the network was merely down
+   is the one thing this banner must never do. */
+var IMG_HEALTH = null, IMG_HEALTH_BUSY = false;
+function allNoteImageIds(){
+  const wanted = new Set();
+  ((NOTES_STORE && NOTES_STORE.notes) || []).forEach(n => {
+    if (!n || typeof n.content !== "string") return;
+    try { imgIdsIn(n.content).forEach(i => wanted.add(i)); } catch(_){}
+  });
+  return wanted;
+}
+function noteTitlesForImage(id){
+  const out = [];
+  ((NOTES_STORE && NOTES_STORE.notes) || []).forEach(n => {
+    if (!n || typeof n.content !== "string") return;
+    let ids = [];
+    try { ids = imgIdsIn(n.content); } catch(_){}
+    if (ids.indexOf(id) !== -1) out.push(String(n.title || "Untitled note"));
+  });
+  return out;
+}
+async function auditImageHealth(){
+  const wanted = allNoteImageIds();
+  const signedIn = !!(CLOUD_ON && cloudReady());
+  const missing = [], pending = [];
+  let unverified = false, asked = 0;
+  if (signedIn && !imgCloudIds){ try { await refreshCloudImageIds(); } catch(_){} }
+  if (signedIn && !imgCloudIds) unverified = true;      // the bucket would not list
+  for (const id of wanted){
+    if (IMG_MAP.has(id)) continue;
+    const local = await localImageBytes(id);
+    if (typeof local === "string"){
+      IMG_MAP.set(id, local);                            // it was only out of memory
+      if (signedIn && imgCloudIds && !imgCloudIds.has(id) && !IMG_ABSENT.has(id)) pending.push(id);
+      continue;
+    }
+    if (IMG_UPLOADS.has(id)){ pending.push(id); continue; }
+    /* Signed out, there is nothing else to ask: not in this browser = missing.
+       The wording below never mentions a cloud we did not check. */
+    if (!signedIn){ missing.push({ id, titles: noteTitlesForImage(id) }); continue; }
+    if (unverified || asked >= 40){ unverified = true; continue; }
+    asked++;
+    let got = false;
+    try {
+      const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
+      if (!error && data){
+        const uri = await blobToDataUri(data);
+        if (typeof uri === "string"){
+          IMG_MAP.set(id, uri); got = true;
+          IMG_ABSENT.delete(id);
+          if (imgCloudIds) imgCloudIds.add(id);
+          try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
+        }
+      }
+      if (!got) IMG_ABSENT.add(id);
+    } catch(_){ IMG_ABSENT.add(id); }
+    if (!got) missing.push({ id, titles: noteTitlesForImage(id) });
+  }
+  /* "device" = only this browser was asked; "cloud" = the bucket was listed too */
+  IMG_HEALTH = { missing, pending, unverified, checked: wanted.size, signedIn,
+                 scope: signedIn && !unverified ? "cloud" : "device", at: Date.now() };
+  return IMG_HEALTH;
+}
+function paintImageHealth(){
+  const box = $("#home-img-warn"), txt = $("#home-img-warn-text");
+  if (!box || !txt) return;
+  const h = IMG_HEALTH;
+  if (!h || (!h.missing.length && !h.pending.length)){ box.hidden = true; return; }
+  box.hidden = false;
+  const onlyPending = !h.missing.length;
+  box.classList.toggle("soft", onlyPending);
+  if (onlyPending){
+    const n = h.pending.length;
+    txt.textContent = n === 1
+      ? "1 image is still on its way to your cloud storage. It is safe on this device - use Retry cloud sync when you are connected."
+      : n + " images are still on their way to your cloud storage. They are safe on this device - use Retry cloud sync when you are connected.";
+  } else {
+    const n = h.missing.length;
+    const who = h.missing[0].titles.length ? " in \u201c" + h.missing[0].titles[0] + "\u201d" : "";
+    const extra = n > 1 ? ", and " + (n - 1) + " in other notes," : "";
+    const where = h.scope === "cloud"
+      ? " on this device or in your cloud storage"
+      : " on this device";
+    txt.textContent = (n === 1 ? "1 image" : n + " images") + who + extra +
+      " could not be found" + where + ". Your notes and their layout are intact - " +
+      "re-insert " + (n === 1 ? "that image" : "those images") + " to restore " + (n === 1 ? "it" : "them") + ".";
+  }
+  const retry = $("#btn-img-retry");
+  if (retry) retry.hidden = !(CLOUD_ON && cloudReady());
+}
+async function runImageHealthAudit(){
+  if (IMG_HEALTH_BUSY) return IMG_HEALTH;
+  IMG_HEALTH_BUSY = true;
+  try { const h = await auditImageHealth(); paintImageHealth(); return h; }
+  catch(_){ return IMG_HEALTH; }
+  finally { IMG_HEALTH_BUSY = false; }
+}
+async function retryImageSync(){
+  const btn = $("#btn-img-retry");
+  if (btn){ btn.disabled = true; btn.textContent = "Checking\u2026"; }
+  try {
+    IMG_ABSENT.clear();
+    if (CLOUD_ON && cloudReady()){
+      try { await refreshCloudImageIds(); } catch(_){}
+      try { await pushMissingImages(true); } catch(_){}
+    }
+    const h = await runImageHealthAudit();
+    try { if (homeIsOpen()) renderHome(); } catch(_){}
+    try { renderNow().catch(reportRenderError); } catch(_){}
+    if (h && !h.missing.length && !h.pending.length) toast("Every image in your notes is accounted for.");
+    else if (h && h.missing.length) toast("Still missing " + h.missing.length +
+      (h.missing.length === 1 ? " image." : " images."));
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = "Retry cloud sync"; }
+  }
 }
 
 /* ---------------- error handling ---------------- */
@@ -6092,6 +6365,12 @@ updateHistUI();
    are already on screen from this browser's own store, so a slow or dead network
    cannot delay or break the app. */
 cloudBoot().catch(() => {});
+/* The image audit is not part of boot: it needs the store open and, when signed
+   in, the bucket. It runs once the app has settled, and again after every pull. */
+setTimeout(() => { try { runImageHealthAudit(); } catch(_){} }, 2500);
+/* Google Drive needs only the owner's client ID from storage - no network, no
+   script - so the export dialog can label its button correctly from the start. */
+try { loadDriveCfg(); } catch(_){}
 /* Embedded images: let the browser store open (short grace period), migrate any
    legacy inline base64 blobs into stored tags, then render ONCE. Migrating
    before the first render keeps the preview from flickering or re-paginating
@@ -7479,6 +7758,7 @@ function homeCrumbsHtml(fid){
 function renderHome(){
   const recent = $("#home-recent"), folders = $("#home-folders");
   if (!recent || !folders) return;
+  try { paintImageHealth(); } catch(_){}   // the last audit result, if there is one
   const q = homeQuery.trim().toLowerCase();
   const st = homeState();
   const all = homeNotes();
@@ -9144,6 +9424,25 @@ function initUniMerge(){
     newFolder.dataset.wired = "1";
     /* a folder created while you are inside one is created inside it */
     newFolder.addEventListener("click", () => openFolderDlg("create", homeFolderFilter || ""));
+    /* Import belongs on Home too: that is where you are standing in a folder, and
+       an import aimed at a folder has to be reachable from there. */
+    const homeImport = document.getElementById("btn-home-import");
+    if (homeImport && !homeImport.dataset.wired){
+      homeImport.dataset.wired = "1";
+      homeImport.addEventListener("click", () => {
+        const f = $("#file-md"); if (f){ try { f.click(); } catch(_){} }
+      });
+    }
+  }
+  const imgRetry = $("#btn-img-retry");
+  if (imgRetry && !imgRetry.dataset.wired){
+    imgRetry.dataset.wired = "1";
+    imgRetry.addEventListener("click", () => { retryImageSync(); });
+  }
+  const imgClose = $("#btn-img-warn-close");
+  if (imgClose && !imgClose.dataset.wired){
+    imgClose.dataset.wired = "1";
+    imgClose.addEventListener("click", () => { const b = $("#home-img-warn"); if (b) b.hidden = true; });
   }
   const trashBtn = $("#btn-home-trash");
   if (trashBtn && !trashBtn.dataset.wired){
@@ -10158,6 +10457,7 @@ function paintExportPop(){
   hint.textContent = what + " - " + wc.words.toLocaleString() + " words, about " +
     Math.max(1, Math.round(wc.chars / 1024)) + " KB - written as " +
     safeFileName(EXPORT_SCOPE === "vault" ? "gnote-vault" : what, "export") + ext;
+  try { paintDriveRow(); } catch(_){}
 }
 function wireExportPop(){
   const scope = $("#ex-scope"), fmt = $("#ex-format"), go = $("#ex-go");
@@ -10185,6 +10485,281 @@ function wireExportPop(){
       await runExport(sc, fm);
     });
   }
+  const drive = $("#ex-drive");
+  if (drive && !drive.dataset.popWired){
+    drive.dataset.popWired = "1";
+    drive.addEventListener("click", () => {
+      if (!DRIVE.clientId){ openDriveDlg(); return; }
+      const sc = EXPORT_SCOPE, fm = EXPORT_FORMAT;
+      runDriveExport(sc, fm);                 // the popover stays open: it reports what happened
+    });
+  }
+}
+
+/* ===================================================================
+ * Google Drive: save the export you just chose straight into your Drive
+ * ---------------------------------------------------------------------
+ * Deliberately independent of the note-sync account. Notes sync to the app's own
+ * Supabase project; Drive is the reader's own storage, so it uses Google's own
+ * OAuth with the narrowest scope that works - drive.file, which can create a file
+ * and then see only the files this client created. Nothing is stored here except
+ * the owner's client ID (a public identifier): the access token lives in memory
+ * for its hour and is never written to localStorage.
+ * Setup is one paste of a client ID, because a static site cannot hold a secret
+ * and Google requires the origin to be listed on the client.
+ * =================================================================== */
+const LS_DRIVE = "cs-studio:gdrive:v1";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const GIS_SRC = "https://accounts.google.com/gsi/client";
+const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart";
+let DRIVE = { clientId: "", token: "", expires: 0, last: null };
+let gisLoad = null;
+function loadDriveCfg(){
+  try {
+    const raw = JSON.parse(lsGet(LS_DRIVE) || "null");
+    DRIVE.clientId = raw && typeof raw.clientId === "string" ? raw.clientId.trim() : "";
+  } catch(_){ DRIVE.clientId = ""; }
+  return DRIVE.clientId;
+}
+function saveDriveCfg(){
+  try { lsSet(LS_DRIVE, JSON.stringify({ clientId: DRIVE.clientId }), false); } catch(_){}
+}
+function driveConnected(){
+  return !!(DRIVE.token && Date.now() < DRIVE.expires - 30000);
+}
+function loadGis(){
+  if (window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve(true);
+  if (gisLoad) return gisLoad;
+  gisLoad = new Promise((resolve, reject) => {
+    let done = false;
+    const ok = () => !!(window.google && window.google.accounts && window.google.accounts.oauth2);
+    const s = document.createElement("script");
+    s.src = GIS_SRC; s.async = true;
+    s.onload = () => { done = true; ok() ? resolve(true) : reject(new Error("gis unavailable")); };
+    s.onerror = () => { done = true; gisLoad = null; reject(new Error("gis script failed to load")); };
+    document.head.appendChild(s);
+    setTimeout(() => {
+      if (done) return;
+      if (ok()){ resolve(true); return; }
+      gisLoad = null; reject(new Error("gis timeout"));
+    }, 12000);
+  });
+  return gisLoad;
+}
+/* One call to Google's token client. `consent` forces the account chooser, which
+   is what a silent renewal that came back "interaction_required" needs. */
+function driveRequestToken(consent){
+  return new Promise((resolve, reject) => {
+    try {
+      const tc = window.google.accounts.oauth2.initTokenClient({
+        client_id: DRIVE.clientId,
+        scope: DRIVE_SCOPE,
+        callback: resp => {
+          if (resp && resp.access_token){
+            DRIVE.token = String(resp.access_token);
+            DRIVE.expires = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+            resolve(DRIVE.token);
+          } else reject(new Error((resp && resp.error) || "access_denied"));
+        },
+        error_callback: err => reject(new Error((err && err.type) || "popup_failed")),
+      });
+      tc.requestAccessToken({ prompt: consent ? "consent" : "" });
+    } catch(e){ reject(e); }
+  });
+}
+async function driveEnsureToken(){
+  if (driveConnected()) return true;
+  await loadGis();
+  try { return await driveRequestToken(false); }
+  catch(e){
+    /* an expired session is not a failure - ask once, properly */
+    if (/interaction_required|access_denied|invalid_request/i.test(String((e && e.message) || e)))
+      return await driveRequestToken(true);
+    throw e;
+  }
+}
+function driveHttpError(status, body){
+  const why = body && body.error ? (body.error.message || body.error.status || "") : "";
+  const e = new Error(status + (why ? " " + why : ""));
+  e.status = status;
+  return e;
+}
+/* The multipart body Drive's upload endpoint expects: a JSON part with the name
+   and type, then the file itself. Built as text so it works in every browser. */
+function driveMultipart(name, mime, text){
+  const boundary = "gnote" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  const meta = JSON.stringify({ name: String(name).slice(0, 200), mimeType: mime || "text/plain" });
+  const body = "--" + boundary + "\r\n" +
+    "Content-Type: application/json; charset=UTF-8\r\n\r\n" + meta + "\r\n" +
+    "--" + boundary + "\r\n" +
+    "Content-Type: " + (mime || "text/plain") + "\r\n\r\n" + text + "\r\n" +
+    "--" + boundary + "--";
+  return { boundary, body };
+}
+async function driveSave(name, mime, text){
+  const { boundary, body } = driveMultipart(name, mime, text);
+  let r;
+  try {
+    r = await fetch(DRIVE_UPLOAD, {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + DRIVE.token,
+        "Content-Type": "multipart/related; boundary=" + boundary,
+      },
+      body,
+    });
+  } catch(e){ throw new Error("Failed to fetch"); }
+  let json = null;
+  try { json = await r.json(); } catch(_){ json = null; }
+  if (!r.ok || !json || json.error) throw driveHttpError(r.status || 0, json);
+  return {
+    id: String(json.id || ""),
+    name: String(json.name || name),
+    link: String(json.webViewLink || (json.id ? "https://drive.google.com/file/d/" + json.id + "/view" : "")),
+  };
+}
+function friendlyDriveError(e){
+  const m = String((e && (e.message || e)) || "");
+  if (/popup_closed|user_logged_out/i.test(m)) return "Google sign-in was closed. Nothing was saved.";
+  if (/access_denied/i.test(m)) return "Google sign-in was declined. Nothing was saved.";
+  if (/popup_failed|interaction_required|gis|Failed to fetch|NetworkError/i.test(m))
+    return "Google could not be reached for sign-in. Allow pop-ups, check the connection, then try again.";
+  if (/origin_mismatch/i.test(m))
+    return "This address is not on the client ID's authorised origins. Add " + location.origin + " in the Google Cloud console.";
+  if (/invalid_client|unauthorized_client/i.test(m))
+    return "Google did not accept that client ID. Check it is a Web application client for this project.";
+  if (/^401|invalid_credentials|Invalid Credentials/i.test(m))
+    return "The Drive permission expired. Choose Save to Google Drive again to renew it.";
+  if (/^403|accessNotConfigured|Daily Limit/i.test(m))
+    return "Drive refused the save. The Google Drive API must be enabled for that client ID's project.";
+  if (/^404/i.test(m)) return "Drive's upload address was not found.";
+  if (/^413/i.test(m)) return "That export is too large for a single Drive upload.";
+  if (/^5\d\d/i.test(m)) return "Google Drive is having a moment. Try again in a minute.";
+  return m || "Drive could not save that file.";
+}
+/* Errors go where the reader is looking: the setup card when it is open,
+   otherwise the export popover's own status line. */
+function driveNote(msg){
+  const err = $("#drive-err");
+  if (popIsOpen("drivedlg") && err){
+    err.textContent = msg || "";
+    err.hidden = !msg;
+    return;
+  }
+  const hint = $("#ex-hint");
+  if (hint && msg) hint.textContent = msg;
+}
+function driveButtonLabel(){
+  return DRIVE.clientId ? "Save to Google Drive" : "Set up Google Drive";
+}
+function paintDriveRow(){
+  const btn = $("#ex-drive");
+  if (btn && !btn.disabled) btn.textContent = driveButtonLabel();
+  const link = $("#ex-drive-link");
+  if (!link) return;
+  const last = DRIVE.last;
+  if (!last || !last.link){ link.hidden = true; return; }
+  link.hidden = false;
+  link.href = last.link;
+  link.textContent = "Open " + last.name + " in Google Drive";
+}
+async function runDriveExport(scope, format){
+  const btn = $("#ex-drive");
+  if (!DRIVE.clientId){ openDriveDlg(); return false; }
+  if (btn) btn.disabled = true;
+  try {
+    const built = await buildExport(scope, format);
+    if (built.error){ driveNote(built.error); try { toast(built.error); } catch(_){} return false; }
+    if (btn) btn.textContent = "Connecting\u2026";
+    try { await driveEnsureToken(); }
+    catch(e){ driveNote(friendlyDriveError(e)); return false; }
+    if (btn) btn.textContent = "Saving\u2026";
+    let file = null;
+    try { file = await driveSave(built.name, built.mime, built.text); }
+    catch(e){
+      /* exactly one silent retry: an hour-old token expires mid-session */
+      DRIVE.token = ""; DRIVE.expires = 0;
+      try {
+        await driveEnsureToken();
+        file = await driveSave(built.name, built.mime, built.text);
+      } catch(e2){ driveNote(friendlyDriveError(e2)); return false; }
+    }
+    DRIVE.last = { name: file.name, link: file.link, at: Date.now() };
+    paintDriveRow();
+    driveNote("");
+    const hint = $("#ex-hint");
+    if (hint) hint.textContent = "Saved " + built.label + " to Google Drive as " + file.name + ".";
+    try { toast("Saved to Google Drive as " + file.name + "."); } catch(_){}
+    return true;
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = driveButtonLabel(); }
+  }
+}
+function validClientId(v){
+  return /^[0-9a-zA-Z-]+\.apps\.googleusercontent\.com$/.test(String(v || "").trim());
+}
+function wireDriveDlg(){
+  const dlg = $("#drivedlg");
+  if (!dlg || dlg.dataset.wired) return;
+  dlg.dataset.wired = "1";
+  const input = $("#drive-client"), save = $("#drive-save"), close = $("#drive-close"),
+        forget = $("#drive-forget"), origin = $("#drive-origin");
+  if (origin) origin.textContent = location.origin;
+  if (close) close.addEventListener("click", () => { popClose("drivedlg"); driveNote(""); });
+  if (forget) forget.addEventListener("click", () => {
+    DRIVE.clientId = ""; DRIVE.token = ""; DRIVE.expires = 0;
+    saveDriveCfg();
+    if (input) input.value = "";
+    paintDriveRow();
+    const who = $("#drive-who"); if (who){ who.hidden = true; who.textContent = ""; }
+    forget.hidden = true;
+    driveNote("");
+    try { toast("Google Drive is no longer set up on this browser."); } catch(_){}
+  });
+  if (save) save.addEventListener("click", async () => {
+    const v = input ? String(input.value || "").trim() : "";
+    if (!v){ driveNote("Paste the client ID from the Google Cloud console."); return; }
+    if (!validClientId(v)){
+      driveNote("That does not look like a client ID. It ends in .apps.googleusercontent.com.");
+      return;
+    }
+    DRIVE.clientId = v;
+    saveDriveCfg();
+    paintDriveRow();
+    save.disabled = true; save.textContent = "Connecting\u2026";
+    try {
+      await driveEnsureToken();
+      driveNote("");
+      popClose("drivedlg");
+      try { toast("Google Drive is connected. Exports can now be saved there."); } catch(_){}
+    } catch(e){
+      driveNote(friendlyDriveError(e));
+      /* the client ID is kept: the paste was right, the connection was not */
+    } finally {
+      save.disabled = false; save.textContent = "Save and connect";
+      paintDriveRow();
+    }
+  });
+}
+function openDriveDlg(lede){
+  wireDriveDlg();
+  const input = $("#drive-client"), forget = $("#drive-forget"), who = $("#drive-who"),
+        origin = $("#drive-origin"), l = $("#drive-lede");
+  if (origin) origin.textContent = location.origin;
+  if (input) input.value = DRIVE.clientId || "";
+  if (forget) forget.hidden = !DRIVE.clientId;
+  if (l && lede) l.textContent = lede;
+  if (who){
+    if (DRIVE.clientId){
+      who.hidden = false;
+      who.textContent = driveConnected()
+        ? "Connected for this hour. Saving an export renews the permission automatically."
+        : "Client ID saved. The next save asks Google to sign you in.";
+    } else { who.hidden = true; who.textContent = ""; }
+  }
+  driveNote("");
+  popOpen("drivedlg");
+  try { if (input && input.focus) input.focus(); } catch(_){}
 }
 
 /* ===================================================================
@@ -10433,7 +11008,26 @@ function planFromPayload(payload, plan, stem){
 }
 /* Commit a plan. Notes are added to the library, folders to Home, and the first
    note opens in the editor so the reader sees what arrived. */
-async function applyImport(plan){
+/* Where imported notes land. A file that carries its own folders decides for
+   itself; anything without one goes into the folder Home is showing, exactly as
+   "New note" already does. Without that rule an import done from inside a folder
+   looks like it did nothing: the note is filed at the top level, and the list on
+   screen is filtered to the folder you are standing in. */
+function importDestination(opts){
+  const o = opts || {};
+  let wanted = o.folderId;
+  if (wanted === undefined || wanted === null){
+    /* the folder Home is showing - but only while Home is really on screen.
+       homeFolderFilter outlives the view, so without this a desk import lands in
+       whatever folder was last visited on Home, which looks like the app filing
+       notes behind the reader's back. */
+    try { wanted = homeIsOpen() ? (homeFolderFilter || "") : ""; } catch(_){ wanted = ""; }
+  }
+  const id = String(wanted || "");
+  if (!id) return "";
+  try { return folderById(id) ? id : ""; } catch(_){ return ""; }
+}
+async function applyImport(plan, opts){
   if (!plan || !plan.ok || !plan.notes.length) return false;
   if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
   /* stored images: an imported data URL becomes a stored tag, exactly as a paste
@@ -10441,9 +11035,14 @@ async function applyImport(plan){
   for (const n of plan.notes){
     try { n.content = await extractInlineImages(String(n.content || "")); } catch(_){}
   }
+  const dest = importDestination(opts);
   const st = homeState();
-  const addedFolders = (plan.folders || []).map(f => ({ id: f.id, name: f.name, parentId: f.parentId || null,
-    order: (st.folders.length ? Math.max.apply(null, st.folders.map(x => x.order || 0)) + 1 : 0) }));
+  /* every imported folder gets its own order value: one shared value left them
+     tied, so their sequence in the tree depended on nothing at all */
+  let nextOrder = st.folders.length ? Math.max.apply(null, st.folders.map(x => x.order || 0)) + 1 : 0;
+  const addedFolders = (plan.folders || []).map(f => ({ id: f.id, name: f.name,
+    /* an imported tree keeps its own shape; only its roots join the folder here */
+    parentId: f.parentId || dest || null, order: nextOrder++ }));
   if (addedFolders.length) saveHome({ folders: st.folders.concat(addedFolders) });
   const now = Date.now();
   const made = plan.notes.map((n, i) => ({
@@ -10452,11 +11051,13 @@ async function applyImport(plan){
   }));
   NOTES_STORE.notes = NOTES_STORE.notes.concat(made);
   const folderOf = Object.assign({}, homeState().folderOf);
-  plan.notes.forEach(n => { if (n.folderId) folderOf[n.id] = n.folderId; });
+  plan.notes.forEach(n => { const fid = n.folderId || dest; if (fid) folderOf[n.id] = fid; });
   saveHome({ folderOf });
   saveNotesStore();
   const first = made[0];
-  if (first){
+  /* Stay on Home when the import was aimed at a folder: opening the desk hides
+     the very thing that just arrived, which reads as "the import failed". */
+  if (first && !(dest && homeIsOpen())){
     try { switchToNote(first.id); } catch(_){}
   }
   try { uniCall("schedulePush"); } catch(_){}
@@ -10465,7 +11066,8 @@ async function applyImport(plan){
     const bits = [];
     bits.push(made.length + (made.length === 1 ? " note" : " notes"));
     if (addedFolders.length) bits.push(addedFolders.length + (addedFolders.length === 1 ? " folder" : " folders"));
-    let msg = "Imported " + bits.join(" and ") + ".";
+    let msg = "Imported " + bits.join(" and ")
+      + (dest ? " into \u201c" + (folderName(dest) || "that folder") + "\u201d." : ".");
     if (plan.warnings && plan.warnings.length) msg += " " + plan.warnings[0];
     toast(msg);
   } catch(_){}
@@ -10483,9 +11085,13 @@ async function handleImportFile(file){
     try { toast(plan.errors[0] || "That file could not be imported."); } catch(_){}
     return false;
   }
-  /* one plain markdown file keeps the old behaviour: it lands in the editor,
-     because that is what "open this file" has always meant here */
-  if (plan.kind === "markdown" && plan.notes.length === 1){
+  /* One plain markdown file lands in the editor only when the editor is what you
+     are looking at. From Home or from Read this used to write into a hidden
+     textarea and appear to do nothing at all, so there it becomes a note instead,
+     filed into the folder Home is showing like any other import. */
+  let deskVisible = true;
+  try { deskVisible = !homeIsOpen() && !readIsOpen(); } catch(_){ deskVisible = true; }
+  if (plan.kind === "markdown" && plan.notes.length === 1 && deskVisible){
     const body = plan.notes[0].content;
     const replaced = !(editor.value || "").trim() || await askConfirm(
       "Replace what is in the editor with this file? Choose Cancel to insert it at the cursor instead.",

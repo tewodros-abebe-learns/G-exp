@@ -1639,6 +1639,394 @@ ev("a folder created while you are inside one is created inside it", () => {
   return ok || JSON.stringify(r);
 });
 
+/* =================================================================== *
+ * 12. Import lands where you are standing, not silently at the top
+ * =================================================================== */
+/* saveNotesStore() merges whatever is on disk back in, which is right for two
+   tabs and wrong for a fixture: write the empty store to disk and line up
+   lastNotesRaw with it, or the previous gate's note walks straight back in. */
+const RESET = `
+  curNote = null;
+  NOTES_STORE = { v: 1, current: "", notes: [] };
+  lastNotesRaw = JSON.stringify(NOTES_STORE);
+  try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+  _homeCache = null; _homeCacheKey = null;
+  try { lsSet(HOME_KEY, JSON.stringify({ v:1, folders:[], folderOf:{} })); } catch(_){}
+  homeFolderFilter = ""; HOME_OPEN.clear(); saveHomeTree();
+  /* earlier sections leave Read open, and "is the desk on screen" is decided by
+     neither Home nor Read being visible - so put both away first */
+  try { closeReadEdit(); } catch(_){}
+  ["view-read", "view-home"].forEach(id => {
+    const v = document.getElementById(id); if (v) v.hidden = true;
+  });`;
+
+ev("a lone .md imported from Home becomes a note in the open folder", async () => {
+  const r = await JA(`${RESET}
+    showHome();
+    const maths = createFolder('Maths');
+    homeFolderFilter = maths; renderHome();
+    document.getElementById('editor').value = '';
+    const N = String.fromCharCode(10);
+    const file = new File(['# Alpha' + N + N + 'body text'], 'alpha.md', { type: 'text/markdown' });
+    const handled = await handleImportFile(file);
+    const st = homeState();
+    const n = NOTES_STORE.notes[0];
+    return { handled, count: NOTES_STORE.notes.length, title: n && n.title,
+             filed: n ? st.folderOf[n.id] : null, maths,
+             editorUntouched: document.getElementById('editor').value === '',
+             stillOnHome: homeIsOpen(),
+             toast: document.getElementById('toast').textContent };`);
+  const ok = r.handled === true && r.count === 1 && r.title === 'Alpha'
+    && r.filed === r.maths && r.editorUntouched && r.stillOnHome
+    && r.toast === 'Imported 1 note into \u201cMaths\u201d.';
+  return ok || JSON.stringify(r);
+});
+
+ev("the same file from the desk still takes over the editor, as it always has", async () => {
+  const r = await JA(`${RESET}
+    showEditor();
+    document.getElementById('editor').value = '';
+    const N = String.fromCharCode(10);
+    const file = new File(['# Desk' + N + N + 'body'], 'desk.md', { type: 'text/markdown' });
+    const handled = await handleImportFile(file);
+    return { handled, editor: document.getElementById('editor').value,
+             notes: NOTES_STORE.notes.length };`);
+  return (r.handled && r.editor === '# Desk\n\nbody' && r.notes === 0) || JSON.stringify(r);
+});
+
+ev("a vault imported into a folder nests there, with its own notes filed", async () => {
+  const r = await JA(`${RESET}
+    showHome();
+    const maths = createFolder('Maths');
+    homeFolderFilter = maths; renderHome();
+    const payload = { app: 'G/note.', version: 1, kind: 'vault',
+      folders: [ { id: 'fa', name: 'Sub one', parentId: null },
+                 { id: 'fb', name: 'Sub two', parentId: 'fa' } ],
+      notes: [ { title: 'N1', markdown: 'one', folderId: 'fa' },
+               { title: 'N2', markdown: 'two', folderId: null },
+               { title: 'N3', markdown: 'three' } ] };
+    const ok = await applyImport(planImport(JSON.stringify(payload), 'vault.json'));
+    const st = homeState();
+    const byName = {}; st.folders.forEach(f => { byName[f.name] = f; });
+    const filed = {};
+    NOTES_STORE.notes.forEach(n => { filed[n.title] = st.folderOf[n.id]; });
+    return { ok, count: st.folders.length,
+      subOneInMaths: byName['Sub one'].parentId === maths,
+      subTwoInSubOne: byName['Sub two'].parentId === byName['Sub one'].id,
+      orders: st.folders.map(f => f.order),
+      n1: filed.N1 === byName['Sub one'].id,
+      n2: filed.N2 === maths, n3: filed.N3 === maths,
+      stayedOnHome: homeIsOpen(),
+      toast: document.getElementById('toast').textContent };`);
+  const ok = r.ok && r.count === 3 && r.subOneInMaths && r.subTwoInSubOne
+    && r.orders.join(',') === '0,1,2' && r.n1 && r.n2 && r.n3 && r.stayedOnHome
+    && r.toast === 'Imported 3 notes and 2 folders into \u201cMaths\u201d.';
+  return ok || JSON.stringify(r);
+});
+
+ev("with no folder open an import still lands at the top level, and says so plainly", async () => {
+  const r = await JA(`${RESET}
+    showEditor();
+    const payload = { kind: 'vault', folders: [ { id: 'x', name: 'Box' } ],
+      notes: [ { title: 'A', markdown: 'a' }, { title: 'B', markdown: 'b' } ] };
+    const ok = await applyImport(planImport(JSON.stringify(payload), 'v.json'));
+    const st = homeState();
+    return { ok, boxParent: st.folders.find(f => f.name === 'Box').parentId,
+             filed: NOTES_STORE.notes.map(n => st.folderOf[n.id] || null),
+             toast: document.getElementById('toast').textContent };`);
+  const ok = r.ok && r.boxParent === null && r.filed.join(',') === ','
+    && r.toast === 'Imported 2 notes and 1 folder.';
+  return ok || JSON.stringify(r);
+});
+
+ev("a folder left over from an earlier Home visit never hijacks a desk import", async () => {
+  const r = await JA(`${RESET}
+    showHome();
+    const maths = createFolder('Maths');
+    homeFolderFilter = maths; renderHome();
+    showEditor();                      // Home is off screen; the filter is still set
+    const payload = { kind: 'vault', folders: [ { id: 'b', name: 'Box' } ],
+                      notes: [ { title: 'A', markdown: 'a' } ] };
+    await applyImport(planImport(JSON.stringify(payload), 'v.json'));
+    const st = homeState();
+    return { filter: homeFolderFilter, maths,
+             boxParent: st.folders.find(f => f.name === 'Box').parentId,
+             filed: st.folderOf[NOTES_STORE.notes.find(n => n.title === 'A').id] || null,
+             toast: document.getElementById('toast').textContent };`);
+  return (r.filter === r.maths && r.boxParent === null && r.filed === null
+    && r.toast === 'Imported 1 note and 1 folder.') || JSON.stringify(r);
+});
+
+ev("importing at the desk still opens the first note that came in", async () => {
+  const r = await JA(`${RESET}
+    showEditor();
+    const payload = { kind: 'vault',
+      notes: [ { title: 'First', markdown: 'one' }, { title: 'Second', markdown: 'two' } ] };
+    await applyImport(planImport(JSON.stringify(payload), 'v.json'));
+    return { open: curNote && curNote.title,
+             editor: document.getElementById('editor').value,
+             count: NOTES_STORE.notes.length };`);
+  return (r.open === 'First' && r.editor === 'one' && r.count === 2) || JSON.stringify(r);
+});
+
+ev("an explicit destination from the desk files the notes and opens the first", async () => {
+  const r = await JA(`${RESET}
+    showHome();
+    const maths = createFolder('Maths');
+    showEditor();                            // Home is off screen again
+    const payload = { kind: 'vault',
+      notes: [ { title: 'Given', markdown: 'given body' }, { title: 'Other', markdown: 'other' } ] };
+    await applyImport(planImport(JSON.stringify(payload), 'v.json'), { folderId: maths });
+    const st = homeState();
+    const given = NOTES_STORE.notes.find(n => n.title === 'Given');
+    return { open: curNote && curNote.title, editor: document.getElementById('editor').value,
+             filed: given ? st.folderOf[given.id] : null, maths,
+             onHome: homeIsOpen(),
+             toast: document.getElementById('toast').textContent };`);
+  return (r.open === 'Given' && r.editor === 'given body' && r.filed === r.maths
+    && r.onHome === false
+    && r.toast === 'Imported 2 notes into \u201cMaths\u201d.') || JSON.stringify(r);
+});
+
+ev("Home offers Import next to New note and New folder", () => {
+  const r = J(`
+    const b = document.getElementById('btn-home-import');
+    return { there: !!b, label: b ? b.textContent.trim() : '',
+             title: b ? b.getAttribute('title') : '',
+             named: b ? b.getAttribute('aria-label') : null,
+             inHero: b ? !!b.closest('.hero-actions') : false };`);
+  return (r.there && r.label === 'Import' && r.inHero && r.title !== r.label && r.title.length > 12)
+    || JSON.stringify(r);
+});
+
+/* =================================================================== *
+ * 13. Google Drive: the export you chose, saved where the reader lives
+ * =================================================================== */
+const GIS = `
+  window.__consent = [];
+  window.google = { accounts: { oauth2: { initTokenClient: function(cfg){
+    return { requestAccessToken: function(opts){
+      window.__consent.push({ scope: cfg.scope, prompt: (opts && opts.prompt) || '',
+                              client: cfg.client_id });
+      setTimeout(function(){
+        if (window.__failToken) cfg.error_callback({ type: window.__failToken });
+        else if (window.__deny) cfg.callback({ error: 'access_denied' });
+        else cfg.callback({ access_token: window.__token || 'ya29.fake', expires_in: 3600 });
+      }, 0);
+    } };
+  } } } };`;
+const CLIENT = '4123456789-abc123def.apps.googleusercontent.com';
+const DRIVE_RESET = `
+  DRIVE.clientId = ""; DRIVE.token = ""; DRIVE.expires = 0; DRIVE.last = null;
+  try { lsSet(LS_DRIVE, JSON.stringify({ clientId: "" }), false); } catch(_){}
+  try { popClose("drivedlg"); } catch(_){}
+  wireExportPop(); paintExportPop();
+  createNote(); curNote.title = 'Drive note';
+  curNote.content = '# Drive note' + String.fromCharCode(10) + 'hello';
+  document.getElementById('editor').value = curNote.content; saveNotesStore();`;
+
+ev("Drive: the export dialog offers it, and starts at setup", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    const btn = document.getElementById('ex-drive');
+    btn.click();
+    return { label: btn.textContent, opened: popIsOpen('drivedlg'),
+             origin: document.getElementById('drive-origin').textContent,
+             steps: document.querySelectorAll('#drivedlg .drive-steps li').length,
+             scopeInCopy: /drive\.file|OAuth client ID/.test(document.getElementById('drivedlg').textContent),
+             forgetHidden: document.getElementById('drive-forget').hidden };`);
+  return (r.label === 'Set up Google Drive' && r.opened && r.origin === 'http://localhost:8000'
+    && r.steps === 4 && r.scopeInCopy && r.forgetHidden) || JSON.stringify(r);
+});
+
+ev("Drive: a client ID that is not one is refused, and nothing is stored", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    openDriveDlg();
+    document.getElementById('drive-client').value = 'not-a-client-id';
+    document.getElementById('drive-save').click();
+    await new Promise(res => setTimeout(res, 30));
+    const err = document.getElementById('drive-err');
+    return { shown: !err.hidden, text: err.textContent, stored: DRIVE.clientId,
+             disk: lsGet(LS_DRIVE), stillOpen: popIsOpen('drivedlg') };`);
+  return (/does not look like a client ID/.test(r.text) && r.shown && r.stored === ''
+    && r.stillOpen) || JSON.stringify(r);
+});
+
+ev("Drive: connecting asks only for drive.file, and stores the ID - never a token", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    ${GIS}
+    openDriveDlg();
+    document.getElementById('drive-client').value = '${CLIENT}';
+    document.getElementById('toast').textContent = '';
+    document.getElementById('drive-save').click();
+    await new Promise(res => setTimeout(res, 60));
+    const disk = String(lsGet(LS_DRIVE) || '');
+    return { scope: window.__consent[0] && window.__consent[0].scope,
+             client: window.__consent[0] && window.__consent[0].client,
+             connected: driveConnected(), closed: !popIsOpen('drivedlg'),
+             label: document.getElementById('ex-drive').textContent,
+             disk, tokenOnDisk: /ya29/.test(disk),
+             toast: document.getElementById('toast').textContent };`);
+  return (r.scope === 'https://www.googleapis.com/auth/drive.file' && r.client === CLIENT
+    && r.connected && r.closed && r.label === 'Save to Google Drive' && r.tokenOnDisk === false
+    && JSON.parse(r.disk).clientId === CLIENT && /connected/i.test(r.toast)) || JSON.stringify(r);
+});
+
+ev("Drive: saving posts the export as a multipart upload, with the token", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    ${GIS}
+    DRIVE.clientId = '${CLIENT}'; saveDriveCfg();
+    await driveEnsureToken();
+    window.__calls = [];
+    window.fetch = async function(url, opts){
+      const ct = String((opts && opts.headers && opts.headers['Content-Type']) || '');
+      const b = /boundary=(.+)$/.exec(ct);
+      window.__calls.push({ url: String(url), method: opts && opts.method,
+        auth: String(opts && opts.headers && opts.headers['Authorization'] || ''),
+        multipart: ct.indexOf('multipart/related') === 0,
+        closed: !!(b && String(opts.body).indexOf('--' + b[1] + '--') > 0),
+        named: /"name":"Drive note\.md"/.test(String(opts && opts.body)),
+        typed: /"mimeType":"text\\/markdown"/.test(String(opts && opts.body)),
+        body: /# Drive note/.test(String(opts && opts.body)) });
+      return { ok: true, status: 200, json: async () => ({ id: 'file-1', name: 'Drive note.md',
+        webViewLink: 'https://drive.google.com/file/d/file-1/view' }) };
+    };
+    document.getElementById('toast').textContent = '';
+    const saved = await runDriveExport('note', 'md');
+    const link = document.getElementById('ex-drive-link');
+    return { saved, call: window.__calls[0], calls: window.__calls.length,
+             linkHidden: link.hidden, href: link.href, linkText: link.textContent,
+             hint: document.getElementById('ex-hint').textContent,
+             toast: document.getElementById('toast').textContent,
+             label: document.getElementById('ex-drive').textContent,
+             usable: !document.getElementById('ex-drive').disabled };`);
+  const c = r.call || {};
+  return (r.saved && r.calls === 1
+    && c.url === 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart'
+    && c.method === 'POST' && /^Bearer ya29\./.test(c.auth) && c.multipart && c.closed
+    && c.named && c.typed && c.body
+    && r.linkHidden === false && r.href === 'https://drive.google.com/file/d/file-1/view'
+    && r.linkText === 'Open Drive note.md in Google Drive'
+    && /Saved Drive note to Google Drive as Drive note\.md\./.test(r.hint)
+    && /Saved to Google Drive as Drive note\.md\./.test(r.toast)
+    && r.label === 'Save to Google Drive' && r.usable) || JSON.stringify(r);
+});
+
+ev("Drive: an hour-old token is renewed once, silently, and the save still lands", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    ${GIS}
+    DRIVE.clientId = '${CLIENT}'; saveDriveCfg();
+    await driveEnsureToken();
+    window.__n = 0; window.__auth = [];
+    const before = window.__consent.length;
+    window.fetch = async function(url, opts){
+      window.__n++; window.__auth.push(String(opts.headers['Authorization']));
+      return window.__n === 1
+        ? { ok: false, status: 401, json: async () => ({ error: { message: 'Invalid Credentials' } }) }
+        : { ok: true, status: 200, json: async () => ({ id: 'f2', name: 'Drive note.md',
+            webViewLink: 'https://drive.google.com/file/d/f2/view' }) };
+    };
+    const saved = await runDriveExport('note', 'md');
+    return { saved, fetches: window.__n, reConsented: window.__consent.length - before,
+             link: document.getElementById('ex-drive-link').href,
+             hint: document.getElementById('ex-hint').textContent };`);
+  return (r.saved && r.fetches === 2 && r.reConsented === 1
+    && r.link === 'https://drive.google.com/file/d/f2/view'
+    && /Saved Drive note to Google Drive/.test(r.hint)) || JSON.stringify(r);
+});
+
+ev("Drive: a project without the API enabled says so in the reader's words", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    ${GIS}
+    DRIVE.clientId = '${CLIENT}'; saveDriveCfg();
+    await driveEnsureToken();
+    window.fetch = async function(){ return { ok: false, status: 403,
+      json: async () => ({ error: { message: 'accessNotConfigured: The API is not enabled' } }) }; };
+    const saved = await runDriveExport('note', 'md');
+    return { saved, hint: document.getElementById('ex-hint').textContent,
+             usable: !document.getElementById('ex-drive').disabled,
+             label: document.getElementById('ex-drive').textContent };`);
+  return (r.saved === false
+    && /Drive refused the save\. The Google Drive API must be enabled/.test(r.hint)
+    && r.usable && r.label === 'Save to Google Drive') || JSON.stringify(r);
+});
+
+ev("Drive: Google's window being blocked is a fix the reader can act on", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    ${GIS}
+    DRIVE.clientId = '${CLIENT}'; saveDriveCfg();
+    DRIVE.token = ''; DRIVE.expires = 0;
+    window.__failToken = 'popup_failed';
+    const saved = await runDriveExport('note', 'md');
+    window.__failToken = '';
+    return { saved, hint: document.getElementById('ex-hint').textContent };`);
+  return (r.saved === false && /Allow pop-ups/.test(r.hint)) || JSON.stringify(r);
+});
+
+ev("Drive: the client ID survives a reload; the token never touches storage", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    ${GIS}
+    DRIVE.clientId = '${CLIENT}'; saveDriveCfg();
+    await driveEnsureToken();
+    /* a real save, so the token is definitely in memory when storage is read */
+    window.__token = 'ya29.realtoken';
+    await driveEnsureToken();
+    window.fetch = async function(){ return { ok: true, status: 200,
+      json: async () => ({ id: 'f9', name: 'Drive note.md',
+        webViewLink: 'https://drive.google.com/file/d/f9/view' }) }; };
+    const saved = await runDriveExport('note', 'md');
+    const onDisk = String(lsGet(LS_DRIVE) || '');
+    const shape = Object.keys(JSON.parse(onDisk) || {});
+    const heldInMemory = driveConnected();
+    DRIVE.clientId = ''; DRIVE.token = ''; DRIVE.expires = 0;
+    loadDriveCfg(); paintDriveRow();
+    return { saved, onDisk, shape, heldInMemory, back: DRIVE.clientId,
+             connected: driveConnected(),
+             label: document.getElementById('ex-drive').textContent };`);
+  return (r.saved && r.heldInMemory && r.shape.join() === 'clientId'
+    && !/ya29/.test(r.onDisk) && r.back === CLIENT && r.connected === false
+    && r.label === 'Save to Google Drive') || JSON.stringify(r);
+});
+
+ev("Drive: forgetting it is one click, and the dialog goes back to setup", async () => {
+  const r = await JA(`${DRIVE_RESET}
+    DRIVE.clientId = '${CLIENT}'; saveDriveCfg();
+    openDriveDlg();
+    const forgetShown = !document.getElementById('drive-forget').hidden;
+    const who = document.getElementById('drive-who').textContent;
+    document.getElementById('drive-forget').click();
+    document.getElementById('toast').textContent = '';
+    const after = { id: DRIVE.clientId, disk: lsGet(LS_DRIVE),
+      forgetHidden: document.getElementById('drive-forget').hidden,
+      whoHidden: document.getElementById('drive-who').hidden };
+    popClose('drivedlg'); paintDriveRow();
+    return { forgetShown, who, after, label: document.getElementById('ex-drive').textContent };`);
+  return (r.forgetShown && /Client ID saved|Connected/.test(r.who)
+    && r.after.id === '' && r.after.forgetHidden && r.after.whoHidden
+    && r.label === 'Set up Google Drive') || JSON.stringify(r);
+});
+
+ev("Drive: the sign-in script is fetched only when a save is asked for", () => {
+  const inShell = /<script[^>]+accounts\.google\.com/.test(RAW);
+  const onDemand = /function loadGis\(\)\{[\s\S]{0,900}?document\.head\.appendChild\(s\);/.test(RAW)
+    && /await loadGis\(\);/.test(RAW);
+  return (!inShell && onDemand) || JSON.stringify({ inShell, onDemand });
+});
+
+ev("Drive: the setup card is a real dialog, labelled, and reachable from Export", () => {
+  const r = J(`
+    const d = document.getElementById('drivedlg');
+    const input = document.getElementById('drive-client');
+    return { dialog: d && d.tagName === 'DIALOG',
+             labelled: d && d.getAttribute('aria-labelledby') === 'drivedlg-title',
+             titled: !!document.getElementById('drivedlg-title'),
+             inputLabel: input && input.getAttribute('aria-label'),
+             inputTitle: input && (input.getAttribute('title') || null),
+             saveLabelled: !!document.getElementById('drive-save'),
+             lede: /client ID is not a secret/.test(d.textContent) };`);
+  return (r.dialog && r.labelled && r.titled && r.inputLabel === 'Google OAuth client ID'
+    && r.inputTitle === null && r.saveLabelled && r.lede) || JSON.stringify(r);
+});
+
 await runGates();
 clearTimeout(killer);
 console.log(out.join("\n"));

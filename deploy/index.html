@@ -524,6 +524,10 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
           <span class="btn-label">New folder</span>
         </button>
+        <button class="btn ghost" id="btn-home-import" type="button" title="Import a .md, .json or .html file into the folder you are in">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 19h16"/></svg>
+          <span class="btn-label">Import</span>
+        </button>
         <button class="btn ghost" id="btn-home-trash" type="button" title="Notes deleted in the last 30 days">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
           <span class="btn-label">Recently deleted</span>
@@ -535,6 +539,15 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="home-search" type="search" autocomplete="off" aria-label="Search notes">
       <span class="kbd" aria-hidden="true">/</span>
+    </div>
+
+    <div class="home-warn" id="home-img-warn" role="status" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5v4.5"/><path d="M12 16.4v.1"/><path d="M10.3 3.9 2.5 17.4a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      <p id="home-img-warn-text"></p>
+      <div class="home-warn-act">
+        <button class="btn small" id="btn-img-retry" type="button">Retry cloud sync</button>
+        <button class="btn small ghost" id="btn-img-warn-close" type="button" aria-label="Hide this message">Hide</button>
+      </div>
     </div>
 
     <div class="home-sec" id="home-recent-label">Recent notes</div>
@@ -695,9 +708,11 @@ $$\vec{F}=m\vec{a}$$
       <button class="pop-card" type="button" role="radio" data-ex-format="html" aria-checked="false"><b>Web page</b><span>.html - opens in any browser, plays videos</span></button>
     </div>
     <p class="pop-hint" id="ex-hint" role="status">Choose a scope and a format.</p>
+    <a class="pop-link" id="ex-drive-link" href="#" target="_blank" rel="noopener" hidden>Open the saved file in Google Drive</a>
   </div>
   <div class="pop-foot">
     <button class="btn ghost" type="button" data-pop-close="export-pop">Cancel</button>
+    <button class="btn" type="button" id="ex-drive">Set up Google Drive</button>
     <button class="btn primary" type="button" id="ex-go">Export</button>
   </div>
 </dialog>
@@ -896,6 +911,33 @@ $$\vec{F}=m\vec{a}$$
     </div>
   </form>
 </dialog>
+<dialog id="drivedlg" aria-labelledby="drivedlg-title">
+  <form method="dialog" class="ask-card cloud-card">
+    <h2 id="drivedlg-title">Save to Google Drive</h2>
+    <p class="cloud-lede" id="drive-lede">One-time setup, about two minutes. Create a free OAuth
+      client ID in the Google Cloud console and paste it here; after that, saving an export to your
+      Drive is one click. The client ID is not a secret and no password is ever stored here.</p>
+    <ol class="drive-steps">
+      <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud console &rarr; Credentials</a>
+        and choose <b>Create credentials &rarr; OAuth client ID</b>.</li>
+      <li>Application type <b>Web application</b>. Under <b>Authorised JavaScript origins</b> add
+        <span class="drive-origin" id="drive-origin"></span> &mdash; and any other address you use.</li>
+      <li>In the same project, enable the <b>Google Drive API</b>.</li>
+      <li>Copy the <b>Client ID</b> &mdash; it ends in <code>.apps.googleusercontent.com</code> &mdash; into the box below.</li>
+    </ol>
+    <label class="cloud-field"><span>OAuth client ID</span>
+      <input id="drive-client" type="text" spellcheck="false" autocomplete="off" aria-label="Google OAuth client ID">
+    </label>
+    <p class="cloud-err" id="drive-err" role="alert" hidden></p>
+    <p class="drive-who" id="drive-who" hidden></p>
+    <div class="cloud-actions">
+      <button type="button" class="btn small ghost" id="drive-close">Close</button>
+      <button type="button" class="btn small danger" id="drive-forget" hidden>Forget the client ID</button>
+      <button type="button" class="btn small primary" id="drive-save">Save and connect</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="clouddlg" aria-labelledby="clouddlg-title">
   <form method="dialog" class="ask-card cloud-card">
     <h2 id="clouddlg-title">Sync your notes</h2>

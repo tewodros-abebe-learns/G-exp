@@ -1,141 +1,3 @@
-    renderCostMs = Math.round(cost);
-  }, renderDelay());
-}
-async function flushRender(){
-  if (debounce){ clearTimeout(debounce); debounce = null; }
-  await renderNow();
-}
-function queueRepaginate(){
-  if (printHold){ printHoldPending = true; return; }
-  if (repaginateQueued) return; repaginateQueued = true;
-  setTimeout(() => { repaginateQueued = false; queueRender(); }, 60);
-}
-editor.addEventListener("input", () => { saveContent(); histNoteInput(); queueRender(); });
-document.getElementById("controls").addEventListener("input", e => {
-  if (e.target && e.target.id === "opt-zoom") S.zoomMode = "manual";
-  readControls({ sync: false });
-  /* the control under the thumb keeps its own fill and readout, every tick */
-  if (e.target && e.target.type === "range"){
-    setRangeFill(e.target);
-    const out = RANGE_FIELDS.find(([sel]) => sel === "#" + e.target.id);
-    if (out && out[2]){ const el = $(out[2]); if (el) el.textContent = out[3](S[out[1]]); }
-  }
-  queueRender();
-});
-document.getElementById("controls").addEventListener("change", () => { flushPersistSettings(); readControls(); queueRender(); });
-/* opening or closing a group can re-wrap the head; keep the sticky offset true */
-document.getElementById("controls").addEventListener("toggle", () => { syncHeaderHeight(); }, true);
-window.addEventListener("resize", () => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
-
-/* ---------------- design panel interactions ---------------- */
-function syncHeaderHeight(){
-  const header = $(".app-header");
-  if (header) document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
-  /* the inspector's sticky group labels sit below its sticky head, so they need
-     its real height: the head wraps to two lines on a narrow sidebar */
-  const inspHead = document.querySelector("#controls .inspector-head");
-  if (inspHead) document.documentElement.style.setProperty("--insp-head-h", inspHead.offsetHeight + "px");
-}
-function setDesignOpen(open, persist = true){
-  if (document.body.classList.contains("design-closed") === open) capturePreviewAnchor();
-  document.body.classList.toggle("design-closed", !open);
-  const btn = $("#btn-design");
-  if (btn) btn.setAttribute("aria-expanded", String(open));
-  const panel = $("#controls");
-  if (panel) panel.inert = !open;
-  if (persist) {
-    lsSet("cheatsheet-studio.design", open ? "open" : "closed");
-  }
-  requestAnimationFrame(() => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
-}
-$("#btn-design").addEventListener("click", () => {
-  setDesignOpen(document.body.classList.contains("design-closed"));
-});
-const closeDesignBtn = $("#btn-close-design");
-if (closeDesignBtn) closeDesignBtn.addEventListener("click", () => setDesignOpen(false));
-syncHeaderHeight();
-try {
-  const designPref = lsGet("cheatsheet-studio.design");
-  if (designPref === "closed" || (designPref === null && window.matchMedia("(max-width: 1180px)").matches)) {
-    setDesignOpen(false, false);
-  } else if (designPref === "open") {
-    setDesignOpen(true, false);
-  }
-} catch(e) {}
-
-document.querySelectorAll(".segmented").forEach(group => {
-  group.addEventListener("click", e => {
-    const btn = e.target.closest("button[data-value]");
-    if (!btn) return;
-    group.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
-    readControls();
-    /* switching to a bundled webfont must not repaginate against the fallback
-       face and then reflow once the real one lands */
-    if (group.id === "seg-fontfamily") ensureSheetFontReady().then(() => queueRender());
-    else queueRender();
-  });
-});
-
-document.querySelectorAll("#sw-sheetbg .swatch[data-value]").forEach(btn => {
-  btn.addEventListener("click", () => setSettings({ sheetBg: btn.dataset.value }, false));
-});
-const sheetBgCustom = $("#opt-sheetbg-custom");
-if (sheetBgCustom) sheetBgCustom.addEventListener("input", () => setSettings({ sheetBg: sheetBgCustom.value }, false));
-
-document.querySelectorAll(".preset-chip").forEach(chip => {
-  chip.addEventListener("click", () => {
-    const preset = STYLE_PRESETS[chip.dataset.preset];
-    if (!preset) return;
-    setSettings({ ...preset });
-    toast(chip.textContent.trim() + " preset applied");
-  });
-});
-
-$("#btn-reset-style").addEventListener("click", async () => {
-  if (!await askConfirm("Reset all design settings to the clean defaults? Your content and footer text will be kept.", { title: "Reset the design?", okLabel: "Reset design" })) return;
-  setSettings({ ...defaultSettings, footer: S.footer, zoom: S.zoom, zoomMode: S.zoomMode, uiTheme: S.uiTheme });
-  toast("Design reset to the clean look");
-});
-
-$("#btn-fit").addEventListener("click", () => {
-  setSettings({ zoomMode:"fit", zoom: calculateFitZoom() }, false);
-});
-$("#btn-zoom-100").addEventListener("click", () => setSettings({ zoomMode:"manual", zoom: 1 }, false));
-
-// Floating help/print panels close on outside click or Escape, like menus should.
-document.addEventListener("click", e => {
-  document.querySelectorAll(".help-menu[open], .print-check[open]").forEach(panel => {
-    if (!panel.contains(e.target)) panel.open = false;
-  });
-});
-document.addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
-  document.querySelectorAll(".help-menu[open], .print-check[open]").forEach(panel => { panel.open = false; });
-});
-
-/* ---------------- insert helpers ---------------- */
-function insertAtCursor(text){
-  commitPendingEdit();              // the typing before this insertion is its own undo step
-  const prev = editor.value;
-  const s = editor.selectionStart ?? editor.value.length, e = editor.selectionEnd ?? s;
-  editor.setRangeText(text, s, e, "end");
-  editor.focus();
-  if (editor.value !== prev) doPush(prev);   // insertion = one undo step
-  committedBase = editor.value;
-  saveContent(); queueRender(); updateHistUI();
-}
-function fileToDataURL(file){
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error || new Error("Could not read that file."));
-    reader.onabort = () => reject(new Error("Reading that file was cancelled."));
-    try { reader.readAsDataURL(file); } catch(e) { reject(e); }
-  });
-}
-async function handleImageFile(file){
-  if (!file) return;
-  if (!file.type || !file.type.startsWith("image/")){ toast("That file is not an image."); return; }
   try {
     askPersistentStorage();
     let url = await fileToDataURL(file);
@@ -1074,8 +936,83 @@ async function cloudSignInGoogle(){
   });
   if (error) throw new Error(friendlyAuthError(error));
 }
+/* ---------------- signing out must not empty the desk ----------------
+   Adoption copies this browser's notes into an account and leaves the originals
+   alone, so notes written BEFORE signing in still show after signing out. Notes
+   written WHILE signed in only ever lived in the account's namespace — signing
+   out dropped the desk to whatever was there before, which reads as "my notes
+   disappeared". So the account's work is copied back into the device's own
+   workspace first: same ids (a later sign-in merges instead of duplicating),
+   folders merged the same way a pull merges them, pictures included. */
+async function keepImagesOnDevice(ids){
+  if (!ids || !ids.size) return 0;
+  const keep = PROFILE;
+  const got = [];
+  for (const id of ids){
+    let data = IMG_MAP.get(id);
+    if (typeof data !== "string" && imgBackend === "idb" && imgDb){
+      try { data = await imgIdbGet(imgDb, id); } catch(_){}
+    }
+    if (typeof data === "string") got.push([id, data]);
+  }
+  if (!got.length) return 0;
+  PROFILE = "";                      // imgRowKey()/lsGet() now name the device rows
+  for (const pair of got){
+    try {
+      if (imgBackend === "idb" && imgDb) await imgIdbPut(imgDb, pair[0], pair[1]);
+      else { const dump = imgLsDump(); dump[pair[0]] = pair[1]; lsSet(LS_IMAGES, JSON.stringify(dump), false); }
+    } catch(_){}
+  }
+  PROFILE = keep;
+  return got.length;
+}
+async function keepWorkOnSignOut(){
+  if (!PROFILE) return 0;
+  const notes = (NOTES_STORE && NOTES_STORE.notes) || [];
+  if (!notes.length) return 0;
+  const local = parseNotesStore(readRawKey(LS_NOTES, "")) || { v: 1, current: "", notes: [] };
+  const have = new Set(local.notes.map(n => n && n.id));
+  /* every profile is seeded with the built-in sample sheet, so the account's copy
+     of it must not arrive on a device that already has one: two identical Unit-4
+     sheets after signing out looks like the copy went wrong */
+  const deviceHasSample = local.notes.some(n => n && n.content === SAMPLE);
+  let added = 0;
+  notes.forEach(n => {
+    if (!n || typeof n.id !== "string" || have.has(n.id)) return;
+    if (n.content === SAMPLE && deviceHasSample) return;
+    let copy = n;
+    try { copy = JSON.parse(JSON.stringify(n)); } catch(_){}
+    local.notes.push(copy); have.add(n.id); added++;
+  });
+  if (added){
+    if (!local.current || !have.has(local.current))
+      local.current = (curNote && curNote.id) || (local.notes[0] && local.notes[0].id) || "";
+    try { localStorage.setItem(LS_NOTES, JSON.stringify(local)); } catch(_){ return 0; }
+  }
+  /* folders and reading settings follow the notes, merged exactly as a pull
+     merges them, so a device that already has its own folders keeps them */
+  try {
+    const mine = readRawKey(HOME_KEY, PROFILE);
+    if (mine){
+      const parseHome = raw => { try { return normalizeHome(JSON.parse(raw || "null")); } catch(_){ return normalizeHome(null); } };
+      const theirs = readRawKey(HOME_KEY, "");
+      const merged = theirs ? mergeHomeState(parseHome(theirs), parseHome(mine)) : parseHome(mine);
+      if (merged) localStorage.setItem(HOME_KEY, JSON.stringify(merged));
+    }
+    const prefs = readRawKey("cs-studio:readprefs:v1", PROFILE);
+    if (prefs && !readRawKey("cs-studio:readprefs:v1", ""))
+      localStorage.setItem("cs-studio:readprefs:v1", prefs);
+  } catch(_){}
+  const ids = new Set();
+  notes.forEach(n => { try { imgIdsIn(n && n.content).forEach(i => ids.add(i)); } catch(_){} });
+  try { await keepImagesOnDevice(ids); } catch(_){}
+  return added;
+}
 async function cloudSignOut(){
   const had = CLOUD_USER;
+  /* before the profile switches: afterwards these keys and image rows belong to
+     the device, not to the account being left */
+  try { await keepWorkOnSignOut(); } catch(_){}
   try { if (SB) await SB.auth.signOut(); } catch(_){}
   /* Local namespace first, then the credential: a hanging request must never be
      able to write into the account we just left. */
@@ -1085,10 +1022,14 @@ async function cloudSignOut(){
   setProfile("");
   reloadForProfile();
   loadPending();
+  IMG_ABSENT.clear();
+  /* signed out, the cloud cannot be asked: re-audit so the banner stops claiming
+     a picture is gone when it is merely out of reach until the next sign-in */
+  try { runImageHealthAudit(); } catch(_){}
   cloudNote("");
   setCloudStatus("off", "Signed out — showing the notes stored in this browser");
   renderCloudUI();
-  if (had) toast("Signed out of " + had.email + ". Their notes stay in the cloud.");
+  if (had) toast("Signed out of " + had.email + ". The notes stay on this device, and in the cloud.");
 }
 function friendlyAuthError(err){
   const m = String((err && (err.message || err)) || "Sign-in failed.");
@@ -1323,6 +1264,7 @@ async function cloudPull(){
     }
     await refreshCloudImageIds();
     try { await pushMissingImages(true); } catch(_){}   // self-heal anything never uploaded
+    try { await runImageHealthAudit(); } catch(_){}     // and say so honestly, on Home
     return true;
   } catch(e){ handleCloudError(e); return false; }
   finally { pulling = false; }
@@ -1521,21 +1463,153 @@ async function pushMissingImages(alreadyRefreshed){
 }
 /* Pull the pictures this note needs but this browser does not have — a second
    device, or a fresh sign-in. Anything already cached costs nothing. */
+var IMG_ABSENT = new Set();        // ids this session has proven are not in the bucket
 async function cloudEnsureImages(ids){
   if (!CLOUD_ON || !cloudReady() || !ids || !ids.length) return;
-  const missing = ids.filter(id => !IMG_MAP.has(id) && (!imgCloudIds || imgCloudIds.has(id)));
+  /* A stale listing must not decide this. An image uploaded on another device
+     after our last list really is in the bucket, and skipping the download left
+     it broken here until someone pressed Sync now. So every id we do not hold is
+     asked for; a genuine 404 is remembered, so the next render does not pay for
+     the same dead request again. */
+  const missing = ids.filter(id => !IMG_MAP.has(id) && !IMG_ABSENT.has(id));
   if (!missing.length) return;
   for (const id of missing.slice(0, 24)){
     try {
       const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
-      if (error || !data) continue;
+      if (error || !data){ IMG_ABSENT.add(id); continue; }
       const uri = await blobToDataUri(data);
-      if (typeof uri !== "string") continue;
+      if (typeof uri !== "string"){ IMG_ABSENT.add(id); continue; }
       IMG_MAP.set(id, uri);
+      IMG_ABSENT.delete(id);
+      if (imgCloudIds) imgCloudIds.add(id);
       try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
     } catch(_){}
   }
   imgMemTrim(new Set(ids));
+}
+
+/* ---------------- image health: honest, and it heals itself first ---------
+   Three situations look identical on screen - a picture that is not there - and
+   only one of them is the owner's problem. So the audit asks this browser, then
+   the bucket, and separates:
+     missing  not on this device AND not in the cloud - genuinely gone
+     pending  on this device, the upload has not landed - ours to finish
+   An upload in flight, or a bucket that could not be listed, is never reported
+   as missing: telling someone a picture is lost when the network was merely down
+   is the one thing this banner must never do. */
+var IMG_HEALTH = null, IMG_HEALTH_BUSY = false;
+function allNoteImageIds(){
+  const wanted = new Set();
+  ((NOTES_STORE && NOTES_STORE.notes) || []).forEach(n => {
+    if (!n || typeof n.content !== "string") return;
+    try { imgIdsIn(n.content).forEach(i => wanted.add(i)); } catch(_){}
+  });
+  return wanted;
+}
+function noteTitlesForImage(id){
+  const out = [];
+  ((NOTES_STORE && NOTES_STORE.notes) || []).forEach(n => {
+    if (!n || typeof n.content !== "string") return;
+    let ids = [];
+    try { ids = imgIdsIn(n.content); } catch(_){}
+    if (ids.indexOf(id) !== -1) out.push(String(n.title || "Untitled note"));
+  });
+  return out;
+}
+async function auditImageHealth(){
+  const wanted = allNoteImageIds();
+  const signedIn = !!(CLOUD_ON && cloudReady());
+  const missing = [], pending = [];
+  let unverified = false, asked = 0;
+  if (signedIn && !imgCloudIds){ try { await refreshCloudImageIds(); } catch(_){} }
+  if (signedIn && !imgCloudIds) unverified = true;      // the bucket would not list
+  for (const id of wanted){
+    if (IMG_MAP.has(id)) continue;
+    const local = await localImageBytes(id);
+    if (typeof local === "string"){
+      IMG_MAP.set(id, local);                            // it was only out of memory
+      if (signedIn && imgCloudIds && !imgCloudIds.has(id) && !IMG_ABSENT.has(id)) pending.push(id);
+      continue;
+    }
+    if (IMG_UPLOADS.has(id)){ pending.push(id); continue; }
+    /* Signed out, there is nothing else to ask: not in this browser = missing.
+       The wording below never mentions a cloud we did not check. */
+    if (!signedIn){ missing.push({ id, titles: noteTitlesForImage(id) }); continue; }
+    if (unverified || asked >= 40){ unverified = true; continue; }
+    asked++;
+    let got = false;
+    try {
+      const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
+      if (!error && data){
+        const uri = await blobToDataUri(data);
+        if (typeof uri === "string"){
+          IMG_MAP.set(id, uri); got = true;
+          IMG_ABSENT.delete(id);
+          if (imgCloudIds) imgCloudIds.add(id);
+          try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
+        }
+      }
+      if (!got) IMG_ABSENT.add(id);
+    } catch(_){ IMG_ABSENT.add(id); }
+    if (!got) missing.push({ id, titles: noteTitlesForImage(id) });
+  }
+  /* "device" = only this browser was asked; "cloud" = the bucket was listed too */
+  IMG_HEALTH = { missing, pending, unverified, checked: wanted.size, signedIn,
+                 scope: signedIn && !unverified ? "cloud" : "device", at: Date.now() };
+  return IMG_HEALTH;
+}
+function paintImageHealth(){
+  const box = $("#home-img-warn"), txt = $("#home-img-warn-text");
+  if (!box || !txt) return;
+  const h = IMG_HEALTH;
+  if (!h || (!h.missing.length && !h.pending.length)){ box.hidden = true; return; }
+  box.hidden = false;
+  const onlyPending = !h.missing.length;
+  box.classList.toggle("soft", onlyPending);
+  if (onlyPending){
+    const n = h.pending.length;
+    txt.textContent = n === 1
+      ? "1 image is still on its way to your cloud storage. It is safe on this device - use Retry cloud sync when you are connected."
+      : n + " images are still on their way to your cloud storage. They are safe on this device - use Retry cloud sync when you are connected.";
+  } else {
+    const n = h.missing.length;
+    const who = h.missing[0].titles.length ? " in \u201c" + h.missing[0].titles[0] + "\u201d" : "";
+    const extra = n > 1 ? ", and " + (n - 1) + " in other notes," : "";
+    const where = h.scope === "cloud"
+      ? " on this device or in your cloud storage"
+      : " on this device";
+    txt.textContent = (n === 1 ? "1 image" : n + " images") + who + extra +
+      " could not be found" + where + ". Your notes and their layout are intact - " +
+      "re-insert " + (n === 1 ? "that image" : "those images") + " to restore " + (n === 1 ? "it" : "them") + ".";
+  }
+  const retry = $("#btn-img-retry");
+  if (retry) retry.hidden = !(CLOUD_ON && cloudReady());
+}
+async function runImageHealthAudit(){
+  if (IMG_HEALTH_BUSY) return IMG_HEALTH;
+  IMG_HEALTH_BUSY = true;
+  try { const h = await auditImageHealth(); paintImageHealth(); return h; }
+  catch(_){ return IMG_HEALTH; }
+  finally { IMG_HEALTH_BUSY = false; }
+}
+async function retryImageSync(){
+  const btn = $("#btn-img-retry");
+  if (btn){ btn.disabled = true; btn.textContent = "Checking\u2026"; }
+  try {
+    IMG_ABSENT.clear();
+    if (CLOUD_ON && cloudReady()){
+      try { await refreshCloudImageIds(); } catch(_){}
+      try { await pushMissingImages(true); } catch(_){}
+    }
+    const h = await runImageHealthAudit();
+    try { if (homeIsOpen()) renderHome(); } catch(_){}
+    try { renderNow().catch(reportRenderError); } catch(_){}
+    if (h && !h.missing.length && !h.pending.length) toast("Every image in your notes is accounted for.");
+    else if (h && h.missing.length) toast("Still missing " + h.missing.length +
+      (h.missing.length === 1 ? " image." : " images."));
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = "Retry cloud sync"; }
+  }
 }
 
 /* ---------------- error handling ---------------- */
@@ -1841,6 +1915,12 @@ updateHistUI();
    are already on screen from this browser's own store, so a slow or dead network
    cannot delay or break the app. */
 cloudBoot().catch(() => {});
+/* The image audit is not part of boot: it needs the store open and, when signed
+   in, the bucket. It runs once the app has settled, and again after every pull. */
+setTimeout(() => { try { runImageHealthAudit(); } catch(_){} }, 2500);
+/* Google Drive needs only the owner's client ID from storage - no network, no
+   script - so the export dialog can label its button correctly from the start. */
+try { loadDriveCfg(); } catch(_){}
 /* Embedded images: let the browser store open (short grace period), migrate any
    legacy inline base64 blobs into stored tags, then render ONCE. Migrating
    before the first render keeps the preview from flickering or re-paginating
@@ -2093,3 +2173,58 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
     html += escapeHtml(text.slice(pos));
     if (text.slice(-1) === "\n") html += "\u200b";   // the textarea keeps the trailing empty line
     mirror.innerHTML = html;
+    syncOverlay();
+    verifyOverlay();
+  }
+
+  function ensureVisible(){
+    const mark = mirror.querySelector("mark.current");
+    if (!mark) return;
+    const m = mark.getBoundingClientRect();
+    if (!m.height) return;
+    const box = editor.getBoundingClientRect();
+    const cs = getComputedStyle(editor);
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    /* reveal against the text area itself (not the padding box) so a jump never
+       leaves the previous line half-clipped at the top edge */
+    const topLimit = box.top + padTop;
+    const bottomLimit = box.bottom - padBottom;
+    if (m.top < topLimit) editor.scrollTop += m.top - topLimit;
+    else if (m.bottom > bottomLimit) editor.scrollTop += m.bottom - bottomLimit;
+    syncOverlay();
+  }
+
+  function selectHit(m){
+    try { editor.setSelectionRange(m.start, m.end); } catch(_) {}
+  }
+
+  function showCount(empty){
+    countEl.classList.toggle("empty", !!empty);
+    const capped = matches.length >= MAX_MATCHES;
+    countEl.textContent = matches.length ? (index + 1) + "/" + matches.length + (capped ? "+" : "") : "0/0";
+    countEl.title = matches.length
+      ? matches.length + (matches.length === 1 ? " match" : " matches") + (matches.length >= MAX_MATCHES ? " (count capped)" : "")
+      : (input.value ? "No matches" : "");
+  }
+
+  function refresh(opts){
+    opts = opts || {};
+    const query = input.value || "";
+    const previous = index >= 0 ? matches[index] : null;
+    lastValue = editor.value;
+    matches = collect(query);
+    if (!matches.length){
+      index = -1;
+      mirror.innerHTML = "";
+      showCount(!!query);
+      return;
+    }
+    if (opts.jump){
+      /* Anchor on the hit we are already on, not on the caret: otherwise every
+         keystroke would re-anchor after the selection and walk the counter
+         forward (typing "force" would land on the 14th hit, not the 1st). */
+      const anchor = typeof opts.anchor === "number" ? opts.anchor
+                   : (previous ? previous.start : editor.selectionStart);
+      let found = -1;
+      for (let i = 0; i < matches.length; i++){

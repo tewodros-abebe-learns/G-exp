@@ -1,58 +1,3 @@
-    syncOverlay();
-    verifyOverlay();
-  }
-
-  function ensureVisible(){
-    const mark = mirror.querySelector("mark.current");
-    if (!mark) return;
-    const m = mark.getBoundingClientRect();
-    if (!m.height) return;
-    const box = editor.getBoundingClientRect();
-    const cs = getComputedStyle(editor);
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const padBottom = parseFloat(cs.paddingBottom) || 0;
-    /* reveal against the text area itself (not the padding box) so a jump never
-       leaves the previous line half-clipped at the top edge */
-    const topLimit = box.top + padTop;
-    const bottomLimit = box.bottom - padBottom;
-    if (m.top < topLimit) editor.scrollTop += m.top - topLimit;
-    else if (m.bottom > bottomLimit) editor.scrollTop += m.bottom - bottomLimit;
-    syncOverlay();
-  }
-
-  function selectHit(m){
-    try { editor.setSelectionRange(m.start, m.end); } catch(_) {}
-  }
-
-  function showCount(empty){
-    countEl.classList.toggle("empty", !!empty);
-    const capped = matches.length >= MAX_MATCHES;
-    countEl.textContent = matches.length ? (index + 1) + "/" + matches.length + (capped ? "+" : "") : "0/0";
-    countEl.title = matches.length
-      ? matches.length + (matches.length === 1 ? " match" : " matches") + (matches.length >= MAX_MATCHES ? " (count capped)" : "")
-      : (input.value ? "No matches" : "");
-  }
-
-  function refresh(opts){
-    opts = opts || {};
-    const query = input.value || "";
-    const previous = index >= 0 ? matches[index] : null;
-    lastValue = editor.value;
-    matches = collect(query);
-    if (!matches.length){
-      index = -1;
-      mirror.innerHTML = "";
-      showCount(!!query);
-      return;
-    }
-    if (opts.jump){
-      /* Anchor on the hit we are already on, not on the caret: otherwise every
-         keystroke would re-anchor after the selection and walk the counter
-         forward (typing "force" would land on the 14th hit, not the 1st). */
-      const anchor = typeof opts.anchor === "number" ? opts.anchor
-                   : (previous ? previous.start : editor.selectionStart);
-      let found = -1;
-      for (let i = 0; i < matches.length; i++){
         if (matches[i].end > anchor){ found = i; break; }
       }
       index = found === -1 ? 0 : found;
@@ -1133,6 +1078,7 @@ function homeCrumbsHtml(fid){
 function renderHome(){
   const recent = $("#home-recent"), folders = $("#home-folders");
   if (!recent || !folders) return;
+  try { paintImageHealth(); } catch(_){}   // the last audit result, if there is one
   const q = homeQuery.trim().toLowerCase();
   const st = homeState();
   const all = homeNotes();
@@ -2105,3 +2051,182 @@ function stampBlocks(root, md){
        line stamp decides; everything else is matched on its first words and falls
        back to document order */
     const lineStamp = el.getAttribute && el.getAttribute("data-src-line");
+    let hit = b;
+    if (lineStamp != null){
+      const byLine = blocks.find(x => x.line === Number(lineStamp));
+      if (byLine) hit = byLine;
+    } else {
+      const want = norm(el.textContent).slice(0, 28);
+      if (want && norm(hit.text).indexOf(want) !== 0 && !el.querySelector("img,iframe,svg")){
+        const ahead = blocks.slice(bi, bi + 4).findIndex(x => norm(x.text).indexOf(want) === 0);
+        if (ahead > 0){ bi += ahead; hit = blocks[bi]; }
+      }
+    }
+    el.setAttribute("data-blk-start", String(hit.start));
+    el.setAttribute("data-blk-end", String(hit.end));
+    el.setAttribute("data-blk-line", String(hit.line));
+    if (hit !== b) bi = blocks.indexOf(hit);
+    bi++; done++;
+  });
+  return done;
+}
+/* Geometry of the stamped blocks inside one scroller, in document order. */
+function anchorItems(scroller, root){
+  if (!scroller || !root || !root.children) return [];
+  let base = 0;
+  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
+  const top = scroller.scrollTop || 0;
+  return Array.from(root.children)
+    .filter(el => el.getAttribute && el.getAttribute("data-blk-start") != null)
+    .map(el => {
+      let r = { top: 0, height: 0 };
+      try { r = el.getBoundingClientRect(); } catch(_){}
+      return { top: (r.top || 0) - base + top, height: r.height || 0,
+               start: Number(el.getAttribute("data-blk-start")),
+               end: Number(el.getAttribute("data-blk-end")) };
+    })
+    .filter(it => Number.isFinite(it.start));
+}
+/* The first block still on screen. Pure so it can be tested without a browser. */
+function pickAnchor(items, viewportTop){
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return null;
+  const at = Number(viewportTop) || 0, tol = 6;
+  for (const it of list) if ((it.top || 0) + (it.height || 0) > at + tol) return it;
+  return list[list.length - 1];
+}
+function anchorOffsetOf(scroller, root){
+  const items = anchorItems(scroller, root);
+  if (!items.length) return null;
+  const hit = pickAnchor(items, scroller ? scroller.scrollTop || 0 : 0);
+  return hit ? hit.start : null;
+}
+/* Land a scroller on a source offset. Never moves when the offset cannot be
+   mapped, so a failed lookup keeps the reader where they were. */
+function scrollToOffset(scroller, root, offset){
+  if (!scroller || !root || offset == null) return false;
+  const kids = Array.from(root.children || []);
+  const el = kids.find(e => Number(e.getAttribute("data-blk-start")) === Number(offset))
+    || kids.find(e => {
+         const s = Number(e.getAttribute("data-blk-start")), x = Number(e.getAttribute("data-blk-end"));
+         return Number.isFinite(s) && s <= Number(offset) && Number(offset) <= x;
+       });
+  if (!el) return false;
+  let base = 0, top = 0;
+  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
+  try { top = el.getBoundingClientRect().top || 0; } catch(_){}
+  const y = Math.max(0, top - base + (scroller.scrollTop || 0) - 6);
+  try { scroller.scrollTop = y; } catch(_){ return false; }
+  return true;
+}
+/* Where a character offset sits inside a wrapping textarea, measured with a mirror
+   (a textarea has no line-index to pixel mapping of its own). */
+function caretPixelTop(ta, offset){
+  if (!ta) return 0;
+  let mirror = document.getElementById("re-mirror");
+  if (!mirror){
+    mirror = document.createElement("div");
+    mirror.id = "re-mirror";
+    mirror.setAttribute("aria-hidden", "true");
+    mirror.style.cssText = "position:absolute;top:-9999px;left:-9999px;visibility:hidden;white-space:pre-wrap;word-break:break-word;pointer-events:none";
+    document.body.appendChild(mirror);
+  }
+  try {
+    const cs = window.getComputedStyle(ta);
+    ["fontFamily","fontSize","fontWeight","fontStyle","lineHeight","letterSpacing","paddingTop","paddingRight","paddingBottom","paddingLeft","borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth","tabSize"].forEach(k => {
+      try { mirror.style[k] = cs[k]; } catch(_){}
+    });
+    mirror.style.width = (ta.clientWidth || 600) + "px";
+    const value = String(ta.value || "");
+    const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
+    mirror.textContent = value.slice(0, at);
+    const mark = document.createElement("span");
+    mark.textContent = value.slice(at) || ".";
+    mirror.appendChild(mark);
+    return Math.max(0, mark.offsetTop || 0);
+  } catch(_){ return 0; }
+}
+/* The toolbar's status group: which section is open, and how long the note is.
+   Uni.note counts reading time at 180 words a minute, and so do we. */
+function paintEditStats(){
+  const secEl = $("#re-stat-section"), wordEl = $("#re-stat-words");
+  const ta = $("#re-input");
+  const text = ta ? String(ta.value || "") : String((curNote && curNote.content) || "");
+  if (secEl){
+    const many = READ_SECTIONS.length > 1;
+    const sec = currentSection();
+    secEl.textContent = many && sec ? sec.text : "Whole note";
+    secEl.classList.toggle("strong", !!(many && sec));
+    secEl.title = many && sec
+      ? "Editing section " + (SECTION_INDEX + 1) + " of " + READ_SECTIONS.length + ": " + sec.text
+      : "This note has no sections yet - add a heading with # to split it";
+  }
+  if (wordEl){
+    const words = String(text).replace(/[#>*_`~\-\[\]()!]/g, " ").split(/\s+/).filter(Boolean).length;
+    const mins = Math.max(1, Math.ceil(words / 180));
+    wordEl.textContent = words.toLocaleString() + (words === 1 ? " word" : " words") + " · " +
+      mins + " min read";
+    wordEl.title = words.toLocaleString() + " words, about " + mins + " minute" + (mins === 1 ? "" : "s") + " to read";
+  }
+}
+/* Put the caret on a source offset and bring it to the top of the textarea. */
+function placeCaretAt(ta, offset){
+  if (!ta) return false;
+  const value = String(ta.value || "");
+  const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
+  try { ta.setSelectionRange(at, at); } catch(_){}
+  const y = caretPixelTop(ta, at);
+  if (y > 0){ try { ta.scrollTop = Math.max(0, y - 8); } catch(_){} }
+  return true;
+}
+/* ===================================================================
+ * Sections: one note, split at the heading level it actually uses
+ * ---------------------------------------------------------------------
+ * Uni.note treats a note as a set of sections - "one page, as long as you
+ * want". Here the note stays ONE markdown string, because the desk, the PDF
+ * export, the cloud sync, undo and the multi-tab merge all work on that string
+ * and none of them need to know about sections. The sections are DERIVED from
+ * the headings every time they are asked for: H1 splits the note when the note
+ * uses H1s, otherwise H2 splits it, and a note with neither is a single
+ * section. Nothing is stored, so nothing can disagree with the note.
+ * =================================================================== */
+var READ_SECTIONS = [];      // [{index,level,text,line,start,end,blockStart,headings[]}]
+var SECTION_INDEX = 0;       // the section the reader is on
+var SECTION_LEVEL = 0;       // 0 = the note has no split headings at all
+var READ_OUTLINE_OPEN = false;
+
+/* Every heading in the source, with its character offset. Fence-aware, and it
+   understands setext headings too, so a heading inside a code block never
+   becomes a section. */
+function mdHeadings(md){
+  const src = String(md == null ? "" : md);
+  const lines = src.split("\n");
+  const out = [];
+  let offset = 0, fence = null;
+  for (let i = 0; i < lines.length; i++){
+    const line = lines[i];
+    if (fence){ if (line.trim().startsWith(fence)) fence = null; }
+    else {
+      const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) fence = f[1];
+      else {
+        const atx = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
+        if (atx){
+          out.push({ level: atx[1].length,
+                     text: atx[2].replace(/\s+#*\s*$/, "").trim(),
+                     line: i, offset });
+        } else if (i + 1 < lines.length && line.trim()
+                   && !/^\s{0,3}([-*+]|\d+\.)\s/.test(line)
+                   && /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1])){
+          out.push({ level: lines[i + 1].trim().charAt(0) === "=" ? 1 : 2,
+                     text: line.trim(), line: i, offset });
+        }
+      }
+    }
+    offset += line.length + 1;
+  }
+  return out;
+}
+/* Derive the section list. Pure: same markdown in, same sections out. */
+function parseSections(md, fallbackTitle){
+  const src = String(md == null ? "" : md);

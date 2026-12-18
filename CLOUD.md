@@ -546,3 +546,158 @@ a second `?` (`watch?v=ID?foo=1`) parsed `v` as `"ID?foo=1"` and produced a dead
 now splits the tail. And the reading editor's word count claimed *"0 min read"* for an empty note; it is
 `max(1, ceil(words / 180))`, because a reader is never told there is nothing to read while they are looking
 at the page.
+
+## 14. Import lands where you are standing, images heal themselves, sign-out keeps the desk, and Drive (2026-12-18)
+
+Four reports from the owner, one round. Each is recorded here with the rule the app now follows, the copy it
+shows, and the gate that holds it.
+
+**Where the reports actually lived.** Two of them — the *"N image(s) … could not be found in this browser or
+in your cloud vault"* banner and the missing-folder import — were seen on `mi-note-taking.vercel.app`, which
+serves this `index.html` app. The exact banner wording, however, is not in this file at all: it is
+`checkMediaHealth()` in `src/App.tsx:326` of the **React** edition on branch `arena/526be751-g-exp`
+(Vercel project `uni-v3`, Supabase project `ntynmvzzeftwajmuzxrr`). A grep of this repo's working tree, of
+every tracked file and of `git rev-list --all` finds no such string — the branch had to be fetched before it
+could be searched. The owner's decision was explicit: **harden this app**, leave the React edition alone.
+So the image work below is this app's own audit, written to the same standard the complaint implies: never
+blame the reader for something the app can fetch.
+
+### 14.1 Import: the folder you are standing in
+
+`applyImport(plan, opts)` used to file everything at the top level, and a lone `.md` always took over the
+editor — so importing two files into *Maths* from Home produced two loose notes and an editor full of
+somebody's markdown. The rules now:
+
+| Where you are | What an import does |
+|---|---|
+| Home, a folder open | every note without a folder of its own is filed **into that folder**; imported folder *roots* are parented to it; Home stays on screen; the toast names the folder |
+| Home, no folder open | top level, as before |
+| The desk (or Read) | a lone `.md` still replaces the editor — that is what *Import* means there — and a vault still opens its first note |
+| Anywhere, `opts.folderId` given | that folder wins, and the first note is opened, because Home is not the one asking |
+
+`importDestination(opts)` resolves the target: an explicit `opts.folderId` first, otherwise
+`homeFolderFilter` — **but only while `homeIsOpen()`**. That guard is the bug the probe found: the filter is
+a module global that outlives the view, so a desk import inherited the last folder Home had shown and filed
+notes into it behind the reader's back. Imported folders each get a **distinct `order`** (`nextOrder++` from
+the highest order already present), because a tree whose siblings all share `order: 0` renders in whatever
+order the file happened to list them. Toast copy: `Imported 3 notes and 2 folders into “Maths”.` /
+`Imported 1 note into “Maths”.` / `Imported 2 notes and 1 folder.` Home also grew an **Import** button in
+its hero row (`#btn-home-import`, wired to the existing `#file-md` input), so the destination is visible
+while you choose the file.
+
+### 14.2 Image health: ask the browser, then the bucket, and only then speak
+
+`auditImageHealth()` walks every `gnote-img:<id>` reference in every note and classifies it:
+
+1. **in memory** → nothing to say.
+2. **in this browser's store** (IndexedDB, or the `localStorage` dump where there is no IndexedDB) → put
+   back into memory silently. If the bucket listing says the cloud has never had it, it is *pending*, not
+   missing.
+3. **upload in flight** (`IMG_UPLOADS`) → *pending*.
+4. **signed out** → not in this browser means missing, and the wording says *on this device* only. It never
+   mentions a cloud it did not ask.
+5. **signed in** → download `gnote-images/<account>/<id>`. If it arrives, it is stored (memory + IndexedDB +
+   the listing) and the note heals. If it 404s, the id goes into `IMG_ABSENT` so the next render does not pay
+   for the same dead request, and only then is it *missing*.
+6. **the bucket would not list** → `unverified`: **no verdict at all**. Telling someone a picture is lost
+   because the network was down is the one thing this banner must never do.
+
+Asking is capped at 40 downloads per audit so a 500-note vault cannot fire 500 requests at a page load. The
+banner (`#home-img-warn`, `role="status"`, above *Recent notes* on Home) is red for loss and blue
+(`.home-warn.soft`) for *on the way*, offers **Retry cloud sync** (`IMG_ABSENT.clear()` → re-list →
+`pushMissingImages` → re-audit → re-render) and a **Hide** button, and names the note that holds the first
+missing picture. Loss copy: `1 image in “Field notes” could not be found on this device or in your cloud
+storage. Your notes and their layout are intact - re-insert that image to restore it.` In-flight copy:
+`1 image is still on its way to your cloud storage. It is safe on this device - use Retry cloud sync when you
+are connected.` The audit runs 2.5 s after boot, at the end of every `cloudPull()`, and on sign-out (where it
+must re-run: the cloud can no longer be asked, so a red claim from the signed-in session has to come down).
+
+**A stale listing could veto a download.** `cloudEnsureImages()` only fetched ids that `imgCloudIds`
+contained — but that set is a snapshot from the last `list()`, so an image uploaded on another device
+*afterwards* was skipped until someone pressed *Sync now*, and the reader saw a hole. The filter is now
+"anything not in memory and not proven absent"; a genuine 404 is remembered per session.
+
+### 14.3 Persistence: refresh, reload, and sign-out
+
+The contract is that whatever is on the device survives. Three paths were verified, not assumed:
+
+- **Reload.** `saveContent()` writes an immediate mirror before the throttled library write, so text typed a
+  second before the tab died is restored from the mirror at the next boot even though the notes store never
+  saw it. Folders, filings, images and reading preferences are all in `localStorage`, keyed per account.
+- **Sign-out.** Adoption already *copied* pre-sign-in notes into the account and left the originals alone,
+  so those survived; notes written *while* signed in did not — they only ever existed under
+  `cs-studio:notes:v1::<account>`, and signing out dropped the desk to whatever was there before, which reads
+  as "my notes disappeared". `keepWorkOnSignOut()` now runs **before** `setProfile("")` (afterwards the keys
+  and image rows belong to the device, not to the account being left) and copies the account's notes into the
+  device workspace with **their ids intact**, so a later sign-in merges instead of duplicating. Folders are
+  merged with the same `mergeHomeState()` a pull uses — a device that already has its own folders keeps them
+  — reading preferences are copied only into an empty slot, images are rewritten into the device's own
+  namespace (`keepImagesOnDevice()` flips `PROFILE` for the write, because the IndexedDB row key and the
+  `localStorage` key are both profile-scoped), and the built-in sample sheet is **not** copied when the device
+  already has one, since every profile is seeded with its own and two identical Unit-4 sheets look like the
+  copy went wrong. Toast: `Signed out of me@example.com. The notes stay on this device, and in the cloud.`
+- **Isolation** is unchanged: `ACCOUNT_SCOPED` covers `content`, `notes`, `history`, `images`, `readprefs`,
+  the pending queue, the image-cache, `HOME_KEY` and `TRASH_KEY`.
+
+The gates for this drop every in-memory copy (`NOTES_STORE`, `curNote`, `IMG_MAP`, `HIST_STORE`, the home
+cache, `lastNotesRaw`) and re-run the app's own boot sequence, so only durable storage can answer.
+
+### 14.4 Google Drive: the click-sheet
+
+**In the app:** Export → **Save to Google Drive** (in the export pop-up's footer, next to *Export*). The
+first click opens `#drivedlg`, which prints the origin to authorise and asks for an OAuth client ID.
+
+**One-time setup (Google Cloud console, ~2 minutes, free):**
+
+1. Open **APIs & Services → Credentials** → **Create credentials → OAuth client ID**.
+2. Application type **Web application**. Under **Authorised JavaScript origins** add every address you use:
+   `https://mi-note-taking.vercel.app`, `https://g-note-cloud.vercel.app`, and `http://localhost:8000` for
+   local runs. (The card prints the current one for you.)
+3. **APIs & Services → Library** → enable the **Google Drive API** in the same project. Without it every
+   upload returns 403 `accessNotConfigured`, which the app reports as *"Drive refused the save. The Google
+   Drive API must be enabled for that client ID's project."*
+4. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) into the card → **Save and connect**.
+   Google's window opens, you pick an account, and the button becomes *Save to Google Drive*.
+
+Publishing the OAuth consent screen is **not** required while the only user is the project's own owner
+(Testing mode allows the owner's account); add test users for anyone else.
+
+**What the code does.** `loadGis()` injects `https://accounts.google.com/gsi/client` **on demand** — never in
+the shell, so an offline or `file://` session is unaffected and the service worker (which ignores
+cross-origin requests entirely) never caches it. `driveEnsureToken()` asks for
+`https://www.googleapis.com/auth/drive.file` — the narrowest scope that can create a file and then see only
+the files *this client* created. `driveSave()` posts a `multipart/related` body (JSON part with `name` and
+`mimeType`, then the export text) to
+`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`, and the pop-up then shows
+*Open \<name\> in Google Drive* pointing at the `webViewLink` Drive returned. The token is **never** written
+to storage — `cs-studio:gdrive:v1` holds `{clientId}` and nothing else — and a 401 costs exactly one silent
+renewal before the save is retried. Failures are mapped to sentences the reader can act on
+(`friendlyDriveError`): pop-up blocked → *allow pop-ups*, `origin_mismatch` → *add this origin in the
+console*, `invalid_client` → *that is not a Web application client for this project*, 413 → *too large for one
+upload*.
+
+Drive is deliberately independent of the Supabase account: notes sync to the app's own project (with
+revisions, tombstones and RLS); Drive is the reader's own storage and an export destination. Google OAuth for
+*sign-in* remains disabled in our Supabase project (§4) and this does not change that.
+
+### 14.5 `mix-note.vercel.app`
+
+The owner asked for that URL, and chose to get it by renaming the existing React project rather than by
+touching its code. Vercel project `prj_rgS3hao9IPhaj8hqtAu2Isexa4Xy` was renamed `uni-v3` → **`mix-note`**
+with every other setting passed back unchanged (framework `vite`, `outputDirectory: dist`, build/install
+commands `null`, `rootDirectory: null`, node 26.x, iad1), and `mix-note.vercel.app` was added to the project's
+domains (`verified: true`). Verified live: **https://mix-note.vercel.app** serves the production deployment
+`dpl_6k2uyc4H18zUA89neY2pxC8kccFo` (sha `803827c0e76bc450166ce83898a9f79d94b77cad`, branch
+`arena/526be751-g-exp`) — *Uni.Note — Notes, Math & Images, Offline-First*, three notes, three root folders.
+Branch `arena/526be751-g-exp` was not modified in this round.
+
+**Gates.** `test_cloud_local.mjs` grew 63 → **91** (§12 image health, §13 persistence),
+`test_uninative_jsdom.mjs` 93 → **112** (§12 import destinations, §13 Drive); `test_features_jsdom.mjs` (56),
+`test_unimerge_jsdom.mjs` (53), `test_polish_jsdom.mjs` (26) and `test_uniparity_jsdom.mjs` (32) are
+unchanged. **369 checks across six suites, all `CLEAN`.** Twenty-seven deliberate regressions were run against
+the new code and **all 27 were caught**: the stale-folder leak, imports that never open a note, sibling
+folders sharing one `order`, a lone `.md` eating the editor on Home, unfiled imports, unparented folder
+roots, each of the six image-health verdicts (including the two that must stay silent), the sign-out copy and
+its sample dedupe, its image namespace and its folder merge, and seven Drive mutants — the broad scope, a
+token on disk, no silent renewal, a mismatched multipart boundary, any string accepted as a client ID, the
+button label inverted, and a link that points nowhere.

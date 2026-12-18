@@ -1997,3 +1997,141 @@ function queueRender(){
     const t0 = (performance && performance.now) ? performance.now() : Date.now();
     try { await renderNow(); } catch(e) { reportRenderError(e); }
     const cost = ((performance && performance.now) ? performance.now() : Date.now()) - t0;
+    renderCostMs = Math.round(cost);
+  }, renderDelay());
+}
+async function flushRender(){
+  if (debounce){ clearTimeout(debounce); debounce = null; }
+  await renderNow();
+}
+function queueRepaginate(){
+  if (printHold){ printHoldPending = true; return; }
+  if (repaginateQueued) return; repaginateQueued = true;
+  setTimeout(() => { repaginateQueued = false; queueRender(); }, 60);
+}
+editor.addEventListener("input", () => { saveContent(); histNoteInput(); queueRender(); });
+document.getElementById("controls").addEventListener("input", e => {
+  if (e.target && e.target.id === "opt-zoom") S.zoomMode = "manual";
+  readControls({ sync: false });
+  /* the control under the thumb keeps its own fill and readout, every tick */
+  if (e.target && e.target.type === "range"){
+    setRangeFill(e.target);
+    const out = RANGE_FIELDS.find(([sel]) => sel === "#" + e.target.id);
+    if (out && out[2]){ const el = $(out[2]); if (el) el.textContent = out[3](S[out[1]]); }
+  }
+  queueRender();
+});
+document.getElementById("controls").addEventListener("change", () => { flushPersistSettings(); readControls(); queueRender(); });
+/* opening or closing a group can re-wrap the head; keep the sticky offset true */
+document.getElementById("controls").addEventListener("toggle", () => { syncHeaderHeight(); }, true);
+window.addEventListener("resize", () => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
+
+/* ---------------- design panel interactions ---------------- */
+function syncHeaderHeight(){
+  const header = $(".app-header");
+  if (header) document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
+  /* the inspector's sticky group labels sit below its sticky head, so they need
+     its real height: the head wraps to two lines on a narrow sidebar */
+  const inspHead = document.querySelector("#controls .inspector-head");
+  if (inspHead) document.documentElement.style.setProperty("--insp-head-h", inspHead.offsetHeight + "px");
+}
+function setDesignOpen(open, persist = true){
+  if (document.body.classList.contains("design-closed") === open) capturePreviewAnchor();
+  document.body.classList.toggle("design-closed", !open);
+  const btn = $("#btn-design");
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+  const panel = $("#controls");
+  if (panel) panel.inert = !open;
+  if (persist) {
+    lsSet("cheatsheet-studio.design", open ? "open" : "closed");
+  }
+  requestAnimationFrame(() => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
+}
+$("#btn-design").addEventListener("click", () => {
+  setDesignOpen(document.body.classList.contains("design-closed"));
+});
+const closeDesignBtn = $("#btn-close-design");
+if (closeDesignBtn) closeDesignBtn.addEventListener("click", () => setDesignOpen(false));
+syncHeaderHeight();
+try {
+  const designPref = lsGet("cheatsheet-studio.design");
+  if (designPref === "closed" || (designPref === null && window.matchMedia("(max-width: 1180px)").matches)) {
+    setDesignOpen(false, false);
+  } else if (designPref === "open") {
+    setDesignOpen(true, false);
+  }
+} catch(e) {}
+
+document.querySelectorAll(".segmented").forEach(group => {
+  group.addEventListener("click", e => {
+    const btn = e.target.closest("button[data-value]");
+    if (!btn) return;
+    group.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+    readControls();
+    /* switching to a bundled webfont must not repaginate against the fallback
+       face and then reflow once the real one lands */
+    if (group.id === "seg-fontfamily") ensureSheetFontReady().then(() => queueRender());
+    else queueRender();
+  });
+});
+
+document.querySelectorAll("#sw-sheetbg .swatch[data-value]").forEach(btn => {
+  btn.addEventListener("click", () => setSettings({ sheetBg: btn.dataset.value }, false));
+});
+const sheetBgCustom = $("#opt-sheetbg-custom");
+if (sheetBgCustom) sheetBgCustom.addEventListener("input", () => setSettings({ sheetBg: sheetBgCustom.value }, false));
+
+document.querySelectorAll(".preset-chip").forEach(chip => {
+  chip.addEventListener("click", () => {
+    const preset = STYLE_PRESETS[chip.dataset.preset];
+    if (!preset) return;
+    setSettings({ ...preset });
+    toast(chip.textContent.trim() + " preset applied");
+  });
+});
+
+$("#btn-reset-style").addEventListener("click", async () => {
+  if (!await askConfirm("Reset all design settings to the clean defaults? Your content and footer text will be kept.", { title: "Reset the design?", okLabel: "Reset design" })) return;
+  setSettings({ ...defaultSettings, footer: S.footer, zoom: S.zoom, zoomMode: S.zoomMode, uiTheme: S.uiTheme });
+  toast("Design reset to the clean look");
+});
+
+$("#btn-fit").addEventListener("click", () => {
+  setSettings({ zoomMode:"fit", zoom: calculateFitZoom() }, false);
+});
+$("#btn-zoom-100").addEventListener("click", () => setSettings({ zoomMode:"manual", zoom: 1 }, false));
+
+// Floating help/print panels close on outside click or Escape, like menus should.
+document.addEventListener("click", e => {
+  document.querySelectorAll(".help-menu[open], .print-check[open]").forEach(panel => {
+    if (!panel.contains(e.target)) panel.open = false;
+  });
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".help-menu[open], .print-check[open]").forEach(panel => { panel.open = false; });
+});
+
+/* ---------------- insert helpers ---------------- */
+function insertAtCursor(text){
+  commitPendingEdit();              // the typing before this insertion is its own undo step
+  const prev = editor.value;
+  const s = editor.selectionStart ?? editor.value.length, e = editor.selectionEnd ?? s;
+  editor.setRangeText(text, s, e, "end");
+  editor.focus();
+  if (editor.value !== prev) doPush(prev);   // insertion = one undo step
+  committedBase = editor.value;
+  saveContent(); queueRender(); updateHistUI();
+}
+function fileToDataURL(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("Could not read that file."));
+    reader.onabort = () => reject(new Error("Reading that file was cancelled."));
+    try { reader.readAsDataURL(file); } catch(e) { reject(e); }
+  });
+}
+async function handleImageFile(file){
+  if (!file) return;
+  if (!file.type || !file.type.startsWith("image/")){ toast("That file is not an image."); return; }

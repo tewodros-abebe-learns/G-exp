@@ -486,6 +486,359 @@ ev("the synced pill keeps the email on a wide screen", () => W(`(function(){
   return t === 'Synced · somebody@example.com';
 })()`));
 
+/* ---------- 12. image health: honest, and it heals itself first ----------
+   The banner a signed-in owner used to get said a picture was gone as soon as
+   this browser could not find it. These gates hold the three states apart:
+   fetched back from the bucket, still on its way up, and genuinely missing. */
+const healthRun = await W(`(async function(){
+  if (!cloudReady()) return { fatal: "no-client" };
+  var wasOn = CLOUD_ON, wasUser = CLOUD_USER, wasProfile = PROFILE, wasSB = SB,
+      wasIds = imgCloudIds, wasRefresh = refreshCloudImageIds;
+  CLOUD_ON = true; CLOUD_USER = { id: "u-img", email: "i@e.com", name: "I", avatar: "" };
+  setProfile("u-img");
+  IMG_MAP.clear(); IMG_ABSENT.clear(); IMG_HEALTH = null; IMG_UPLOADS.clear();
+  var asked = [];
+  SB = { storage: { from: function(){ return {
+    download: async function(p){ asked.push(String(p));
+      return String(p).split("/")[1] === "there-img"
+        ? { data: new Blob(["b"], { type: "image/png" }), error: null }
+        : { data: null, error: { message: "Object not found", statusCode: "404" } };
+    },
+    upload: async function(){ return { data: null, error: null }; } }; } } };
+  var n = { id: "n-img", title: "Field notes",
+            content: "a ![x](gnote-img:there-img) b ![y](gnote-img:not-there-img) c",
+            created: 1, updated: 1 };
+  NOTES_STORE.notes = [n]; NOTES_STORE.current = n.id; curNote = n;
+  editor.value = n.content; lastNotesRaw = JSON.stringify(NOTES_STORE);
+  try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+  imgCloudIds = new Set(["there-img"]);            // a listing this session trusts
+  var h = await auditImageHealth();
+  paintImageHealth();
+  var box = document.getElementById("home-img-warn");
+  var first = { missing: h.missing.map(function(m){ return m.id; }),
+    titles: h.missing[0] ? h.missing[0].titles : [], pending: h.pending.length,
+    scope: h.scope, unverified: h.unverified, healed: IMG_MAP.has("there-img"),
+    absent: IMG_ABSENT.has("not-there-img"), asked: asked.length,
+    text: document.getElementById("home-img-warn-text").textContent,
+    hidden: box.hidden, soft: box.classList.contains("soft"),
+    retryHidden: document.getElementById("btn-img-retry").hidden };
+  /* the missing picture arrives in the bucket afterwards: Retry must ask again
+     rather than repeat the verdict it reached from the first answer */
+  SB.storage.from = function(){ return {
+    download: async function(p){ asked.push("again:" + String(p));
+      return { data: new Blob(["b"], { type: "image/png" }), error: null }; },
+    upload: async function(){ return { data: null, error: null }; } }; };
+  await retryImageSync();
+  var second = { missing: IMG_HEALTH.missing.length, pending: IMG_HEALTH.pending.length,
+    healed: IMG_MAP.has("not-there-img"), absent: IMG_ABSENT.size,
+    hidden: document.getElementById("home-img-warn").hidden,
+    toast: document.getElementById("toast").textContent,
+    btn: document.getElementById("btn-img-retry").textContent,
+    btnDisabled: document.getElementById("btn-img-retry").disabled,
+    askedAgain: asked.filter(function(a){ return a.indexOf("again:") === 0; }).length };
+  SB = wasSB; imgCloudIds = wasIds; refreshCloudImageIds = wasRefresh;
+  CLOUD_ON = wasOn; CLOUD_USER = wasUser; setProfile(wasProfile);
+  NOTES_STORE.notes = []; curNote = null; lastNotesRaw = JSON.stringify(NOTES_STORE);
+  try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+  IMG_MAP.clear(); IMG_ABSENT.clear(); IMG_HEALTH = null; IMG_UPLOADS.clear();
+  paintImageHealth();
+  return { first: first, second: second };
+})()`);
+
+ev("image health: an image the bucket has is fetched back, not declared lost", () =>
+  healthRun.first.healed === true || JSON.stringify(healthRun));
+ev("image health: only what neither this device nor the bucket has is reported", () =>
+  (healthRun.first.missing.join() === "not-there-img" && healthRun.first.absent === true
+   && healthRun.first.pending === 0) || JSON.stringify(healthRun.first));
+ev("image health: the report names the note that holds the picture", () =>
+  healthRun.first.titles.join() === "Field notes" || JSON.stringify(healthRun.first.titles));
+ev("image health: the wording says where it looked and what to do", () => {
+  const t = healthRun.first.text;
+  return /1 image in \u201cField notes\u201d could not be found on this device or in your cloud storage/.test(t)
+    && /re-insert that image to restore it/.test(t) || JSON.stringify(t);
+});
+ev("image health: a real loss is red, offers Retry, and is a live region", () =>
+  (healthRun.first.hidden === false && healthRun.first.soft === false
+   && healthRun.first.retryHidden === false
+   && W(`document.getElementById("home-img-warn").getAttribute("role") === "status"`))
+  || JSON.stringify(healthRun.first));
+ev("image health: Retry asks the bucket again and heals the note", () =>
+  (healthRun.second.missing === 0 && healthRun.second.healed === true
+   && healthRun.second.absent === 0 && healthRun.second.hidden === true
+   && healthRun.second.askedAgain > 0) || JSON.stringify(healthRun.second));
+ev("image health: Retry reports the outcome and leaves the button usable", () =>
+  (/accounted for/.test(healthRun.second.toast)
+   && healthRun.second.btn === "Retry cloud sync" && healthRun.second.btnDisabled === false)
+  || JSON.stringify(healthRun.second));
+
+const healthStates = await W(`(async function(){
+  if (!cloudReady()) return { fatal: "no-client" };
+  var wasOn = CLOUD_ON, wasUser = CLOUD_USER, wasProfile = PROFILE, wasSB = SB,
+      wasIds = imgCloudIds, wasRefresh = refreshCloudImageIds;
+  var note = function(id, title, content){
+    NOTES_STORE.notes = [{ id: id, title: title, content: content, created: 1, updated: 1 }];
+    NOTES_STORE.current = id; curNote = NOTES_STORE.notes[0];
+    editor.value = content; lastNotesRaw = JSON.stringify(NOTES_STORE);
+    try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+    IMG_MAP.clear(); IMG_ABSENT.clear(); IMG_HEALTH = null; IMG_UPLOADS.clear();
+  };
+  var snap = function(){
+    var box = document.getElementById("home-img-warn");
+    return { missing: IMG_HEALTH.missing.length, pending: IMG_HEALTH.pending.length,
+      unverified: IMG_HEALTH.unverified, scope: IMG_HEALTH.scope,
+      hidden: box.hidden, soft: box.classList.contains("soft"),
+      retryHidden: document.getElementById("btn-img-retry").hidden,
+      text: document.getElementById("home-img-warn-text").textContent };
+  };
+  var out = {};
+
+  /* 1. the upload has not landed yet: ours to finish, never "lost" */
+  CLOUD_ON = true; CLOUD_USER = { id: "u-p", email: "p@e.com", name: "P", avatar: "" };
+  setProfile("u-p");
+  SB = { storage: { from: function(){ return {
+    download: async function(){ return { data: null, error: { message: "404" } }; },
+    upload: async function(){ return { data: null, error: null }; } }; } } };
+  imgCloudIds = new Set([]);
+  note("n-p", "Draft", "a ![x](gnote-img:up-img) c");
+  IMG_UPLOADS.set("up-img", Promise.resolve(true));
+  await auditImageHealth(); paintImageHealth();
+  out.pending = snap();
+  IMG_UPLOADS.clear();
+
+  /* 2. signed out: only this browser can be asked, so only it is named */
+  CLOUD_ON = false; CLOUD_USER = null;
+  note("n-o", "Offline note", "a ![x](gnote-img:gone-img) c");
+  await auditImageHealth(); paintImageHealth();
+  out.signedOut = snap();
+
+  /* 3. signed in but the bucket will not list: no verdict at all */
+  CLOUD_ON = true; CLOUD_USER = { id: "u-p", email: "p@e.com", name: "P", avatar: "" };
+  imgCloudIds = null;
+  refreshCloudImageIds = async function(){ imgCloudIds = null; return null; };
+  note("n-u", "Unverified", "a ![x](gnote-img:gone-img) c");
+  await auditImageHealth(); paintImageHealth();
+  out.unverified = snap();
+
+  /* 4. a stale listing must not stop a download the bucket would answer */
+  refreshCloudImageIds = wasRefresh;
+  SB = { storage: { from: function(){ return {
+    download: async function(p){ return String(p).split("/")[1] === "late-img"
+      ? { data: new Blob(["b"], { type: "image/png" }), error: null }
+      : { data: null, error: { message: "404" } }; } }; } } };
+  imgCloudIds = new Set([]);                      // listed before late-img arrived
+  IMG_MAP.clear(); IMG_ABSENT.clear();
+  await cloudEnsureImages(["late-img"]);
+  out.staleListFetched = IMG_MAP.has("late-img");
+
+  SB = wasSB; imgCloudIds = wasIds; refreshCloudImageIds = wasRefresh;
+  CLOUD_ON = wasOn; CLOUD_USER = wasUser; setProfile(wasProfile);
+  NOTES_STORE.notes = []; curNote = null; lastNotesRaw = JSON.stringify(NOTES_STORE);
+  try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+  IMG_MAP.clear(); IMG_ABSENT.clear(); IMG_HEALTH = null; IMG_UPLOADS.clear();
+  paintImageHealth();
+  return out;
+})()`);
+
+ev("image health: an upload in flight is 'on the way', in the softer blue", () =>
+  (healthStates.pending.pending === 1 && healthStates.pending.missing === 0
+   && healthStates.pending.hidden === false && healthStates.pending.soft === true
+   && /still on its way to your cloud storage/.test(healthStates.pending.text)
+   && healthStates.pending.retryHidden === false) || JSON.stringify(healthStates.pending));
+ev("image health: signed out, the wording never mentions a cloud it did not check", () =>
+  (healthStates.signedOut.missing === 1 && healthStates.signedOut.scope === "device"
+   && /could not be found on this device\./.test(healthStates.signedOut.text)
+   && !/cloud/.test(healthStates.signedOut.text)
+   && healthStates.signedOut.retryHidden === true) || JSON.stringify(healthStates.signedOut));
+ev("image health: a bucket that will not list never claims an image is gone", () =>
+  (healthStates.unverified.missing === 0 && healthStates.unverified.unverified === true
+   && healthStates.unverified.hidden === true) || JSON.stringify(healthStates.unverified));
+ev("image health: a listing from before the upload does not veto the download", () =>
+  healthStates.staleListFetched === true || JSON.stringify(healthStates));
+
+ev("image health: the banner lives above Recent notes, on Home only", () => {
+  const r = W(`(function(){
+    var box = document.getElementById("home-img-warn");
+    var recent = document.getElementById("home-recent-label");
+    var home = document.getElementById("view-home");
+    return box && recent && home && home.contains(box)
+      && !!(box.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && !!document.getElementById("home-img-warn-text")
+      && !!document.getElementById("btn-img-retry")
+      && !!document.getElementById("btn-img-warn-close");
+  })()`);
+  return r === true || JSON.stringify(r);
+});
+ev("image health: the two states look different (red loss, blue in-flight)", () =>
+  (SRC.includes(".home-warn.soft{border-color:var(--accent-glow);border-left-color:var(--accent);background:var(--brand-soft)}")
+   && SRC.includes(".home-warn{display:flex;align-items:flex-start;gap:10px")
+   && SRC.includes("border-left:3px solid var(--danger)")) || "css missing");
+ev("image health: the audit runs after a pull and after signing out, and once at boot", () =>
+  (/await pushMissingImages\(true\);[^\n]*\n\s*try \{ await runImageHealthAudit\(\); \} catch\(_\)\{\}/.test(SRC)
+   && /IMG_ABSENT\.clear\(\);\n  \/\* signed out/.test(SRC)
+   && SRC.includes("setTimeout(() => { try { runImageHealthAudit(); } catch(_){} }, 2500);"))
+  || "hooks missing");
+ev("image health: a genuine 404 is remembered so the next render does not re-ask", () =>
+  SRC.includes("var IMG_ABSENT = new Set();") && SRC.includes("if (!got) IMG_ABSENT.add(id);")
+  || "no absent memo");
+
+/* ---------- 13. persistence: what survives a reload, and a sign-out ----------
+   "My notes disappeared" has three separate causes and one contract: whatever is
+   on this device must still be there after a refresh, after the tab is killed
+   mid-sentence, and after signing out. These gates drop every in-memory copy and
+   re-run the app's own boot sequence, so only durable storage can answer. */
+const RELOAD = `
+  NOTES_STORE = { v: 1, current: "", notes: [] };
+  curNote = null; IMG_MAP.clear(); _homeCache = null; _homeCacheKey = null;
+  lastNotesRaw = null; lastWrittenValue = null; committedBase = ""; HIST_STORE = {};
+  initNotes();
+  HIST_STORE = loadHistoryStore();
+  committedBase = editor.value;
+  await imgReloadForProfile();
+  try { await imgEnsure(imgIdsIn(editor.value)); } catch(_){}
+  renderNotesList();`;
+
+const persistRun = await W(`(async function(){
+  var wasOn = CLOUD_ON, wasUser = CLOUD_USER, wasProfile = PROFILE, wasSB = SB;
+  var out = {};
+  /* start from a clean device workspace */
+  setProfile("");                 // the device workspace, before anybody signs in
+  curNote = null;
+  NOTES_STORE = { v: 1, current: "", notes: [] };
+  lastNotesRaw = "";
+  try { lsSet(HOME_KEY, JSON.stringify({ v: 1, folders: [], folderOf: {} })); } catch(_){}
+  _homeCache = null; _homeCacheKey = null;
+  IMG_MAP.clear(); IMG_ABSENT.clear(); IMG_HEALTH = null; IMG_UPLOADS.clear();
+  /* plant the sheet the app itself plants for a new workspace: signing in seeds
+     the account with its own copy, so the sign-out copy has something to dedupe
+     against (and a mutant that drops the dedupe shows up as two identical sheets) */
+  var sheet = makeNote(deriveTitle(SAMPLE), SAMPLE);
+  NOTES_STORE.notes.push(sheet); NOTES_STORE.current = sheet.id;
+  editor.value = sheet.content; committedBase = sheet.content; saveNotesStore();
+  var deviceSamples = NOTES_STORE.notes.filter(function(n){ return n.content === SAMPLE; }).length;
+
+  /* --- a note, a folder, a picture, all written by hand --- */
+  createNote(); curNote.title = "Device note"; curNote.content = "# Device note";
+  editor.value = curNote.content; saveNotesStore();
+  var maths = createFolder("Maths"); setNoteFolder(curNote.id, maths);
+  await imgPut("pic-1", "${TINY}");
+  curNote.content = curNote.content + String.fromCharCode(10) + "![pic](gnote-img:pic-1)";
+  editor.value = curNote.content; saveNotesStore();
+  flushEverything();
+  var durableNotes = lsGet(LS_NOTES), durableHome = lsGet(HOME_KEY);
+  ${RELOAD}
+  var st = homeState();
+  var back = NOTES_STORE.notes.find(function(n){ return n.title === "Device note"; });
+  out.reload = { storedNote: /Device note/.test(durableNotes || ""),
+    storedFolder: /Maths/.test(durableHome || ""),
+    note: !!back,
+    content: back ? /gnote-img:pic-1/.test(back.content) : false,
+    filed: back ? st.folderOf[back.id] === maths : false,
+    image: IMG_MAP.has("pic-1"),
+    editor: /Device note/.test(editor.value),
+    count: NOTES_STORE.notes.length };
+
+  /* --- sign in, write there, sign out --- */
+  CLOUD_ON = true; CLOUD_USER = { id: "u-p1", email: "p@e.com", name: "P", avatar: "" };
+  setProfile("u-p1"); reloadForProfile();
+  var fakeRow = { maybeSingle: async function(){ return { data: null, error: null }; },
+                  single: async function(){ return { data: null, error: null }; },
+                  then: undefined };
+  var fakeQuery = { eq: function(){ return fakeRow; }, maybeSingle: fakeRow.maybeSingle,
+                    single: fakeRow.single };
+  var fakeTable = { select: function(){ return fakeQuery; }, insert: function(){ return fakeQuery; },
+                    upsert: function(){ return fakeQuery; }, update: function(){ return fakeQuery; },
+                    delete: function(){ return fakeQuery; } };
+  SB = { auth: { signOut: async function(){ return { error: null }; } },
+    from: function(){ return fakeTable; },
+    storage: { from: function(){ return {
+      download: async function(){ return { data: null, error: { message: "404" } }; } }; } } };
+  createNote(); curNote.title = "Cloud note";
+  curNote.content = "# Cloud note" + String.fromCharCode(10) + "written while signed in";
+  editor.value = curNote.content; saveNotesStore();
+  var box = createFolder("Box"); setNoteFolder(curNote.id, box);
+  await imgPut("pic-2", "${TINY}");
+  curNote.content = curNote.content + String.fromCharCode(10) + "![two](gnote-img:pic-2)";
+  editor.value = curNote.content; saveNotesStore();
+  flushEverything();
+  out.scoped = { accountKeyHasIt: /Cloud note/.test(lsGet(LS_NOTES) || ""),
+    deviceKeyHasIt: /Cloud note/.test(readRawKey(LS_NOTES, "") || ""),
+    keyIsNamespaced: /::u-p1$/.test(nsKey(LS_NOTES)) };
+  document.getElementById("toast").textContent = "";
+  await cloudSignOut();
+  out.onSignOut = { titles: NOTES_STORE.notes.map(function(n){ return n.title; }),
+    profile: PROFILE, toast: document.getElementById("toast").textContent };
+  ${RELOAD}
+  st = homeState();
+  var cloud = NOTES_STORE.notes.find(function(n){ return n.title === "Cloud note"; });
+  out.deviceSamples = deviceSamples;
+  out.afterReload = { cloud: !!cloud,
+    content: cloud ? /written while signed in/.test(cloud.content) : false,
+    folders: st.folders.map(function(f){ return f.name; }).sort(),
+    filed: cloud ? st.folderOf[cloud.id] === (st.folders.find(function(f){ return f.name === "Box"; }) || {}).id : false,
+    pic1: IMG_MAP.has("pic-1"), pic2: IMG_MAP.has("pic-2"),
+    samples: NOTES_STORE.notes.filter(function(n){ return n.content === SAMPLE; }).length };
+
+  /* --- typed a second before the tab died: the throttled store never saw it --- */
+  var open = NOTES_STORE.notes.find(function(n){ return n.title === "Cloud note"; });
+  switchToNote(open.id);
+  var tail = "typed a second before the tab died";
+  editor.value = editor.value + String.fromCharCode(10) + tail;
+  editor.dispatchEvent(new Event("input", { bubbles: true }));
+  out.unflushed = { mirrorHadIt: new RegExp(tail).test(String(lsGet(LS_CONTENT) || "")),
+    storeHadIt: new RegExp(tail).test(String(lsGet(LS_NOTES) || "")) };
+  ${RELOAD}
+  var cur = NOTES_STORE.notes.find(function(n){ return n.id === NOTES_STORE.current; });
+  out.unflushed.editorBack = new RegExp(tail).test(editor.value);
+  out.unflushed.noteBack = cur ? new RegExp(tail).test(cur.content) : false;
+
+  SB = wasSB; CLOUD_ON = wasOn; CLOUD_USER = wasUser; setProfile(wasProfile);
+  reloadForProfile();
+  return out;
+})()`);
+
+ev("persistence: the notes are in storage, and a reload reads them back", () =>
+  (persistRun.reload.storedNote === true && persistRun.reload.note === true
+   && persistRun.reload.content === true) || JSON.stringify(persistRun.reload));
+ev("persistence: a reload keeps the folder and which note is inside it", () =>
+  (persistRun.reload.storedFolder === true && persistRun.reload.filed === true)
+  || JSON.stringify(persistRun.reload));
+ev("persistence: a reload brings the picture bytes back with the note", () =>
+  persistRun.reload.image === true || JSON.stringify(persistRun.reload));
+ev("persistence: a reload reopens the note that was on screen", () =>
+  persistRun.reload.editor === true || JSON.stringify(persistRun.reload));
+ev("persistence: while signed in, the account's notes live under its own key", () =>
+  (persistRun.scoped.accountKeyHasIt === true && persistRun.scoped.deviceKeyHasIt === false
+   && persistRun.scoped.keyIsNamespaced === true) || JSON.stringify(persistRun.scoped));
+ev("persistence: signing out leaves the account's notes beside the device's own", () =>
+  (persistRun.onSignOut.titles.indexOf("Cloud note") !== -1
+   && persistRun.onSignOut.titles.indexOf("Device note") !== -1
+   && persistRun.onSignOut.profile === ""
+   && persistRun.afterReload.cloud === true
+   && persistRun.afterReload.content === true) || JSON.stringify(persistRun));
+ev("persistence: signing out merges the folders instead of dropping them", () =>
+  (persistRun.afterReload.folders.join() === "Box,Maths"
+   && persistRun.afterReload.filed === true) || JSON.stringify(persistRun.afterReload));
+ev("persistence: signing out brings the account's pictures back to the device", () =>
+  (persistRun.afterReload.pic1 === true && persistRun.afterReload.pic2 === true)
+  || JSON.stringify(persistRun.afterReload));
+ev("persistence: signing out never duplicates the built-in sample sheet", () =>
+  (persistRun.deviceSamples === 1 && persistRun.afterReload.samples === 1)
+  || JSON.stringify({ device: persistRun.deviceSamples, after: persistRun.afterReload.samples }));
+ev("persistence: the sign-out toast says where the notes went", () =>
+  /Signed out of p@e\.com\. The notes stay on this device, and in the cloud\./.test(persistRun.onSignOut.toast)
+  || JSON.stringify(persistRun.onSignOut.toast));
+ev("persistence: text typed a second before the tab died is still there", () =>
+  (persistRun.unflushed.mirrorHadIt === true && persistRun.unflushed.storeHadIt === false
+   && persistRun.unflushed.editorBack === true && persistRun.unflushed.noteBack === true)
+  || JSON.stringify(persistRun.unflushed));
+ev("persistence: every key that belongs to a person is namespaced by account", () =>
+  W(`["cs-studio:content:v1","cs-studio:notes:v1","cs-studio:history:v1","cs-studio:images:v1",
+     "cs-studio:home:v1","cs-studio:trash:v1","cs-studio:readprefs:v1"].every(function(k){
+       return ACCOUNT_SCOPED.has(k); })`) === true);
+ev("persistence: the sign-out copy runs before the profile switches", () =>
+  /async function cloudSignOut\(\)\{[\s\S]{0,240}?await keepWorkOnSignOut\(\);[\s\S]{0,600}?setProfile\(""\);/.test(SRC)
+  || "order changed");
+
 clearTimeout(killer);
 console.log(out.join("\n"));
 console.log(`\nunexpected errors: ${errors.length}`);

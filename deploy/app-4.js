@@ -1,182 +1,3 @@
-    let hit = b;
-    if (lineStamp != null){
-      const byLine = blocks.find(x => x.line === Number(lineStamp));
-      if (byLine) hit = byLine;
-    } else {
-      const want = norm(el.textContent).slice(0, 28);
-      if (want && norm(hit.text).indexOf(want) !== 0 && !el.querySelector("img,iframe,svg")){
-        const ahead = blocks.slice(bi, bi + 4).findIndex(x => norm(x.text).indexOf(want) === 0);
-        if (ahead > 0){ bi += ahead; hit = blocks[bi]; }
-      }
-    }
-    el.setAttribute("data-blk-start", String(hit.start));
-    el.setAttribute("data-blk-end", String(hit.end));
-    el.setAttribute("data-blk-line", String(hit.line));
-    if (hit !== b) bi = blocks.indexOf(hit);
-    bi++; done++;
-  });
-  return done;
-}
-/* Geometry of the stamped blocks inside one scroller, in document order. */
-function anchorItems(scroller, root){
-  if (!scroller || !root || !root.children) return [];
-  let base = 0;
-  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
-  const top = scroller.scrollTop || 0;
-  return Array.from(root.children)
-    .filter(el => el.getAttribute && el.getAttribute("data-blk-start") != null)
-    .map(el => {
-      let r = { top: 0, height: 0 };
-      try { r = el.getBoundingClientRect(); } catch(_){}
-      return { top: (r.top || 0) - base + top, height: r.height || 0,
-               start: Number(el.getAttribute("data-blk-start")),
-               end: Number(el.getAttribute("data-blk-end")) };
-    })
-    .filter(it => Number.isFinite(it.start));
-}
-/* The first block still on screen. Pure so it can be tested without a browser. */
-function pickAnchor(items, viewportTop){
-  const list = Array.isArray(items) ? items : [];
-  if (!list.length) return null;
-  const at = Number(viewportTop) || 0, tol = 6;
-  for (const it of list) if ((it.top || 0) + (it.height || 0) > at + tol) return it;
-  return list[list.length - 1];
-}
-function anchorOffsetOf(scroller, root){
-  const items = anchorItems(scroller, root);
-  if (!items.length) return null;
-  const hit = pickAnchor(items, scroller ? scroller.scrollTop || 0 : 0);
-  return hit ? hit.start : null;
-}
-/* Land a scroller on a source offset. Never moves when the offset cannot be
-   mapped, so a failed lookup keeps the reader where they were. */
-function scrollToOffset(scroller, root, offset){
-  if (!scroller || !root || offset == null) return false;
-  const kids = Array.from(root.children || []);
-  const el = kids.find(e => Number(e.getAttribute("data-blk-start")) === Number(offset))
-    || kids.find(e => {
-         const s = Number(e.getAttribute("data-blk-start")), x = Number(e.getAttribute("data-blk-end"));
-         return Number.isFinite(s) && s <= Number(offset) && Number(offset) <= x;
-       });
-  if (!el) return false;
-  let base = 0, top = 0;
-  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
-  try { top = el.getBoundingClientRect().top || 0; } catch(_){}
-  const y = Math.max(0, top - base + (scroller.scrollTop || 0) - 6);
-  try { scroller.scrollTop = y; } catch(_){ return false; }
-  return true;
-}
-/* Where a character offset sits inside a wrapping textarea, measured with a mirror
-   (a textarea has no line-index to pixel mapping of its own). */
-function caretPixelTop(ta, offset){
-  if (!ta) return 0;
-  let mirror = document.getElementById("re-mirror");
-  if (!mirror){
-    mirror = document.createElement("div");
-    mirror.id = "re-mirror";
-    mirror.setAttribute("aria-hidden", "true");
-    mirror.style.cssText = "position:absolute;top:-9999px;left:-9999px;visibility:hidden;white-space:pre-wrap;word-break:break-word;pointer-events:none";
-    document.body.appendChild(mirror);
-  }
-  try {
-    const cs = window.getComputedStyle(ta);
-    ["fontFamily","fontSize","fontWeight","fontStyle","lineHeight","letterSpacing","paddingTop","paddingRight","paddingBottom","paddingLeft","borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth","tabSize"].forEach(k => {
-      try { mirror.style[k] = cs[k]; } catch(_){}
-    });
-    mirror.style.width = (ta.clientWidth || 600) + "px";
-    const value = String(ta.value || "");
-    const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
-    mirror.textContent = value.slice(0, at);
-    const mark = document.createElement("span");
-    mark.textContent = value.slice(at) || ".";
-    mirror.appendChild(mark);
-    return Math.max(0, mark.offsetTop || 0);
-  } catch(_){ return 0; }
-}
-/* The toolbar's status group: which section is open, and how long the note is.
-   Uni.note counts reading time at 180 words a minute, and so do we. */
-function paintEditStats(){
-  const secEl = $("#re-stat-section"), wordEl = $("#re-stat-words");
-  const ta = $("#re-input");
-  const text = ta ? String(ta.value || "") : String((curNote && curNote.content) || "");
-  if (secEl){
-    const many = READ_SECTIONS.length > 1;
-    const sec = currentSection();
-    secEl.textContent = many && sec ? sec.text : "Whole note";
-    secEl.classList.toggle("strong", !!(many && sec));
-    secEl.title = many && sec
-      ? "Editing section " + (SECTION_INDEX + 1) + " of " + READ_SECTIONS.length + ": " + sec.text
-      : "This note has no sections yet - add a heading with # to split it";
-  }
-  if (wordEl){
-    const words = String(text).replace(/[#>*_`~\-\[\]()!]/g, " ").split(/\s+/).filter(Boolean).length;
-    const mins = Math.max(1, Math.ceil(words / 180));
-    wordEl.textContent = words.toLocaleString() + (words === 1 ? " word" : " words") + " · " +
-      mins + " min read";
-    wordEl.title = words.toLocaleString() + " words, about " + mins + " minute" + (mins === 1 ? "" : "s") + " to read";
-  }
-}
-/* Put the caret on a source offset and bring it to the top of the textarea. */
-function placeCaretAt(ta, offset){
-  if (!ta) return false;
-  const value = String(ta.value || "");
-  const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
-  try { ta.setSelectionRange(at, at); } catch(_){}
-  const y = caretPixelTop(ta, at);
-  if (y > 0){ try { ta.scrollTop = Math.max(0, y - 8); } catch(_){} }
-  return true;
-}
-/* ===================================================================
- * Sections: one note, split at the heading level it actually uses
- * ---------------------------------------------------------------------
- * Uni.note treats a note as a set of sections - "one page, as long as you
- * want". Here the note stays ONE markdown string, because the desk, the PDF
- * export, the cloud sync, undo and the multi-tab merge all work on that string
- * and none of them need to know about sections. The sections are DERIVED from
- * the headings every time they are asked for: H1 splits the note when the note
- * uses H1s, otherwise H2 splits it, and a note with neither is a single
- * section. Nothing is stored, so nothing can disagree with the note.
- * =================================================================== */
-var READ_SECTIONS = [];      // [{index,level,text,line,start,end,blockStart,headings[]}]
-var SECTION_INDEX = 0;       // the section the reader is on
-var SECTION_LEVEL = 0;       // 0 = the note has no split headings at all
-var READ_OUTLINE_OPEN = false;
-
-/* Every heading in the source, with its character offset. Fence-aware, and it
-   understands setext headings too, so a heading inside a code block never
-   becomes a section. */
-function mdHeadings(md){
-  const src = String(md == null ? "" : md);
-  const lines = src.split("\n");
-  const out = [];
-  let offset = 0, fence = null;
-  for (let i = 0; i < lines.length; i++){
-    const line = lines[i];
-    if (fence){ if (line.trim().startsWith(fence)) fence = null; }
-    else {
-      const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
-      if (f) fence = f[1];
-      else {
-        const atx = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
-        if (atx){
-          out.push({ level: atx[1].length,
-                     text: atx[2].replace(/\s+#*\s*$/, "").trim(),
-                     line: i, offset });
-        } else if (i + 1 < lines.length && line.trim()
-                   && !/^\s{0,3}([-*+]|\d+\.)\s/.test(line)
-                   && /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1])){
-          out.push({ level: lines[i + 1].trim().charAt(0) === "=" ? 1 : 2,
-                     text: line.trim(), line: i, offset });
-        }
-      }
-    }
-    offset += line.length + 1;
-  }
-  return out;
-}
-/* Derive the section list. Pure: same markdown in, same sections out. */
-function parseSections(md, fallbackTitle){
-  const src = String(md == null ? "" : md);
   const hs = mdHeadings(src);
   const level = hs.some(h => h.level === 1) ? 1 : (hs.some(h => h.level === 2) ? 2 : 0);
   const blocks = mdBlocks(src);
@@ -691,6 +512,25 @@ function initUniMerge(){
     newFolder.dataset.wired = "1";
     /* a folder created while you are inside one is created inside it */
     newFolder.addEventListener("click", () => openFolderDlg("create", homeFolderFilter || ""));
+    /* Import belongs on Home too: that is where you are standing in a folder, and
+       an import aimed at a folder has to be reachable from there. */
+    const homeImport = document.getElementById("btn-home-import");
+    if (homeImport && !homeImport.dataset.wired){
+      homeImport.dataset.wired = "1";
+      homeImport.addEventListener("click", () => {
+        const f = $("#file-md"); if (f){ try { f.click(); } catch(_){} }
+      });
+    }
+  }
+  const imgRetry = $("#btn-img-retry");
+  if (imgRetry && !imgRetry.dataset.wired){
+    imgRetry.dataset.wired = "1";
+    imgRetry.addEventListener("click", () => { retryImageSync(); });
+  }
+  const imgClose = $("#btn-img-warn-close");
+  if (imgClose && !imgClose.dataset.wired){
+    imgClose.dataset.wired = "1";
+    imgClose.addEventListener("click", () => { const b = $("#home-img-warn"); if (b) b.hidden = true; });
   }
   const trashBtn = $("#btn-home-trash");
   if (trashBtn && !trashBtn.dataset.wired){
@@ -1705,6 +1545,7 @@ function paintExportPop(){
   hint.textContent = what + " - " + wc.words.toLocaleString() + " words, about " +
     Math.max(1, Math.round(wc.chars / 1024)) + " KB - written as " +
     safeFileName(EXPORT_SCOPE === "vault" ? "gnote-vault" : what, "export") + ext;
+  try { paintDriveRow(); } catch(_){}
 }
 function wireExportPop(){
   const scope = $("#ex-scope"), fmt = $("#ex-format"), go = $("#ex-go");
@@ -1732,6 +1573,281 @@ function wireExportPop(){
       await runExport(sc, fm);
     });
   }
+  const drive = $("#ex-drive");
+  if (drive && !drive.dataset.popWired){
+    drive.dataset.popWired = "1";
+    drive.addEventListener("click", () => {
+      if (!DRIVE.clientId){ openDriveDlg(); return; }
+      const sc = EXPORT_SCOPE, fm = EXPORT_FORMAT;
+      runDriveExport(sc, fm);                 // the popover stays open: it reports what happened
+    });
+  }
+}
+
+/* ===================================================================
+ * Google Drive: save the export you just chose straight into your Drive
+ * ---------------------------------------------------------------------
+ * Deliberately independent of the note-sync account. Notes sync to the app's own
+ * Supabase project; Drive is the reader's own storage, so it uses Google's own
+ * OAuth with the narrowest scope that works - drive.file, which can create a file
+ * and then see only the files this client created. Nothing is stored here except
+ * the owner's client ID (a public identifier): the access token lives in memory
+ * for its hour and is never written to localStorage.
+ * Setup is one paste of a client ID, because a static site cannot hold a secret
+ * and Google requires the origin to be listed on the client.
+ * =================================================================== */
+const LS_DRIVE = "cs-studio:gdrive:v1";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const GIS_SRC = "https://accounts.google.com/gsi/client";
+const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart";
+let DRIVE = { clientId: "", token: "", expires: 0, last: null };
+let gisLoad = null;
+function loadDriveCfg(){
+  try {
+    const raw = JSON.parse(lsGet(LS_DRIVE) || "null");
+    DRIVE.clientId = raw && typeof raw.clientId === "string" ? raw.clientId.trim() : "";
+  } catch(_){ DRIVE.clientId = ""; }
+  return DRIVE.clientId;
+}
+function saveDriveCfg(){
+  try { lsSet(LS_DRIVE, JSON.stringify({ clientId: DRIVE.clientId }), false); } catch(_){}
+}
+function driveConnected(){
+  return !!(DRIVE.token && Date.now() < DRIVE.expires - 30000);
+}
+function loadGis(){
+  if (window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve(true);
+  if (gisLoad) return gisLoad;
+  gisLoad = new Promise((resolve, reject) => {
+    let done = false;
+    const ok = () => !!(window.google && window.google.accounts && window.google.accounts.oauth2);
+    const s = document.createElement("script");
+    s.src = GIS_SRC; s.async = true;
+    s.onload = () => { done = true; ok() ? resolve(true) : reject(new Error("gis unavailable")); };
+    s.onerror = () => { done = true; gisLoad = null; reject(new Error("gis script failed to load")); };
+    document.head.appendChild(s);
+    setTimeout(() => {
+      if (done) return;
+      if (ok()){ resolve(true); return; }
+      gisLoad = null; reject(new Error("gis timeout"));
+    }, 12000);
+  });
+  return gisLoad;
+}
+/* One call to Google's token client. `consent` forces the account chooser, which
+   is what a silent renewal that came back "interaction_required" needs. */
+function driveRequestToken(consent){
+  return new Promise((resolve, reject) => {
+    try {
+      const tc = window.google.accounts.oauth2.initTokenClient({
+        client_id: DRIVE.clientId,
+        scope: DRIVE_SCOPE,
+        callback: resp => {
+          if (resp && resp.access_token){
+            DRIVE.token = String(resp.access_token);
+            DRIVE.expires = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+            resolve(DRIVE.token);
+          } else reject(new Error((resp && resp.error) || "access_denied"));
+        },
+        error_callback: err => reject(new Error((err && err.type) || "popup_failed")),
+      });
+      tc.requestAccessToken({ prompt: consent ? "consent" : "" });
+    } catch(e){ reject(e); }
+  });
+}
+async function driveEnsureToken(){
+  if (driveConnected()) return true;
+  await loadGis();
+  try { return await driveRequestToken(false); }
+  catch(e){
+    /* an expired session is not a failure - ask once, properly */
+    if (/interaction_required|access_denied|invalid_request/i.test(String((e && e.message) || e)))
+      return await driveRequestToken(true);
+    throw e;
+  }
+}
+function driveHttpError(status, body){
+  const why = body && body.error ? (body.error.message || body.error.status || "") : "";
+  const e = new Error(status + (why ? " " + why : ""));
+  e.status = status;
+  return e;
+}
+/* The multipart body Drive's upload endpoint expects: a JSON part with the name
+   and type, then the file itself. Built as text so it works in every browser. */
+function driveMultipart(name, mime, text){
+  const boundary = "gnote" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  const meta = JSON.stringify({ name: String(name).slice(0, 200), mimeType: mime || "text/plain" });
+  const body = "--" + boundary + "\r\n" +
+    "Content-Type: application/json; charset=UTF-8\r\n\r\n" + meta + "\r\n" +
+    "--" + boundary + "\r\n" +
+    "Content-Type: " + (mime || "text/plain") + "\r\n\r\n" + text + "\r\n" +
+    "--" + boundary + "--";
+  return { boundary, body };
+}
+async function driveSave(name, mime, text){
+  const { boundary, body } = driveMultipart(name, mime, text);
+  let r;
+  try {
+    r = await fetch(DRIVE_UPLOAD, {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + DRIVE.token,
+        "Content-Type": "multipart/related; boundary=" + boundary,
+      },
+      body,
+    });
+  } catch(e){ throw new Error("Failed to fetch"); }
+  let json = null;
+  try { json = await r.json(); } catch(_){ json = null; }
+  if (!r.ok || !json || json.error) throw driveHttpError(r.status || 0, json);
+  return {
+    id: String(json.id || ""),
+    name: String(json.name || name),
+    link: String(json.webViewLink || (json.id ? "https://drive.google.com/file/d/" + json.id + "/view" : "")),
+  };
+}
+function friendlyDriveError(e){
+  const m = String((e && (e.message || e)) || "");
+  if (/popup_closed|user_logged_out/i.test(m)) return "Google sign-in was closed. Nothing was saved.";
+  if (/access_denied/i.test(m)) return "Google sign-in was declined. Nothing was saved.";
+  if (/popup_failed|interaction_required|gis|Failed to fetch|NetworkError/i.test(m))
+    return "Google could not be reached for sign-in. Allow pop-ups, check the connection, then try again.";
+  if (/origin_mismatch/i.test(m))
+    return "This address is not on the client ID's authorised origins. Add " + location.origin + " in the Google Cloud console.";
+  if (/invalid_client|unauthorized_client/i.test(m))
+    return "Google did not accept that client ID. Check it is a Web application client for this project.";
+  if (/^401|invalid_credentials|Invalid Credentials/i.test(m))
+    return "The Drive permission expired. Choose Save to Google Drive again to renew it.";
+  if (/^403|accessNotConfigured|Daily Limit/i.test(m))
+    return "Drive refused the save. The Google Drive API must be enabled for that client ID's project.";
+  if (/^404/i.test(m)) return "Drive's upload address was not found.";
+  if (/^413/i.test(m)) return "That export is too large for a single Drive upload.";
+  if (/^5\d\d/i.test(m)) return "Google Drive is having a moment. Try again in a minute.";
+  return m || "Drive could not save that file.";
+}
+/* Errors go where the reader is looking: the setup card when it is open,
+   otherwise the export popover's own status line. */
+function driveNote(msg){
+  const err = $("#drive-err");
+  if (popIsOpen("drivedlg") && err){
+    err.textContent = msg || "";
+    err.hidden = !msg;
+    return;
+  }
+  const hint = $("#ex-hint");
+  if (hint && msg) hint.textContent = msg;
+}
+function driveButtonLabel(){
+  return DRIVE.clientId ? "Save to Google Drive" : "Set up Google Drive";
+}
+function paintDriveRow(){
+  const btn = $("#ex-drive");
+  if (btn && !btn.disabled) btn.textContent = driveButtonLabel();
+  const link = $("#ex-drive-link");
+  if (!link) return;
+  const last = DRIVE.last;
+  if (!last || !last.link){ link.hidden = true; return; }
+  link.hidden = false;
+  link.href = last.link;
+  link.textContent = "Open " + last.name + " in Google Drive";
+}
+async function runDriveExport(scope, format){
+  const btn = $("#ex-drive");
+  if (!DRIVE.clientId){ openDriveDlg(); return false; }
+  if (btn) btn.disabled = true;
+  try {
+    const built = await buildExport(scope, format);
+    if (built.error){ driveNote(built.error); try { toast(built.error); } catch(_){} return false; }
+    if (btn) btn.textContent = "Connecting\u2026";
+    try { await driveEnsureToken(); }
+    catch(e){ driveNote(friendlyDriveError(e)); return false; }
+    if (btn) btn.textContent = "Saving\u2026";
+    let file = null;
+    try { file = await driveSave(built.name, built.mime, built.text); }
+    catch(e){
+      /* exactly one silent retry: an hour-old token expires mid-session */
+      DRIVE.token = ""; DRIVE.expires = 0;
+      try {
+        await driveEnsureToken();
+        file = await driveSave(built.name, built.mime, built.text);
+      } catch(e2){ driveNote(friendlyDriveError(e2)); return false; }
+    }
+    DRIVE.last = { name: file.name, link: file.link, at: Date.now() };
+    paintDriveRow();
+    driveNote("");
+    const hint = $("#ex-hint");
+    if (hint) hint.textContent = "Saved " + built.label + " to Google Drive as " + file.name + ".";
+    try { toast("Saved to Google Drive as " + file.name + "."); } catch(_){}
+    return true;
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = driveButtonLabel(); }
+  }
+}
+function validClientId(v){
+  return /^[0-9a-zA-Z-]+\.apps\.googleusercontent\.com$/.test(String(v || "").trim());
+}
+function wireDriveDlg(){
+  const dlg = $("#drivedlg");
+  if (!dlg || dlg.dataset.wired) return;
+  dlg.dataset.wired = "1";
+  const input = $("#drive-client"), save = $("#drive-save"), close = $("#drive-close"),
+        forget = $("#drive-forget"), origin = $("#drive-origin");
+  if (origin) origin.textContent = location.origin;
+  if (close) close.addEventListener("click", () => { popClose("drivedlg"); driveNote(""); });
+  if (forget) forget.addEventListener("click", () => {
+    DRIVE.clientId = ""; DRIVE.token = ""; DRIVE.expires = 0;
+    saveDriveCfg();
+    if (input) input.value = "";
+    paintDriveRow();
+    const who = $("#drive-who"); if (who){ who.hidden = true; who.textContent = ""; }
+    forget.hidden = true;
+    driveNote("");
+    try { toast("Google Drive is no longer set up on this browser."); } catch(_){}
+  });
+  if (save) save.addEventListener("click", async () => {
+    const v = input ? String(input.value || "").trim() : "";
+    if (!v){ driveNote("Paste the client ID from the Google Cloud console."); return; }
+    if (!validClientId(v)){
+      driveNote("That does not look like a client ID. It ends in .apps.googleusercontent.com.");
+      return;
+    }
+    DRIVE.clientId = v;
+    saveDriveCfg();
+    paintDriveRow();
+    save.disabled = true; save.textContent = "Connecting\u2026";
+    try {
+      await driveEnsureToken();
+      driveNote("");
+      popClose("drivedlg");
+      try { toast("Google Drive is connected. Exports can now be saved there."); } catch(_){}
+    } catch(e){
+      driveNote(friendlyDriveError(e));
+      /* the client ID is kept: the paste was right, the connection was not */
+    } finally {
+      save.disabled = false; save.textContent = "Save and connect";
+      paintDriveRow();
+    }
+  });
+}
+function openDriveDlg(lede){
+  wireDriveDlg();
+  const input = $("#drive-client"), forget = $("#drive-forget"), who = $("#drive-who"),
+        origin = $("#drive-origin"), l = $("#drive-lede");
+  if (origin) origin.textContent = location.origin;
+  if (input) input.value = DRIVE.clientId || "";
+  if (forget) forget.hidden = !DRIVE.clientId;
+  if (l && lede) l.textContent = lede;
+  if (who){
+    if (DRIVE.clientId){
+      who.hidden = false;
+      who.textContent = driveConnected()
+        ? "Connected for this hour. Saving an export renews the permission automatically."
+        : "Client ID saved. The next save asks Google to sign you in.";
+    } else { who.hidden = true; who.textContent = ""; }
+  }
+  driveNote("");
+  popOpen("drivedlg");
+  try { if (input && input.focus) input.focus(); } catch(_){}
 }
 
 /* ===================================================================
@@ -1980,7 +2096,26 @@ function planFromPayload(payload, plan, stem){
 }
 /* Commit a plan. Notes are added to the library, folders to Home, and the first
    note opens in the editor so the reader sees what arrived. */
-async function applyImport(plan){
+/* Where imported notes land. A file that carries its own folders decides for
+   itself; anything without one goes into the folder Home is showing, exactly as
+   "New note" already does. Without that rule an import done from inside a folder
+   looks like it did nothing: the note is filed at the top level, and the list on
+   screen is filtered to the folder you are standing in. */
+function importDestination(opts){
+  const o = opts || {};
+  let wanted = o.folderId;
+  if (wanted === undefined || wanted === null){
+    /* the folder Home is showing - but only while Home is really on screen.
+       homeFolderFilter outlives the view, so without this a desk import lands in
+       whatever folder was last visited on Home, which looks like the app filing
+       notes behind the reader's back. */
+    try { wanted = homeIsOpen() ? (homeFolderFilter || "") : ""; } catch(_){ wanted = ""; }
+  }
+  const id = String(wanted || "");
+  if (!id) return "";
+  try { return folderById(id) ? id : ""; } catch(_){ return ""; }
+}
+async function applyImport(plan, opts){
   if (!plan || !plan.ok || !plan.notes.length) return false;
   if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
   /* stored images: an imported data URL becomes a stored tag, exactly as a paste
@@ -1988,9 +2123,14 @@ async function applyImport(plan){
   for (const n of plan.notes){
     try { n.content = await extractInlineImages(String(n.content || "")); } catch(_){}
   }
+  const dest = importDestination(opts);
   const st = homeState();
-  const addedFolders = (plan.folders || []).map(f => ({ id: f.id, name: f.name, parentId: f.parentId || null,
-    order: (st.folders.length ? Math.max.apply(null, st.folders.map(x => x.order || 0)) + 1 : 0) }));
+  /* every imported folder gets its own order value: one shared value left them
+     tied, so their sequence in the tree depended on nothing at all */
+  let nextOrder = st.folders.length ? Math.max.apply(null, st.folders.map(x => x.order || 0)) + 1 : 0;
+  const addedFolders = (plan.folders || []).map(f => ({ id: f.id, name: f.name,
+    /* an imported tree keeps its own shape; only its roots join the folder here */
+    parentId: f.parentId || dest || null, order: nextOrder++ }));
   if (addedFolders.length) saveHome({ folders: st.folders.concat(addedFolders) });
   const now = Date.now();
   const made = plan.notes.map((n, i) => ({
@@ -1999,11 +2139,13 @@ async function applyImport(plan){
   }));
   NOTES_STORE.notes = NOTES_STORE.notes.concat(made);
   const folderOf = Object.assign({}, homeState().folderOf);
-  plan.notes.forEach(n => { if (n.folderId) folderOf[n.id] = n.folderId; });
+  plan.notes.forEach(n => { const fid = n.folderId || dest; if (fid) folderOf[n.id] = fid; });
   saveHome({ folderOf });
   saveNotesStore();
   const first = made[0];
-  if (first){
+  /* Stay on Home when the import was aimed at a folder: opening the desk hides
+     the very thing that just arrived, which reads as "the import failed". */
+  if (first && !(dest && homeIsOpen())){
     try { switchToNote(first.id); } catch(_){}
   }
   try { uniCall("schedulePush"); } catch(_){}
@@ -2012,7 +2154,8 @@ async function applyImport(plan){
     const bits = [];
     bits.push(made.length + (made.length === 1 ? " note" : " notes"));
     if (addedFolders.length) bits.push(addedFolders.length + (addedFolders.length === 1 ? " folder" : " folders"));
-    let msg = "Imported " + bits.join(" and ") + ".";
+    let msg = "Imported " + bits.join(" and ")
+      + (dest ? " into \u201c" + (folderName(dest) || "that folder") + "\u201d." : ".");
     if (plan.warnings && plan.warnings.length) msg += " " + plan.warnings[0];
     toast(msg);
   } catch(_){}
@@ -2030,9 +2173,13 @@ async function handleImportFile(file){
     try { toast(plan.errors[0] || "That file could not be imported."); } catch(_){}
     return false;
   }
-  /* one plain markdown file keeps the old behaviour: it lands in the editor,
-     because that is what "open this file" has always meant here */
-  if (plan.kind === "markdown" && plan.notes.length === 1){
+  /* One plain markdown file lands in the editor only when the editor is what you
+     are looking at. From Home or from Read this used to write into a hidden
+     textarea and appear to do nothing at all, so there it becomes a note instead,
+     filed into the folder Home is showing like any other import. */
+  let deskVisible = true;
+  try { deskVisible = !homeIsOpen() && !readIsOpen(); } catch(_){ deskVisible = true; }
+  if (plan.kind === "markdown" && plan.notes.length === 1 && deskVisible){
     const body = plan.notes[0].content;
     const replaced = !(editor.value || "").trim() || await askConfirm(
       "Replace what is in the editor with this file? Choose Cancel to insert it at the cursor instead.",

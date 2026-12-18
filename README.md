@@ -45,7 +45,9 @@ inside this app's zero-build, Supabase-backed architecture — no React, no seco
   (Google Sans, Source Serif, Lora, Lexend, JetBrains Mono — all bundled, so they work offline) shown as
   Uni.note-style cards with the *quick brown fox* sample and a one-line description, plus Font size /
   Weight / Measure / **Zoom level** sliders, a **storage meter** for this device, **Toggle fullscreen**,
-  **Export this note or one section** and **Import a .md, .json or .html file**. Serif faces get looser
+  **Export this note or one section** — to a file, or straight to **Google Drive** — and
+  **Import a .md, .json or .html file**, which lands in the folder you are standing in rather than
+  silently at the top of Home. Serif faces get looser
   leading, exactly as Uni.note does. Preferences are remembered on the device and apply to every note.
 - **Sections and an outline.** A note is split by its own headings, never by a stored list: `#` makes a
   section when the note has any H1, otherwise `##` does, and the text before the first heading is a section
@@ -102,9 +104,38 @@ Sign in and your notes, images and links follow you to any device. Sign out — 
 - **Conflicts cannot destroy work.** Each write carries the server revision it was based on. If another device moved first, the write affects 0 rows, the newer version wins the note, and your version is kept beside it as a separate `(unsent edits …)` note.
 - **Deletes are tombstones**, so a note deleted on one device does not come back from another.
 - **Images** upload as real bytes to a private `gnote-images/<account>/<id>` storage object; the `![name](gnote-img:…)` tag in the editor is unchanged, and the browser keeps its own cached copy so previews and PDFs stay instant and offline-capable.
+- **Signing out does not empty the desk.** Notes written *while* signed in are copied back into this
+  device's own workspace — same ids, so signing in again merges instead of duplicating — the folders merge
+  exactly the way a pull merges them, and the pictures come with them. What is on this device stays here.
+- **A missing picture is reported honestly, and heals itself first.** Before Home says an image could not be
+  found, it asks this browser and then the cloud bucket: an image that merely fell out of memory is put back
+  silently, one still on its way up is reported as *on the way* in a softer blue, and only a picture that is
+  in neither place is called missing — naming the note that holds it, with a **Retry cloud sync** button.
+  When the bucket cannot be listed, nothing is claimed at all.
 - **Export all / Restore all** (in the Cloud panel) writes a single self-contained `.json` archive of every note and image, and reads one back. Supabase's Free plan has **no automatic backups**, so this is your insurance — and it means you are never locked in.
 
 Free-tier limits worth knowing: **1 GB** of image storage, 5 GB/month of egress, and a project that **pauses after ~7 days of no activity** (the app says so plainly instead of failing silently; press *Resume* in the Supabase dashboard). Full details, the exact schema and the Google OAuth click-sheet are in **`CLOUD.md`**; the reasoning behind these choices is in **`PLAN.md`**.
+
+## Save an export to Google Drive
+
+**Export → Save to Google Drive** puts the export you just chose — one section, one note or everything, in
+Markdown, JSON or a self-contained web page — straight into your own Drive, then offers a link to the file
+it wrote.
+
+- **One-time setup, about two minutes.** A static page cannot hold a secret and Google requires the origin
+  to be listed against the client, so the first click opens a card that asks for an **OAuth client ID** and
+  prints the exact origin to authorise. The click-sheet is in `CLOUD.md` §14. A client ID is a public
+  identifier, not a password.
+- **The narrowest scope that works:** `drive.file` — the app can create a file and then see only the files
+  *it* created. It cannot list, read or touch anything else in your Drive. This permission is separate from
+  the note-sync account: notes sync to Supabase, Drive is yours.
+- **No token is ever stored.** The access token lives in memory for its hour; only the client ID is written
+  to `localStorage`. An expired token is renewed once, silently, in the middle of a save.
+- **Forget it** from the same card: one click removes the client ID and the button returns to
+  *Set up Google Drive*.
+
+`PLAN.md` still stands: Drive is an *export destination*, not a sync backend — it has no revisions, no
+tombstones and no queries, so nothing about cloud sync changed when this button arrived.
 
 ## What you can paste
 
@@ -189,7 +220,9 @@ This uses the browser's print engine, so the PDF has **selectable text, vector-s
 
 **Simplest path — GitHub + Vercel import (recommended):** push this folder's contents to a GitHub repo so that `index.html` and `vendor/` sit at the **repo root**, then import that repo at https://vercel.com/new with **Framework preset: Other** and **empty** build command, output directory, and install command. Vercel serves the static `index.html` directly — there is nothing to build. A complete, copy-paste handoff for anyone (human or AI) doing the GitHub push and Vercel import is in **`GITHUB_HANDOFF_PROMPT.md`**. The `deploy/` bundle and the existing project below are optional alternates.
 
-**The live projects (this repo):** **https://mi-note-taking.vercel.app** (Vercel project **`mi-note-taking`**) and **https://g-note-cloud.vercel.app** (project **`g-note-cloud`**) — both connected to the GitHub repo **`tewodros-abebe-learns/G-exp`** and deployed from branch **`arena/9848f99c-g-exp`**. Zero-build static site: no server, no API routes, no environment variables, no install step. In the Vercel project settings the framework is recorded as *Vite* only because the API requires a non-empty preset for a project's first deployment — the build and install commands are **empty** and the output directory is `.`, so no build ever runs and Vercel simply serves the repo root. Set it to *Other* in the dashboard if you want the label to match.
+**The live projects (this repo):** **https://mi-note-taking.vercel.app** (Vercel project **`mi-note-taking`**) and **https://g-note-cloud.vercel.app** (project **`g-note-cloud`**) — both connected to the GitHub repo **`tewodros-abebe-learns/G-exp`** and deployed from branch **`arena/9848f99c-g-exp`**. Zero-build static site: no server, no API routes, no environment variables, no install step. In the Vercel project settings the framework is recorded as *Vite* only because the API requires a non-empty preset for a project's first deployment — the build and install commands are **empty** and the output directory is `.`, so no build ever runs and Vercel simply serves the repo root. Set it to *Other* in the dashboard if you want the label to match. The React edition of the app (branch
+`arena/526be751-g-exp`) is a separate Vercel project, renamed to **`mix-note`**, so it now serves at
+**https://mix-note.vercel.app** — a rename only: its code, settings and deployment history are unchanged.
 
 `supabase.co` is called directly from the browser, so there is nothing to proxy and no CORS setup: the publishable key in `index.html` plus Row Level Security is the whole access model.
 
@@ -203,7 +236,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
 2. Run the no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (56 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (26 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (93 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (56 checks), `node test_cloud_local.mjs` (91 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (26 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (112 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync across devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
@@ -257,7 +290,7 @@ Two origin-related notes:
     toggles to a real rendered preview, zoom is clamped and applied, the storage meter moves with the data,
     the Export pop-up reaches every scope and format, the toolbar's five groups are all labelled with no
     loose button on the bar, and the cleaned-up copy stays clean.
-  - `test_uninative_jsdom.mjs` — **93 checks** on the Uni.note-native rebuild: the palette token by token
+  - `test_uninative_jsdom.mjs` — **112 checks** on the Uni.note-native rebuild: the palette token by token
     (and that no warm hex or per-component dark-theme fork is left anywhere in the file), the three themes
     propagating from one setting to the chrome, the desk, Read and `<meta name="theme-color">`, the clean
     default page and its five presets, a real player with its start time, print card, gear, resize and
@@ -266,8 +299,12 @@ Two origin-related notes:
     the storage retry lane and its honest `NOT saved` pill, validated folder moves, the account `app_state`
     merge rules, sections derived from the note's own headings, the outline drawer and its scroll spy, a
     full export/import round trip in Markdown, JSON and self-contained HTML, the nested folder tree with
-    its breadcrumbs and guarded move, and a desk that still boots, saves and re-renders after all of it.
-  - `test_cloud_local.mjs` — **63 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
+    its breadcrumbs and guarded move, where an import actually lands (the open folder on Home, the desk
+    when Home is closed, an explicit destination, and never a folder left over from an earlier visit), the
+    Google Drive save (the `drive.file` scope, the multipart upload, the silent token renewal, the friendly
+    failures, and that no token ever reaches storage), and a desk that still boots, saves and re-renders
+    after all of it.
+  - `test_cloud_local.mjs` — **91 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7), the image-health audit (healed from the bucket, an upload still on its way, a bucket that will not list and therefore claims nothing), and persistence — what a reload finds in storage, and what a sign-out leaves on the desk.
 
   Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.
 
