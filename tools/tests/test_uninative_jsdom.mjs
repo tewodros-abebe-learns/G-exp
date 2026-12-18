@@ -600,6 +600,95 @@ ev("merging folder state from two devices keeps both sides", () => {
     && r.dangling === false && r.updated === 9;
   return ok || JSON.stringify(r);
 });
+/* ---- contrast and theme-blind colour: computed, not eyeballed ---- */
+function cssBlocks(){
+  const css = RAW.slice(RAW.indexOf("<style>") + 7, RAW.indexOf("</style>"));
+  const grab = (sel) => {
+    const i = css.indexOf(sel); if (i < 0) return null;
+    const j = css.indexOf("{", i); let k = j, d = 0;
+    for (; k < css.length; k++){ if (css[k] === "{") d++; else if (css[k] === "}"){ d--; if (!d) break; } }
+    return css.slice(j + 1, k);
+  };
+  const toks = (body) => Object.fromEntries([...(body || "").matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]));
+  return { light: toks(grab(":root{")), dark: toks(grab(':root[data-theme="dark"]')), black: toks(grab(':root[data-theme="black"]')) };
+}
+function contrast(a, b){
+  const hex = (h) => { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join("");
+    return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+  const lum = (c) => { const f = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+  const [x, y] = [lum(hex(a)), lum(hex(b))];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+function resolve(theme, name, toks, depth = 0){
+  const v = toks[theme] && toks[theme][name];
+  if (!v || depth > 6) return null;
+  const alias = /^var\((--[a-z0-9-]+)/.exec(v);
+  if (alias) return resolve(theme, alias[1], toks, depth + 1);
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v.trim()) ? v.trim() : null;
+}
+ev("every theme's text, accent and message colours clear WCAG AA on their own surfaces", () => {
+  const toks = cssBlocks();
+  const PAIRS = [["text-main","bg-main",4.5],["text-main","bg-surface",4.5],["text-main","bg-hover",4.5],
+    ["text-muted","bg-surface",4.5],["text-muted","bg-hover",4.5],["text-dim","bg-surface",4.5],
+    ["text-dim","bg-hover",4.5],["text-faint","bg-surface",4.5],["text-faint","bg-main",4.5],
+    ["on-accent","accent",4.5],["accent","bg-surface",3],["danger","bg-surface",4.5],
+    ["danger-text","bg-surface",4.5],["on-danger","danger",4.5],["ok","bg-surface",4.5],
+    ["toast-ink","toast-bg",7]];
+  const bad = [];
+  for (const theme of ["light","dark","black"])
+    for (const [fg, bg, need] of PAIRS){
+      const a = resolve(theme, "--" + fg, toks), b = resolve(theme, "--" + bg, toks);
+      if (!a || !b){ bad.push(`${theme}: --${fg}/--${bg} unresolved`); continue; }
+      const r = contrast(a, b);
+      if (r < need) bad.push(`${theme}: --${fg} ${a} on --${bg} ${b} = ${r.toFixed(2)} (need ${need})`);
+    }
+  return bad.length === 0 || bad.join(" | ");
+});
+ev("no component paints its own colour any more — surfaces read tokens", () => {
+  const css = RAW.slice(RAW.indexOf("<style>") + 7, RAW.indexOf("</style>"));
+  /* walk the stylesheet rule by rule so a literal is always judged against the
+     selector that actually owns it */
+  const rules = [];
+  const walk = (text, dropping) => {
+    let i = 0;
+    while (i < text.length){
+      const j = text.indexOf("{", i);
+      if (j < 0) break;
+      let k = j, d = 0;
+      for (; k < text.length; k++){ if (text[k] === "{") d++; else if (text[k] === "}"){ d--; if (!d) break; } }
+      const sel = text.slice(i, j).replace(/\s+/g, " ").trim();
+      const body = text.slice(j + 1, k);
+      if (dropping(sel)) { /* skip: print CSS and the token blocks themselves */ }
+      else if (body.indexOf("{") >= 0) walk(body, dropping);
+      else rules.push([sel, body]);
+      i = k + 1;
+    }
+  };
+  const noComments = css.replace(/\/\*[\s\S]*?\*\//g, " ");
+  walk(noComments, sel => sel.includes("@media print") || sel.includes(":root"));
+  /* rules whose literals ARE the content: the paper sheet, the theme preview
+     chips, the video letterbox, the colour wheel, a play glyph on a thumbnail */
+  const ALLOW = [".sheet", ".page", ".pagefoot", ".overflow-note", ".pf-swatch", ".yt-print-card",
+                 ".youtube-embed-wrapper", ".swatch", ".pop-play", ".math-error", "html,body"];
+  const offenders = [];
+  for (const [sel, body] of rules){
+    if (ALLOW.some(a => sel.includes(a))) continue;
+    for (const m of body.matchAll(/(#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\))/g)){
+      const c = m[1];
+      const nums = (c.match(/\d+/g) || []).map(Number);
+      const luma = c.startsWith("#")
+        ? (() => { let h = c.slice(1); if (h.length === 3) h = h.split("").map(x => x + x).join("");
+            const r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
+            return (r*299 + g*587 + b*114) / 1000; })()
+        : (nums[0]*299 + nums[1]*587 + nums[2]*114) / 1000;
+      const warm = nums.length >= 3 && nums[0] > nums[1] && nums[1] >= nums[2] && (nums[0] - nums[2]) >= 25;
+      const plain = ["#000", "#000000", "#fff", "#ffffff"].includes(c);
+      if (plain || warm || luma > 200) offenders.push(`${sel.slice(-44)} ⇒ ${c}`);
+    }
+  }
+  return offenders.length === 0 || offenders.slice(0, 8).join(" | ");
+});
 ev("a newer filing on this device is not undone by an older cloud copy", () => {
   const r = J(`
     const shape = (n1, updated) => ({ folders: [{ id: "a", name: "A" }, { id: "b", name: "B" }],
