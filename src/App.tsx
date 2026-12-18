@@ -288,7 +288,7 @@ export default function App() {
   useEffect(() => {
     if (!isUserDrawerOpen || !user) { if (!isUserDrawerOpen) setMediaHealth(null); return; }
     let live = true;
-    void checkMediaHealth(user.uid, loadGuestNotes(user.uid)).then(h => { if (live) setMediaHealth({ ready: h.ready, missing: h.missing.length, pending: h.pending.length }); }).catch(() => undefined);
+    void checkMediaHealth(user.uid, loadGuestNotes(user.uid)).then(h => { if (live) setMediaHealth({ ready: h.ready, missing: h.unverified ? 0 : h.missing.length, pending: h.pending.length }); }).catch(() => undefined);
     return () => { live = false; };
   }, [isUserDrawerOpen, user]);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
@@ -326,13 +326,9 @@ export default function App() {
           setCloudWarning(`${health.missing.length} image(s)${where} could not be found in this browser or in your cloud vault. The note text is intact — re-insert those images to restore them.`);
         } else if (health.pending.length) {
           setCloudWarning(`${health.pending.length} image upload(s) are still pending. Use Retry cloud sync when connected.`);
-        } else if (health.unverified) {
-          // The cloud could not be checked (offline or restricted): say nothing
-          // rather than claim an image is missing.
-          setCloudWarning(null);
-        } else {
-          setCloudWarning(null);
         }
+        // Otherwise leave any existing sync message alone: this pass only ever
+        // adds an image warning, never clears an unrelated one.
       }).catch(() => undefined);
       // Refresh a stale cached deep link only after flushing any intervening edit.
       const open = selectedNoteRef.current;
