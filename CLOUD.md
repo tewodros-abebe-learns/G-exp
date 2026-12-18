@@ -32,6 +32,7 @@ Auth settings already applied:
   covers that domain and its account-scoped alias, the earlier `g-note-cloud.vercel.app` domain and
   its alias (both still serve the same app), the Arena preview host (`*.e2b.app`) and
   `localhost:8000`/`localhost:3000` for local development.
+  **Tighten this if the site ever moves** — and drop `*.e2b.app` once you stop using the preview.
 - **Still to add: `https://mix-note.vercel.app`** (the third address of this same app, §14.5). Until it is on
   the allow-list, auth redirects and confirmation links opened from that origin are refused by Supabase —
   sign in from `mi-note-taking.vercel.app` or `g-note-cloud.vercel.app` meanwhile; the notes are the same
@@ -42,7 +43,6 @@ Auth settings already applied:
   this project's auth config returns 403. Reconnect an account in this project's organisation, or add the URL
   by hand; do not point the app at `ntynmvzzeftwajmuzxrr`, which is a different schema and a different
   bucket.
-  **Tighten this if the site ever moves** — and drop `*.e2b.app` once you stop using the preview.
 - **Email auto-confirm is ON**, so email + password sign-up works instantly with no SMTP and
   no confirmation email. This matters: Supabase's built-in mailer only sends 2 emails/hour.
 - Session lifetime 1 h with refresh-token rotation — `supabase-js` renews it silently, so you
