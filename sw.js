@@ -11,7 +11,8 @@
  *     makes vendor/ and the fonts instant on later visits.
  * Bump VERSION when the shell changes shape; old caches are dropped on activate.
  */
-const VERSION = "8";   // v8 adds folder-aware import, the self-healing image-health banner, sign-out that keeps the desk, and Save to Google Drive and the opaque sticky inspector head
+const VERSION = "8";   // v8 adds folder-aware import, the image-health banner that heals before it speaks,
+                       // sign-out that keeps the desk, and Save to Google Drive
 const CACHE = "gnote-shell-v" + VERSION;
 const CORE = [
   "./",
