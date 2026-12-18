@@ -220,9 +220,13 @@ This uses the browser's print engine, so the PDF has **selectable text, vector-s
 
 **Simplest path — GitHub + Vercel import (recommended):** push this folder's contents to a GitHub repo so that `index.html` and `vendor/` sit at the **repo root**, then import that repo at https://vercel.com/new with **Framework preset: Other** and **empty** build command, output directory, and install command. Vercel serves the static `index.html` directly — there is nothing to build. A complete, copy-paste handoff for anyone (human or AI) doing the GitHub push and Vercel import is in **`GITHUB_HANDOFF_PROMPT.md`**. The `deploy/` bundle and the existing project below are optional alternates.
 
-**The live projects (this repo):** **https://mi-note-taking.vercel.app** (Vercel project **`mi-note-taking`**) and **https://g-note-cloud.vercel.app** (project **`g-note-cloud`**) — both connected to the GitHub repo **`tewodros-abebe-learns/G-exp`** and deployed from branch **`arena/9848f99c-g-exp`**. Zero-build static site: no server, no API routes, no environment variables, no install step. In the Vercel project settings the framework is recorded as *Vite* only because the API requires a non-empty preset for a project's first deployment — the build and install commands are **empty** and the output directory is `.`, so no build ever runs and Vercel simply serves the repo root. Set it to *Other* in the dashboard if you want the label to match. The React edition of the app (branch
-`arena/526be751-g-exp`) is a separate Vercel project, renamed to **`mix-note`**, so it now serves at
-**https://mix-note.vercel.app** — a rename only: its code, settings and deployment history are unchanged.
+**The live projects (this repo):** **https://mi-note-taking.vercel.app** (Vercel project **`mi-note-taking`**) and **https://g-note-cloud.vercel.app** (project **`g-note-cloud`**) — both connected to the GitHub repo **`tewodros-abebe-learns/G-exp`** and deployed from branch **`arena/9848f99c-g-exp`**. Zero-build static site: no server, no API routes, no environment variables, no install step. In the Vercel project settings the framework is recorded as *Vite* only because the API requires a non-empty preset for a project's first deployment — the build and install commands are **empty** and the output directory is `.`, so no build ever runs and Vercel simply serves the repo root. Set it to *Other* in the dashboard if you want the label to match. **https://mix-note.vercel.app**
+is a third address for this same app: the hostname is attached to the `mi-note-taking` project, so all three
+URLs serve one build, with no redirect and no rewrite in `vercel.json`. (The React edition on branch
+`arena/526be751-g-exp` is a separate Vercel project, `uni-v3`, and is not part of this repo's deployments.)
+Because `localStorage` is per hostname, each address starts as its own local workspace until you sign in and
+let the cloud account carry the notes across — and Supabase's redirect allow-list still needs
+`https://mix-note.vercel.app` added (`CLOUD.md` §1 says how, and why it is pending).
 
 `supabase.co` is called directly from the browser, so there is nothing to proxy and no CORS setup: the publishable key in `index.html` plus Row Level Security is the whole access model.
 
@@ -247,7 +251,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 Two origin-related notes:
 
-- Editor content and design settings live in `localStorage`, which is per-domain. They will **not** carry over between localhost, `file://`, and the Vercel domain — use **Save .md** first, then Import it at the other address.
+- Editor content and design settings live in `localStorage`, which is per-domain. They will **not** carry over between localhost, `file://`, or any two of `mix-note.vercel.app` / `mi-note-taking.vercel.app` / `g-note-cloud.vercel.app` — use **Save .md** first, then Import it at the other address.
 - On the HTTPS URL, hotlinked `http://` images are blocked as mixed content (they are flagged in the ⚠ list). Paste images into the editor to embed them instead.
 
 ## Known limits

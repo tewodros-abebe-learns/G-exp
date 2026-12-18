@@ -12,7 +12,7 @@ Google account. Nothing here costs anything: the project is on Supabase's **Free
 | Project name | `g-note` |
 | Project ref | `sqknldphrozmkimneioh` |
 | API URL | `https://sqknldphrozmkimneioh.supabase.co` |
-| **Live app** | **https://mi-note-taking.vercel.app** (the same build is also served at https://g-note-cloud.vercel.app) |
+| **Live app** | **https://mix-note.vercel.app** — the same build is also served at https://mi-note-taking.vercel.app and https://g-note-cloud.vercel.app |
 | Region | `eu-west-1` (London — closest low-latency Supabase region to Addis Ababa) |
 | Plan | Free ($0) |
 | Dashboard | https://supabase.com/dashboard/project/sqknldphrozmkimneioh |
@@ -32,6 +32,16 @@ Auth settings already applied:
   covers that domain and its account-scoped alias, the earlier `g-note-cloud.vercel.app` domain and
   its alias (both still serve the same app), the Arena preview host (`*.e2b.app`) and
   `localhost:8000`/`localhost:3000` for local development.
+- **Still to add: `https://mix-note.vercel.app`** (the third address of this same app, §14.5). Until it is on
+  the allow-list, auth redirects and confirmation links opened from that origin are refused by Supabase —
+  sign in from `mi-note-taking.vercel.app` or `g-note-cloud.vercel.app` meanwhile; the notes are the same
+  account either way. One click in the dashboard: *Authentication → URL Configuration → Redirect URLs →
+  add `https://mix-note.vercel.app`*. It was not done from here because the connected Supabase account
+  stopped having access to this project (`sqknldphrozmkimneioh`, eu-west-1) on 2026-12-18: `list_projects`
+  now returns only `ntynmvzzeftwajmuzxrr` ("uni-note", eu-central-1 — the *other* app's project) and reading
+  this project's auth config returns 403. Reconnect an account in this project's organisation, or add the URL
+  by hand; do not point the app at `ntynmvzzeftwajmuzxrr`, which is a different schema and a different
+  bucket.
   **Tighten this if the site ever moves** — and drop `*.e2b.app` once you stop using the preview.
 - **Email auto-confirm is ON**, so email + password sign-up works instantly with no SMTP and
   no confirmation email. This matters: Supabase's built-in mailer only sends 2 emails/hour.
@@ -171,6 +181,7 @@ absent from upstream too — not regressions.
 |---|---|
 | **Live URL** | **https://mi-note-taking.vercel.app** |
 | Second URL, same app | https://g-note-cloud.vercel.app (kept alive; the Supabase allow-list covers both) |
+| Third URL, same app | https://mix-note.vercel.app (added 2026-12-18, §14.5 — allow-list entry still pending) |
 | Vercel projects | `mi-note-taking` (`prj_1UBnHvQot6XVntU7C9HFOmpGNIED`) and `g-note-cloud` (`prj_mchGS7EW8fQmI2R0YEg5kzoS7hDr`), team `tewodros-abebe`, Hobby ($0) |
 | Source | GitHub `tewodros-abebe-learns/G-exp`, branch `arena/9848f99c-g-exp` |
 | First deployment | `dpl_62PZxNnirCcPr5YTx4BVvkiMPZZa` — READY, promoted to production, 2.4 s |
@@ -178,7 +189,7 @@ absent from upstream too — not regressions.
 | Uni.note-native rebuild | app code `8134722`: `dpl_F1kJAUuaVAYGQsfJZCaJhpkBGeHe` (mi-note-taking, READY in 3.7 s) and `dpl_E4dcFSDwZ31WzL5WiRFL9A5i3aYp` (g-note-cloud, READY in 3.0 s) — both created with the explicit `project_settings` JSON, both PROMOTED with their clean aliases assigned |
 | Read-view parity deployment | app code `79e87d9`: `dpl_Fh5ZeN5PtCd9cTU9pdrUoMhPoVdb` (mi-note-taking) and `dpl_ECZAjmEjHxTFfJUADBEkgWYGyE4w` (g-note-cloud) |
 | **Live now** | `dpl_F1kJAUuaVAYGQsfJZCaJhpkBGeHe` (mi-note-taking) and `dpl_E4dcFSDwZ31WzL5WiRFL9A5i3aYp` (g-note-cloud), both @ `8134722` — READY, promoted, clean aliases on both URLs |
-| Aliases | `mi-note-taking.vercel.app` (clean), `mi-note-taking-tewodros-abebe.vercel.app`, plus a per-branch alias |
+| Aliases | `mi-note-taking.vercel.app` (clean), `mi-note-taking-tewodros-abebe.vercel.app`, `mix-note.vercel.app`, plus a per-branch alias |
 
 **About the requested `mi-note.taking.com`.** A name like that is a *custom domain*: it only works if you
 own the `taking.com` domain and point its DNS at Vercel. Nothing in this account owns it, so the closest
@@ -651,8 +662,9 @@ first click opens `#drivedlg`, which prints the origin to authorise and asks for
 
 1. Open **APIs & Services → Credentials** → **Create credentials → OAuth client ID**.
 2. Application type **Web application**. Under **Authorised JavaScript origins** add every address you use:
-   `https://mi-note-taking.vercel.app`, `https://g-note-cloud.vercel.app`, and `http://localhost:8000` for
-   local runs. (The card prints the current one for you.)
+   `https://mix-note.vercel.app`, `https://mi-note-taking.vercel.app`, `https://g-note-cloud.vercel.app`,
+   and `http://localhost:8000` for local runs. (The card prints the current one for you, so whichever
+   address you are on is the one you copy.)
 3. **APIs & Services → Library** → enable the **Google Drive API** in the same project. Without it every
    upload returns 403 `accessNotConfigured`, which the app reports as *"Drive refused the save. The Google
    Drive API must be enabled for that client ID's project."*
@@ -680,16 +692,41 @@ Drive is deliberately independent of the Supabase account: notes sync to the app
 revisions, tombstones and RLS); Drive is the reader's own storage and an export destination. Google OAuth for
 *sign-in* remains disabled in our Supabase project (§4) and this does not change that.
 
-### 14.5 `mix-note.vercel.app`
+### 14.5 `mix-note.vercel.app` — and a wrong turn, reversed
 
-The owner asked for that URL, and chose to get it by renaming the existing React project rather than by
-touching its code. Vercel project `prj_rgS3hao9IPhaj8hqtAu2Isexa4Xy` was renamed `uni-v3` → **`mix-note`**
-with every other setting passed back unchanged (framework `vite`, `outputDirectory: dist`, build/install
-commands `null`, `rootDirectory: null`, node 26.x, iad1), and `mix-note.vercel.app` was added to the project's
-domains (`verified: true`). Verified live: **https://mix-note.vercel.app** serves the production deployment
-`dpl_6k2uyc4H18zUA89neY2pxC8kccFo` (sha `803827c0e76bc450166ce83898a9f79d94b77cad`, branch
-`arena/526be751-g-exp`) — *Uni.Note — Notes, Math & Images, Offline-First*, three notes, three root folders.
-Branch `arena/526be751-g-exp` was not modified in this round.
+The owner asked for that address. An earlier answer in this session said to get it by renaming the existing
+React project `uni-v3`, so that is what was done — and it was wrong: opening the link landed on *Uni.Note*, a
+different app on a different branch with its own Supabase project. `uni-v3` belongs to that work and should
+never have been touched.
+
+**Reversed, completely, on 2026-12-18:**
+
+1. `mix-note.vercel.app` was removed from project `prj_rgS3hao9IPhaj8hqtAu2Isexa4Xy`
+   (`remove_project_domain` → `success: true`); its domain list is back to exactly the two it had before
+   (`uni-note-vl.vercel.app`, `uni-v3-murex.vercel.app`), with their original `created_at` timestamps.
+2. The project was renamed back to **`uni-v3`** with every setting passed back unchanged (framework `vite`,
+   `outputDirectory: dist`, build/install commands `null`, `rootDirectory: null`, node 26.x, iad1).
+3. Nothing else about it was ever modified: no deployment was created, cancelled or deleted, no environment
+   variable touched, and branch `arena/526be751-g-exp` has no commits from this session. Its production
+   deployment `dpl_6k2uyc4H18zUA89neY2pxC8kccFo` (sha `803827c`) is still READY/PROMOTED, and its alias
+   `uni-v3-tewodros-abebe.vercel.app` still resolves — it answers with that project's own Vercel
+   Authentication wall (`ssoProtection: all_except_custom_domains`), which is how it was configured before
+   this round, not a break.
+
+**Then given to the right app.** `mix-note.vercel.app` was added to *this* app's project
+`prj_1UBnHvQot6XVntU7C9HFOmpGNIED` (`mi-note-taking`), which already serves the same deployment as
+`mi-note-taking.vercel.app` — so the three addresses are one build, one storage origin per hostname, no
+redirect and no rewrite. Verified live: `https://mix-note.vercel.app/` returns
+*G/note. — Markdown + LaTeX → GPAI-style cheat-sheet PDF* with the Unit-4 sample sheet rendered and the
+footer pill reading *Cloud: Sign in to sync across devices.*, and `https://mix-note.vercel.app/sw.js`
+returns this app's shell at `const VERSION = "8"`.
+
+Two consequences worth stating plainly. `localStorage` and IndexedDB are per origin, so notes typed on
+`mix-note.vercel.app` are a separate local workspace from `mi-note-taking.vercel.app` until the owner signs
+in and lets the cloud account carry them across — that is the profile model in §2, not a new bug. And
+Supabase's redirect allow-list does not yet include the new origin (see §1); the entry could not be added
+from here because the connected Supabase account no longer has access to project `sqknldphrozmkimneioh`
+(403 on `get_auth_config`; `list_projects` returns only the other app's `ntynmvzzeftwajmuzxrr`).
 
 **Gates.** `test_cloud_local.mjs` grew 63 → **91** (§12 image health, §13 persistence),
 `test_uninative_jsdom.mjs` 93 → **112** (§12 import destinations, §13 Drive); `test_features_jsdom.mjs` (56),
