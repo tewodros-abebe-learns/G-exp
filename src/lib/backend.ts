@@ -507,7 +507,15 @@ async function listCloudMediaIds(uid: string): Promise<{ names: Set<string>; ok:
     const { data, error } = await getSupabase().storage.from(BUCKET).list(uid, { limit: pageSize, offset, sortBy: { column: 'name', order: 'asc' } });
     if (error) { ok = false; break; }
     if (!Array.isArray(data) || !data.length) break;
-    for (const item of data) if (item?.name) names.add(item.name);
+    for (const item of data) {
+      if (!item?.name) continue;
+      names.add(item.name);
+      // Objects may be stored with a file extension while the note references
+      // the bare media id. Matching the stem avoids a false "image is missing"
+      // without ever inventing an id that does not exist.
+      const stem = item.name.replace(/\.[a-z0-9]{1,5}$/i, '');
+      if (stem) names.add(stem);
+    }
     if (data.length < pageSize) break;
     offset += pageSize;
   }
