@@ -153,9 +153,23 @@ export async function updatePassword(password: string): Promise<void> {
   if (error) throw friendlyAuthError(error);
 }
 
+/** Sign out. Never blocks on the network: if the server call fails (offline,
+ *  flaky mobile data), the local session is cleared anyway so the user really
+ *  is signed out on this device. Callers can rely on this not throwing. */
 export const logout = async () => {
-  const { error } = await getSupabase().auth.signOut();
-  if (error) throw error;
+  const client = getSupabase();
+  try {
+    const { error } = await withTimeout(client.auth.signOut(), 8000, 'Sign out');
+    if (!error) { currentUser = null; return; }
+  } catch { /* fall through to the local sign-out */ }
+  try { await withTimeout(client.auth.signOut({ scope: 'local' }) as any, 4000, 'Sign out'); } catch { /* ignore */ }
+  try {
+    // Drop any persisted Supabase session keys so a reload cannot resurrect it.
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && /^sb-.*-auth-token/.test(key)) localStorage.removeItem(key);
+    }
+  } catch { /* storage blocked */ }
   currentUser = null;
 };
 
@@ -556,6 +570,10 @@ export interface MediaHealth {
 
 let healthCache: { uid: string; signature: string; at: number; result: MediaHealth } | null = null;
 
+/** Drop the cached image verdict so the next check re-reads the cloud
+ *  (used right after a sync, so counts are never stale). */
+export const invalidateMediaHealth = () => { healthCache = null; };
+
 const hashIds = (ids: string[]): string => {
   let hash = 0;
   for (const id of [...ids].sort()) {
@@ -877,6 +895,9 @@ export async function pushFlaggedLocalNotes(uid: string): Promise<number> {
 export async function retryAccountSync(uid: string): Promise<void> {
   if (!isCloudScope(uid)) { setCloudWarning(null); return; }
   assertOwner(uid);
+  // Images first: a note that renders before its image has downloaded looks
+  // broken, and uploads are what actually strand data.
+  await retryMediaUploads(uid).catch(() => undefined);
   const records = await readOutbox(uid);
   for (const record of records) {
     try {

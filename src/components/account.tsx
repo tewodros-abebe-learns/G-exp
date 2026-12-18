@@ -174,7 +174,7 @@ export const DeviceStoragePanel = ({ onRestore, onNotify }: DevicePanelProps) =>
   const run = async (label: string, action: () => Promise<unknown>) => {
     setBusy(label); setError(null);
     try { await action(); }
-    catch (err: any) { setError(err?.message || 'That action could not be completed.'); }
+    catch (err: any) { setError(err?.message || 'That did not work. Try again.'); }
     finally { setBusy(null); setState(getDeviceState()); }
   };
 
@@ -184,86 +184,73 @@ export const DeviceStoragePanel = ({ onRestore, onNotify }: DevicePanelProps) =>
     onRestore(backup.notes, backup.folders, mediaCount);
   });
 
+  const on = Boolean(state.mode);
+
   return (
-    <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm space-y-2.5">
+    <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm space-y-2">
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-2 font-semibold text-text"><Smartphone className="w-4 h-4 text-accent" /> Phone folder</span>
+        <span className="flex items-center gap-2 font-semibold text-text"><Smartphone className="w-4 h-4 text-accent" /> Phone copy</span>
         <span className={cn('text-[10px] px-2 py-0.5 rounded-md font-semibold uppercase tracking-wide border',
-          state.mode ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 'bg-white/10 text-text/60 border-white/15')}>
-          {state.mode ? 'On' : 'Off'}
+          on ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 'bg-white/10 text-text/60 border-white/15')}>
+          {on ? 'On' : 'Off'}
         </span>
       </div>
 
-      {!state.mode && (
-        <p className="text-xs text-text/50 leading-relaxed">
-          Keep a second, human-readable copy of every note and image in a folder on this phone. Notes stay readable without the app.
-        </p>
-      )}
+      {!on && <p className="text-xs text-text/50">Keep notes and images on this phone as files.</p>}
 
-      {state.mode && (
-        <div className="space-y-1.5 text-xs">
+      {on && (
+        <div className="space-y-1 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-text/50">Location</span>
-            <span className="font-medium text-text truncate max-w-[60%]">{state.name}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-text/50">Last mirror</span>
-            <span className="font-medium text-text">{state.lastSync ? new Date(state.lastSync).toLocaleString() : 'Not yet'}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-text/50">Files written</span>
+            <span className="text-text/50">Files</span>
             <span className="font-medium text-text">{state.files} · {formatBytes(state.bytes)}</span>
           </div>
-          {state.permission !== 'granted' && (
-            <p className="text-amber-300 text-[11px]">The browser paused folder access. Tap “Reconnect” to allow writes again.</p>
-          )}
-          {state.syncing && <p className="text-text/50 flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Mirroring notes…</p>}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-text/50">Last saved</span>
+            <span className="font-medium text-text">{state.lastSync ? new Date(state.lastSync).toLocaleString() : 'Starting…'}</span>
+          </div>
+          {state.permission !== 'granted' && <p className="text-amber-300">Tap “Allow” to keep writing to the folder.</p>}
+          {state.syncing && <p className="text-text/50 flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Saving…</p>}
         </div>
       )}
 
-      {error && <p role="alert" className="text-[11px] text-amber-300">{error}</p>}
-      {state.error && !error && <p role="alert" className="text-[11px] text-amber-300">{state.error}</p>}
+      {(error || state.error) && <p role="alert" className="text-[11px] text-amber-300">{error || state.error}</p>}
 
-      <div className="flex flex-wrap gap-2 pt-0.5">
-        {!state.mode && state.supported.folderPicker && (
-          <button onClick={() => run('choose', async () => { await chooseDeviceFolder(); onNotify('Folder connected. Your notes will mirror there automatically.', 'success'); })}
-            disabled={Boolean(busy)} className="flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-accent text-on-accent text-xs font-semibold disabled:opacity-60">
+      <div className="flex flex-wrap gap-2">
+        {!on && state.supported.folderPicker && (
+          <button onClick={() => run('choose', async () => { await chooseDeviceFolder(); onNotify('Saved to that folder.', 'success'); })}
+            disabled={Boolean(busy)} className="flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-accent text-on-accent text-xs font-semibold disabled:opacity-60">
             {busy === 'choose' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />} Choose folder
           </button>
         )}
-        {!state.mode && state.supported.opfs && (
-          <button onClick={() => run('opfs', async () => { await usePrivateDeviceStorage(); onNotify('Device storage connected. Notes mirror to the phone automatically.', 'success'); })}
-            disabled={Boolean(busy)} className="flex-1 min-w-[140px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-white/[0.06] border border-white/10 text-text text-xs font-semibold disabled:opacity-60">
-            {busy === 'opfs' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <HardDrive className="w-3.5 h-3.5" />} Use device storage
+        {!on && state.supported.opfs && (
+          <button onClick={() => run('opfs', async () => { await usePrivateDeviceStorage(); onNotify('Notes and images are stored on this phone.', 'success'); })}
+            disabled={Boolean(busy)} className="flex-1 min-w-[130px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-accent text-on-accent text-xs font-semibold disabled:opacity-60">
+            {busy === 'opfs' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <HardDrive className="w-3.5 h-3.5" />} Turn on
           </button>
         )}
-        {state.mode && state.permission !== 'granted' && (
+        {on && state.permission !== 'granted' && (
           <button onClick={() => run('reconnect', reconnectDeviceFolder)} disabled={Boolean(busy)} className="flex-1 py-2 px-3 rounded-lg bg-accent text-on-accent text-xs font-semibold disabled:opacity-60">
-            {busy === 'reconnect' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Reconnect folder'}
+            {busy === 'reconnect' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Allow'}
           </button>
         )}
-        {state.mode && (
+        {on && (
           <>
             <button onClick={() => run('sync', syncDeviceVault)} disabled={Boolean(busy)} className="flex-1 py-2 px-3 rounded-lg bg-white/[0.06] border border-white/10 text-text text-xs font-semibold disabled:opacity-60 flex items-center justify-center gap-1.5">
-              {busy === 'sync' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Mirror now
+              {busy === 'sync' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Save now
             </button>
-            <button onClick={() => run('disconnect', async () => { await disconnectDeviceFolder(); onNotify('Phone folder disconnected. Notes remain in this browser and in the cloud.', 'info'); })} disabled={Boolean(busy)} className="py-2 px-3 rounded-lg bg-white/[0.06] border border-white/10 text-text/70 hover:text-text text-xs font-semibold disabled:opacity-60 flex items-center justify-center gap-1.5">
-              <Unplug className="w-3.5 h-3.5" /> Disconnect
+            <button onClick={() => run('disconnect', async () => { await disconnectDeviceFolder(); onNotify('Phone copy turned off. Notes stay here and in your account.', 'info'); })} disabled={Boolean(busy)} className="py-2 px-3 rounded-lg bg-white/[0.06] border border-white/10 text-text/70 hover:text-text text-xs font-semibold disabled:opacity-60 flex items-center justify-center gap-1.5">
+              <Unplug className="w-3.5 h-3.5" /> Off
             </button>
           </>
         )}
       </div>
 
-      {!state.supported.folderPicker && !state.mode && (
-        <p className="text-[11px] text-text/40">This browser cannot show a system folder picker (common on Android/iOS). “Use device storage” writes real files into the app's private, persistent device folder instead.</p>
-      )}
-
-      {state.mode && backups.length > 0 && (
+      {on && backups.length > 0 && (
         <div className="pt-1 space-y-1.5">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-text/40">Restore from this folder</div>
-          {backups.slice(0, 3).map(backup => (
+          <div className="text-[10px] font-bold uppercase tracking-wider text-text/40">Restore</div>
+          {backups.slice(0, 2).map(backup => (
             <div key={backup.scope} className="flex items-center justify-between gap-2 text-xs">
-              <span className="truncate text-text/70">{backup.label} · {backup.noteCount} notes · {new Date(backup.exportedAt).toLocaleDateString()}</span>
+              <span className="truncate text-text/70">{backup.noteCount} notes · {new Date(backup.exportedAt).toLocaleDateString()}</span>
               <button onClick={() => restore(backup)} disabled={Boolean(busy)} className="shrink-0 flex items-center gap-1 py-1 px-2 rounded-md bg-white/[0.06] border border-white/10 text-text text-[11px] font-semibold disabled:opacity-60">
                 {busy === 'restore' ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />} Restore
               </button>

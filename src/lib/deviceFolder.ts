@@ -132,10 +132,33 @@ async function permissionOf(handle: FileSystemDirectoryHandle, mode: 'readwrite'
   return api.queryPermission({ mode });
 }
 
+/** Turn on the private on-device copy automatically when the platform has no
+ *  folder picker (Android/iOS browsers): the reader asked for notes that truly
+ *  live on the phone, so this must not depend on finding a hidden button. */
+async function autoEnablePrivateStorage(): Promise<boolean> {
+  if (!supportsOpfs() || readMetaOnce('uninote_device_optout') === '1') return false;
+  try {
+    const root: FileSystemDirectoryHandle = await (navigator as any).storage.getDirectory();
+    await storeHandle({ key: 'vault', kind: 'opfs', name: 'This phone', handle: root });
+    state = { ...state, mode: 'opfs', name: 'This phone', permission: 'granted', error: null };
+    emit();
+    return true;
+  } catch { return false; }
+}
+
+function readMetaOnce(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
 /** Load persisted device-folder state at boot (never prompts the user). */
 export async function initDeviceStorage(): Promise<void> {
-  const stored = await readHandle();
-  if (!stored) { emit(); return; }
+  let stored = await readHandle();
+  if (!stored) {
+    const enabled = await autoEnablePrivateStorage();
+    if (!enabled) { emit(); return; }
+    stored = await readHandle();
+    if (!stored) { emit(); return; }
+  }
   state.mode = stored.kind;
   state.name = stored.name;
   state.permission = stored.kind === 'opfs' ? 'granted' : await permissionOf(stored.handle, 'readwrite');
@@ -155,6 +178,7 @@ export async function chooseDeviceFolder(): Promise<DeviceState> {
     startIn: 'documents',
   });
   state = { ...state, mode: 'folder', name: handle.name, permission: await permissionOf(handle, 'readwrite'), error: null };
+  try { localStorage.removeItem('uninote_device_optout'); } catch { /* optional */ }
   await storeHandle({ key: 'vault', kind: 'folder', name: handle.name, handle });
   emit();
   await syncDeviceVault();
@@ -165,7 +189,8 @@ export async function chooseDeviceFolder(): Promise<DeviceState> {
 export async function usePrivateDeviceStorage(): Promise<DeviceState> {
   if (!supportsOpfs()) throw new Error('This browser has no persistent device storage. Export backups instead.');
   const root: FileSystemDirectoryHandle = await (navigator as any).storage.getDirectory();
-  state = { ...state, mode: 'opfs', name: 'Device storage (private)', permission: 'granted', error: null };
+  state = { ...state, mode: 'opfs', name: 'This phone', permission: 'granted', error: null };
+  try { localStorage.removeItem('uninote_device_optout'); } catch { /* optional */ }
   await storeHandle({ key: 'vault', kind: 'opfs', name: state.name, handle: root });
   emit();
   await syncDeviceVault();
@@ -190,6 +215,7 @@ export async function reconnectDeviceFolder(): Promise<DeviceState> {
 }
 
 export async function disconnectDeviceFolder(): Promise<void> {
+  try { localStorage.setItem('uninote_device_optout', '1'); } catch { /* optional */ }
   await storeHandle(null);
   mediaMirrored.clear();
   noteFileNames.clear();

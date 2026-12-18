@@ -29,7 +29,7 @@ import {
   getAuthUser, observeAuth, logout, retryAccountSync, pushFlaggedLocalNotes, setActiveAccount, subscribeCloudChanges, pullVault,
   createFolder, renameFolder, deleteFolderRecursive, getAllFolders, moveFolder, Folder,
   getAllNotes, createNote, updateNote, deleteNote, Note, NoteSection,
-  uploadImageFile, saveNoteDirect, saveFolderDirect, registerUserDoc, getTimestampMs, saveVaultMediaToCloud, checkMediaHealth, fetchVaultMediaFromCloud, pendingMediaUploads, restoreDeletedNote,
+  uploadImageFile, saveNoteDirect, saveFolderDirect, registerUserDoc, getTimestampMs, saveVaultMediaToCloud, checkMediaHealth, fetchVaultMediaFromCloud, pendingMediaUploads, restoreDeletedNote, pendingCloudChanges, invalidateMediaHealth,
   type VaultUser
 } from './lib/backend';
 import {
@@ -753,35 +753,105 @@ export default function App() {
 
   const handleSignOut = async () => {
     editorFlushRef.current?.();
+    const uid = user?.uid;
+    setIsSigningIn(true);
     try {
-      // Flush the editor, then the IndexedDB write queue, before the session
-      // goes away: a queued save that never reaches disk is a lost note.
-      await flushVaultWrites().catch(() => undefined);
-      if (user) {
-        await pushFlaggedLocalNotes(user.uid).catch(() => 0);
-        await retryAccountSync(user.uid).catch(() => undefined);
-        await flushVaultWrites().catch(() => undefined);
+      // Local writes first: a queued save that never reaches disk is a lost
+      // note. Everything below is bounded so signing out can never hang.
+      await Promise.race([flushVaultWrites().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 4000))]);
+      if (uid) {
+        // Best effort, in the background: the outbox keeps anything unsent and
+        // replays it the next time this account signs in.
+        void (async () => {
+          await pushFlaggedLocalNotes(uid).catch(() => 0);
+          await retryAccountSync(uid).catch(() => undefined);
+          await flushVaultWrites().catch(() => undefined);
+        })();
       }
-      await logout();
-    } catch { setError('Sign-out failed. You are still signed in; please retry.'); }
-  };
-
-  const handleSyncLocalToCloud = async () => {
-    if (!user) return;
-    setIsSyncing(true);
-    try {
-      await retryAccountSync(user.uid);
-      const localFolders = loadGuestFolders();
-      const localNotes = loadGuestNotes();
-      await migrateGuestDataToUser(user.uid, localFolders, localNotes, user.email, user.displayName);
-      await fetchItems(user.uid, currentParentId);
-      if (accountUidRef.current === user.uid) showToast("Cloud retry completed. Check any remaining conflict warning before clearing local data.", "success");
-    } catch (err: any) {
-      if (accountUidRef.current === user.uid) showToast("Sync failed: " + err.message, "error");
+      // logout() clears this device even when the network refuses.
+      await Promise.race([logout().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 8000))]);
+      setSyncStatus('local');
+      showToast('Signed out. Your notes stay on this device and in your account.', 'info');
     } finally {
-      setIsSyncing(false);
+      setIsSigningIn(false);
     }
   };
+
+  const syncFlightRef = useRef<Promise<void> | null>(null);
+  const syncUidRef = useRef<string | null>(null);
+
+  /** Push everything local to the account, then pull what is newer.
+   *  Runs automatically on sign-in, on reconnects, when the app becomes
+   *  visible again and once a minute while open, so "synced" is the default
+   *  state instead of something the reader has to ask for. */
+  const runCloudSync = useCallback(async (uid: string, opts: { manual?: boolean } = {}): Promise<void> => {
+    if (!uid) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (opts.manual) showToast('You are offline. Notes stay on this device and sync automatically once you reconnect.', 'info');
+      return;
+    }
+    if (syncFlightRef.current && syncUidRef.current === uid) return syncFlightRef.current;
+    const task = (async () => {
+      if (accountUidRef.current !== uid) return;
+      setIsSyncing(true);
+      invalidateMediaHealth();
+      let failed = false;
+      try {
+        // A stalled request must never leave the panel saying "Syncing…".
+        await Promise.race([
+          (async () => {
+            await pushFlaggedLocalNotes(uid).catch(() => 0);
+            await retryAccountSync(uid);
+          })(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('sync timeout')), 45000)),
+        ]);
+      } catch {
+        failed = true;
+      }
+      if (accountUidRef.current !== uid) return;
+      await fetchItems(uid, parentIdRef.current).catch(() => undefined);
+      if (accountUidRef.current !== uid) return;
+      const waiting = await pendingCloudChanges(uid).catch(() => 0);
+      setSyncStatus(failed || waiting ? 'local' : 'synced');
+      if (opts.manual) {
+        showToast(failed || waiting ? `${waiting || 'Some'} change(s) still waiting. They retry automatically.` : 'Everything is saved to your account.', failed ? 'info' : 'success');
+      }
+      setIsSyncing(false);
+    })().finally(() => {
+      if (syncFlightRef.current === task) { syncFlightRef.current = null; syncUidRef.current = null; }
+      setIsSyncing(false);
+    });
+    syncFlightRef.current = task;
+    syncUidRef.current = uid;
+    return task;
+  }, [fetchItems]);
+
+  const handleSyncLocalToCloud = () => { if (user) void runCloudSync(user.uid, { manual: true }); };
+
+  /** Keep the account in sync without being asked: immediately after sign-in,
+   *  whenever connectivity or visibility returns, and once a minute. */
+  useEffect(() => {
+    if (!user) return;
+    const uid = user.uid;
+    let stopped = false;
+    const sync = () => {
+      if (stopped || accountUidRef.current !== uid) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void runCloudSync(uid);
+    };
+    sync();
+    const timer = window.setInterval(sync, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    window.addEventListener('online', sync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener('online', sync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, runCloudSync]);
 
   const handleRestoreFromDevice = (incomingNotes: Note[], incomingFolders: Folder[], mediaCount: number) => {
     if (!incomingNotes.length && !incomingFolders.length) { showToast('That device backup is empty.', 'info'); return; }
@@ -1770,7 +1840,7 @@ export default function App() {
                     <div className="space-y-6">
                       {/* Drawer Header with Close Button */}
                       <div className="flex items-center justify-between pb-4 border-b border-white/10">
-                        <span className="text-xs font-bold uppercase tracking-widest text-text">ACCOUNT &amp; ACTIONS</span>
+                        <span className="text-xs font-bold uppercase tracking-widest text-text">ACCOUNT</span>
                         <button
                           onClick={() => {
                             setIsUserDrawerOpen(false);
@@ -1814,8 +1884,8 @@ export default function App() {
                       {/* Google Sign In or Cloud Sync CTA in Drawer */}
                       {!user ? (
                         <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-                          <p className="text-xs text-text/60 leading-relaxed">
-                            Sign in with any email and password to sync your notes and images across devices. No Google account needed.
+                          <p className="text-xs text-text/60">
+                            Sign in to sync notes and images across devices.
                           </p>
                           <button
                             onClick={() => { setIsUserDrawerOpen(false); handleSignIn(); }}
@@ -1827,20 +1897,19 @@ export default function App() {
                           </button>
                         </div>
                       ) : (
-                        <button
-                          onClick={handleSyncLocalToCloud}
-                          disabled={isSyncing}
-                          className="w-full flex items-center justify-center gap-2.5 p-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-text border border-white/10 font-semibold text-xs transition-all cursor-pointer disabled:opacity-50"
-                        >
-                          {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" /> : <CloudUpload className="w-3.5 h-3.5 text-accent" />}
-                          <span>{isSyncing ? "Syncing notes to Cloud..." : "Sync Local Notes to Cloud Account"}</span>
-                        </button>
+                        <div className="flex items-center justify-between gap-3 px-1 text-xs">
+                          <span className="flex items-center gap-2 text-text/60">
+                            {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" /> : <CloudUpload className="w-3.5 h-3.5 text-accent" />}
+                            {isSyncing ? 'Syncing…' : syncStatus === 'synced' ? 'All changes saved' : syncStatus === 'error' ? 'Save needs attention' : 'Saved on this device'}
+                          </span>
+                          <button onClick={handleSyncLocalToCloud} disabled={isSyncing} className="underline text-text/70 hover:text-text disabled:opacity-50">Sync now</button>
+                        </div>
                       )}
 
                       {/* Quick Actions (Note, Folder, Import) */}
                       <div className="space-y-2">
                         <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">
-                          CREATE &amp; ORGANIZE
+                          CREATE
                         </div>
 
                         <button
@@ -1878,7 +1947,7 @@ export default function App() {
 
                         <label className="w-full flex items-center gap-3 p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.08] text-text font-medium text-sm transition-all cursor-pointer shadow-sm">
                           <Upload className="w-4 h-4 text-purple-400" />
-                          <span>Import Vault (.json)</span>
+                          <span>Import (.json)</span>
                           <input type="file" accept=".json" onChange={(e) => { handleImportVault(e); setIsUserDrawerOpen(false); }} className="hidden" />
                         </label>
                       </div>
@@ -1886,49 +1955,46 @@ export default function App() {
                       <div className="space-y-2">
                         <button className="w-full p-3 rounded-xl border border-white/10 text-left" onClick={async () => {
                           editorFlushRef.current?.();
-                          try { const result = await installPwa(); showToast(result === 'manual' ? 'Install: Chrome/Edge → browser menu → Install app. On iPhone/iPad: Safari → Share → Add to Home Screen.' : result === 'accepted' ? 'Installation requested. Complete the browser installation dialog.' : result === 'installed' ? 'Uni.Note is already running as an installed app.' : 'Installation dismissed; you can try again from the browser menu.', 'info'); }
-                          catch { showToast('Installation could not start. Use your browser menu → Install app / Add to Home Screen.', 'info'); }
+                          try { const result = await installPwa(); showToast(result === 'manual' ? 'Use your browser menu → “Install app” or “Add to Home screen”.' : result === 'accepted' ? 'Finish the install dialog.' : result === 'installed' ? 'Already installed.' : 'Install cancelled.', 'info'); }
+                          catch { showToast('Use your browser menu → “Install app”.', 'info'); }
                         }}><Download className="inline w-4 h-4 mr-2" />{pwa.installed ? 'Uni.Note installed' : 'Install Uni.Note'}</button>
                         <button className="w-full p-3 rounded-xl border border-white/10 text-left" onClick={() => {
                           editorFlushRef.current?.(); setExportCurrentOnly(false);
                           setExportTarget({ notes: loadGuestNotes(user?.uid), folders: loadGuestFolders(user?.uid), title: 'Uni.Note-Vault' }); setIsUserDrawerOpen(false);
-                        }}><Download className="inline w-4 h-4 mr-2" />Export all notes & folders</button>
+                        }}><Download className="inline w-4 h-4 mr-2" />Download backup</button>
                       </div>
                       {/* Sync & Media health center */}
                       <div className="space-y-2">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">SYNC &amp; MEDIA</div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">SYNC</div>
                         <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-text/60">Cloud sync</span>
-                            <span className="font-semibold text-text">{!user ? 'Local vault only' : isSyncing ? 'Syncing…' : syncStatus === 'synced' ? 'Synced ✓' : syncStatus === 'error' ? 'Needs attention' : 'Local copy safe'}</span>
+                            <span className="text-text/60">Cloud</span>
+                            <span className="font-semibold text-text">{!user ? 'Off' : isSyncing ? 'Syncing…' : syncStatus === 'synced' ? 'Saved ✓' : syncStatus === 'error' ? 'Needs attention' : 'On this device'}</span>
                           </div>
                           {user && <div className="flex items-center justify-between">
                             <span className="text-text/60">Images</span>
-                            <span className="font-semibold text-text">{mediaHealth ? `${mediaHealth.ready} backed up${mediaHealth.pending ? ` · ${mediaHealth.pending} pending` : ''}${mediaHealth.missing ? ` · ${mediaHealth.missing} missing` : ''}` : 'Checking…'}</span>
+                            <span className="font-semibold text-text">
+                              {mediaHealth
+                                ? `${mediaHealth.ready} saved${mediaHealth.pending ? ` · ${mediaHealth.pending} waiting` : ''}${mediaHealth.missing ? ` · ${mediaHealth.missing} missing` : ''}`
+                                : 'Checking…'}
+                            </span>
                           </div>}
-                          {user && <div className="flex items-center justify-between">
-                            <span className="text-text/60">Uploads waiting</span>
-                            <span className="font-semibold text-text">{pendingMediaUploads(user.uid).length}</span>
-                          </div>}
-                          <div className="flex gap-2 pt-1">
-                            {user && <button onClick={() => { void handleSyncLocalToCloud(); }} className="flex-1 py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-text transition-all cursor-pointer">Retry cloud sync</button>}
-                            <button onClick={() => { setExportTarget({ notes: loadGuestNotes(user?.uid), folders: loadGuestFolders(user?.uid), title: 'Uni.Note-Vault' }); setIsUserDrawerOpen(false); }} className="flex-1 py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-text transition-all cursor-pointer">Download backup</button>
-                          </div>
-                          {mediaHealth?.missing ? <p className="text-xs text-amber-400">Some images exist nowhere (this browser or cloud). Notes and layouts are intact — re-insert those images to restore them.</p> : null}
+                          {user && <button onClick={handleSyncLocalToCloud} disabled={isSyncing} className="w-full mt-1 py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-text transition-all cursor-pointer disabled:opacity-50">Sync now</button>}
+                          {mediaHealth?.missing ? <p className="text-xs text-amber-400">{mediaHealth.missing} image(s) were not found anywhere. Add them again to those notes.</p> : null}
                         </div>
                       </div>
 
                       {/* Phone / device folder storage */}
                       <div className="space-y-2">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">ON-DEVICE COPY</div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">ON THIS PHONE</div>
                         <DeviceStoragePanel onRestore={handleRestoreFromDevice} onNotify={showToast} />
                       </div>
 
                       {/* Trash (30-day restore) */}
                       <div className="space-y-2">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">TRASH (30 DAYS)</div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-text/40 px-1">TRASH</div>
                         <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm space-y-2">
-                          {!trashEntries.length && <p className="text-text/50 text-xs">Trash is empty. Deleted notes are kept here for 30 days.</p>}
+                          {!trashEntries.length && <p className="text-text/50 text-xs">Empty. Deleted notes stay 30 days.</p>}
                           {trashEntries.map(entry => (
                             <div key={entry.note.id} className="flex items-center justify-between gap-2">
                               <span className="truncate text-text/80">{entry.note.title || 'Untitled'}</span>
@@ -1954,7 +2020,7 @@ export default function App() {
                           >
                             <div className="flex items-center gap-2.5">
                               <Palette className="w-4 h-4 text-amber-400" />
-                              <span className="font-medium">Theme Option</span>
+                              <span className="font-medium">Theme</span>
                             </div>
                             <div className="flex items-center gap-1.5">
                               <span className="text-xs text-text font-medium capitalize px-3 py-1 rounded-lg bg-white/10 border border-white/10">
@@ -1998,7 +2064,7 @@ export default function App() {
                           onClick={() => { setIsUserDrawerOpen(false); handleSignOut(); }}
                           className="w-full flex items-center justify-center gap-2 p-3.5 rounded-xl bg-red-950/20 hover:bg-red-950/30 text-red-400 border border-red-900/30 transition-all text-sm font-semibold cursor-pointer shadow-sm active:scale-98"
                         >
-                          <LogOut className="w-4 h-4" /> Sign Out (Switch to Local Vault)
+                          <LogOut className="w-4 h-4" /> Sign out
                         </button>
                       ) : (
                         <button
@@ -2439,7 +2505,7 @@ export default function App() {
                               }}
                               className="flex items-center gap-2 py-2 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-text text-sm font-semibold transition-all cursor-pointer"
                             >
-                              <FolderIcon className="w-4 h-4 text-accent" />
+                              <Plus className="w-4 h-4 text-accent stroke-[3]" />
                               <span>Subfolder</span>
                             </button>
                             <button
@@ -2450,31 +2516,18 @@ export default function App() {
                               className="flex items-center gap-2 py-2 px-4 rounded-xl bg-accent text-on-accent text-sm font-bold hover:bg-accent/90 transition-all shadow-md cursor-pointer active:scale-95"
                             >
                               <Plus className="w-4 h-4 stroke-[3]" />
-                              <span>New Note</span>
+                              <span>Note</span>
                             </button>
                           </div>
                         </div>
 
                         {/* Notes Section */}
                         <div>
-                          <div className="flex items-center justify-between mb-4">
-                            <div className="flex items-center gap-3">
-                              <h2 className="text-lg font-bold text-text">Notes</h2>
-                              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-text/70">
-                                {notes.length}
-                              </span>
-                            </div>
-                            {notes.length > 0 && (
-                              <button
-                                onClick={() => {
-                                  setIsCreating('note');
-                                  setCreateParentId(currentFolder.id);
-                                }}
-                                className="text-xs font-bold text-accent hover:underline flex items-center gap-1 cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" /> Add Note
-                              </button>
-                            )}
+                          <div className="flex items-center gap-3 mb-4">
+                            <h2 className="text-lg font-bold text-text">Notes</h2>
+                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-text/70">
+                              {notes.length}
+                            </span>
                           </div>
 
                           {notes.length > 0 ? (
@@ -2551,33 +2604,10 @@ export default function App() {
                               <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center mb-3 text-text/40">
                                 <FileText className="w-6 h-6" />
                               </div>
-                              <h4 className="text-base font-semibold text-text">No notes in this folder yet</h4>
+                              <h4 className="text-base font-semibold text-text">No notes here yet</h4>
                               <p className="text-xs text-text/50 max-w-sm mt-1">
-                                Create your first note or subfolder to begin organizing thoughts here.
+                                Use “Note” above to add one.
                               </p>
-                              <div className="flex items-center gap-3 mt-4">
-                                <button
-                                  onClick={() => {
-                                    setIsCreating('note');
-                                    setCreateParentId(currentFolder.id);
-                                  }}
-                                  className="flex items-center gap-2 py-2 px-4 rounded-xl bg-accent text-on-accent text-sm font-bold hover:bg-accent/90 transition-all shadow-md cursor-pointer"
-                                >
-                                  <Plus className="w-4 h-4 stroke-[3]" />
-                                  <span>Create First Note</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setIsCreating('folder');
-                                    setCreateParentId(currentFolder.id);
-                                    setCreateLevel((currentFolder.level || 1) + 1);
-                                  }}
-                                  className="flex items-center gap-2 py-2 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-text text-sm font-semibold transition-all cursor-pointer"
-                                >
-                                  <FolderIcon className="w-4 h-4 text-accent" />
-                                  <span>Add Subfolder</span>
-                                </button>
-                              </div>
                             </div>
                           )}
                         </div>
@@ -2592,16 +2622,6 @@ export default function App() {
                                   {subfolders.length}
                                 </span>
                               </div>
-                              <button
-                                onClick={() => {
-                                  setIsCreating('folder');
-                                  setCreateParentId(currentFolder.id);
-                                  setCreateLevel((currentFolder.level || 1) + 1);
-                                }}
-                                className="text-xs font-bold text-accent hover:underline flex items-center gap-1 cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" /> New Subfolder
-                              </button>
                             </div>
 
                             <div className="flex flex-col gap-2">
