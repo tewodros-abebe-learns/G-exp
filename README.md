@@ -41,7 +41,7 @@ Node 20.19+ or 22.12+. No server secrets are required.
 
 ## Deployment
 
-The repository is ready for Vercel (`vercel.json`): `npm ci` → `npm run build` → `dist`.
+Live at **https://uni-v3-murex.vercel.app** (Vercel project `uni-v3`, linked to this repository, build `npm ci` → `npm run build` → `dist`).
 
 Environment variables are optional because the public Supabase URL and anon key are compiled in as defaults. To point at another Supabase project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel and run `supabase/migrations/0001_uninote_vault.sql` on that project.
 
