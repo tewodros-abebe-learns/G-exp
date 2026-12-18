@@ -101,6 +101,27 @@ Start from a preset — **GPAI** (the measured original), **Compact**, **Readabl
 
 Notes: word spacing sets the base space; on justified lines the browser may stretch it further to fill the column. Sentence spacing wraps only real sentence-final words (never decimals, abbreviations followed by lowercase, code, or math) and never changes the text itself. Liberation Serif ships physical 400/700 faces, so intermediate weight values are mapped/synthesised by the browser — the 400 and 700 endpoints are exact.
 
+## Paper, text and margins
+
+- **Page margin runs 0–30 mm** in half-millimetre steps (it used to stop at 15 mm), so a sheet can go
+  edge-to-edge or leave a wide binding margin. Values outside the range are clamped, and a saved sheet from
+  an older version still loads unchanged.
+- **Paper and text colour are separate settings, each with a hex field.** Type `#FDF0CD`, `fdf0cd`, `#FC0` or
+  `FC0` into *Paper colour* or *Text colour* and the sheet updates as you type. Five swatches and a colour
+  picker sit beside each field for the mouse-only path. One parser (`hexColor`) handles every colour that
+  reaches the sheet: it folds all four spellings to lowercase `#rrggbb` and returns the previous value for
+  anything else, so a half-typed code is flagged in the field and never blanks the page — and an unrelated
+  settings change will not erase what you are typing. Both colours persist, and Export/Share read the paper
+  colour from the same token, so the PDF matches the screen (keep *Background graphics* on when exporting a
+  tinted sheet).
+
+## Cleaned-up copy
+
+Placeholder text, explanatory hint paragraphs, the hero blurb and the chatty status sentences are gone:
+every field is named by a real `<label>` or `aria-label` instead, status reads `Saved in this browser` /
+`Offline`, and no control carries a tooltip that merely repeats its accessible name. `test_polish_jsdom.mjs`
+asserts the copy stays gone and that nothing lost its accessible name in the process.
+
 ## Downloading the PDF
 
 **Export** (the button above the preview) → destination **Save as PDF**, paper **A4 or US Letter to match Layout**, **Margins: None**, **Scale: 100%**, **Background graphics ON**, **Headers/footers OFF**.
@@ -132,7 +153,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
 2. Run the two no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks) and `node test_unimerge_jsdom.mjs` (49 checks). All three must end `CLEAN`.
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks) and `node test_unimerge_jsdom.mjs` (49 checks) and `node test_polish_jsdom.mjs` (24 checks). All four must end `CLEAN`.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync these notes to your other devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
@@ -173,6 +194,11 @@ Two origin-related notes:
     every `@@align:size@@` combination lands on the right element with the right width and no marker survives,
     **no iframe ever reaches the reading view**, Home renders/searches/opens/deletes, folders create, rename,
     filter and delete without losing notes, and folder state is account-scoped.
+  - `test_polish_jsdom.mjs` — **24 checks** on the final polish: the 0–30 mm margin range and its clamping,
+    `hexColor` across all four hex spellings, paper and text colour as independent settings that reach
+    `--sheet-bg` / `--sheet-ink`, hex fields that refuse and flag a half-typed code without committing it
+    or losing it to a re-sync, and the declutter (no placeholders, no hint copy, every control still has an
+    accessible name).
   - `test_cloud_local.mjs` — **63 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
 
   Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.

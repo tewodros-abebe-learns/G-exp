@@ -1,77 +1,3 @@
-      const lowerHay = raw.toLowerCase(), lowerNeedle = query.toLowerCase();
-      // only fold case when it does not shift offsets (rare characters can)
-      if (lowerHay.length === raw.length && lowerNeedle.length === query.length){
-        hay = lowerHay; needle = lowerNeedle;
-      }
-    }
-    if (!needle) return out;
-    const step = Math.max(1, needle.length);
-    let at = hay.indexOf(needle);
-    while (at !== -1 && out.length < MAX_MATCHES){
-      out.push({ start: at, end: at + needle.length });
-      at = hay.indexOf(needle, at + step);
-    }
-    return out;
-  }
-
-  function paint(){
-    const text = editor.value;
-    const limit = Math.min(matches.length, MAX_MARKS);
-    let html = "", pos = 0;
-    for (let i = 0; i < limit; i++){
-      const m = matches[i];
-      if (m.start < pos) continue;
-      html += escapeHtml(text.slice(pos, m.start));
-      html += i === index ? '<mark class="current">' : "<mark>";
-      html += escapeHtml(text.slice(m.start, m.end));
-      html += "</mark>";
-      pos = m.end;
-    }
-    html += escapeHtml(text.slice(pos));
-    if (text.slice(-1) === "\n") html += "\u200b";   // the textarea keeps the trailing empty line
-    mirror.innerHTML = html;
-    syncOverlay();
-    verifyOverlay();
-  }
-
-  function ensureVisible(){
-    const mark = mirror.querySelector("mark.current");
-    if (!mark) return;
-    const m = mark.getBoundingClientRect();
-    if (!m.height) return;
-    const box = editor.getBoundingClientRect();
-    const cs = getComputedStyle(editor);
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const padBottom = parseFloat(cs.paddingBottom) || 0;
-    /* reveal against the text area itself (not the padding box) so a jump never
-       leaves the previous line half-clipped at the top edge */
-    const topLimit = box.top + padTop;
-    const bottomLimit = box.bottom - padBottom;
-    if (m.top < topLimit) editor.scrollTop += m.top - topLimit;
-    else if (m.bottom > bottomLimit) editor.scrollTop += m.bottom - bottomLimit;
-    syncOverlay();
-  }
-
-  function selectHit(m){
-    try { editor.setSelectionRange(m.start, m.end); } catch(_) {}
-  }
-
-  function showCount(empty){
-    countEl.classList.toggle("empty", !!empty);
-    const capped = matches.length >= MAX_MATCHES;
-    countEl.textContent = matches.length ? (index + 1) + "/" + matches.length + (capped ? "+" : "") : "0/0";
-    countEl.title = matches.length
-      ? matches.length + (matches.length === 1 ? " match" : " matches") + (matches.length >= MAX_MATCHES ? " (count capped)" : "")
-      : (input.value ? "No matches" : "");
-  }
-
-  function refresh(opts){
-    opts = opts || {};
-    const query = input.value || "";
-    const previous = index >= 0 ? matches[index] : null;
-    lastValue = editor.value;
-    matches = collect(query);
-    if (!matches.length){
       index = -1;
       mirror.innerHTML = "";
       showCount(!!query);
@@ -939,7 +865,7 @@ function rowHtml(opts){
       <span class="row-meta">${opts.meta}</span>
     </span>
     <span class="row-acts">${acts}
-      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete" title="Delete">
+      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete">
         <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>` : ""}
     </span>
@@ -966,8 +892,7 @@ function renderHome(){
   }
   if (!notes.length){
     recent.innerHTML = `<div class="home-empty">${
-      all.length ? "Nothing matches that search yet." :
-      "No notes yet — <strong>New note</strong> above, or open the editor and start writing. Notes sync to your cloud account as soon as you sign in."
+      all.length ? "Nothing matches that search." : "No notes yet."
     }</div>`;
   } else {
     recent.innerHTML = notes.slice(0, 30).map(n => {
@@ -986,8 +911,7 @@ function renderHome(){
   const shownFolders = st.folders.filter(f => !q || f.name.toLowerCase().indexOf(q) !== -1);
   if (!shownFolders.length){
     folders.innerHTML = `<div class="home-empty">${
-      st.folders.length ? "No folder matches that search." :
-      "No folders yet. Use <strong>New folder</strong> to group notes — a folder keeps its notes together on this device."
+      st.folders.length ? "No folder matches that search." : "No folders yet."
     }</div>`;
   } else {
     folders.innerHTML = shownFolders.map(f => {
@@ -1202,16 +1126,13 @@ function openFolderDlg(mode, id){
   const dlg = $("#folderdlg");
   if (!dlg) return;
   folderDlgMode = mode; folderDlgId = id || "";
-  const title = $("#folderdlg-title"), msg = $("#folderdlg-msg"),
-        input = $("#folder-name"), ok = $("#folder-ok");
+  const title = $("#folderdlg-title"), input = $("#folder-name"), ok = $("#folder-ok");
   if (mode === "rename"){
     if (title) title.textContent = "Rename folder";
-    if (msg) msg.textContent = "The notes inside stay where they are.";
     if (input) input.value = folderName(id) || "";
     if (ok) ok.textContent = "Save";
   } else {
     if (title) title.textContent = "New folder";
-    if (msg) msg.textContent = "Folders group your notes on this device. Notes and images still sync to your cloud account.";
     if (input) input.value = "";
     if (ok) ok.textContent = "Create";
   }
@@ -1396,3 +1317,90 @@ try {
 } catch(_){}
 
 initUniMerge();
+
+/* =====================================================================================
+   Final polish — paper and text colour by hex code, and a wider page-margin range
+   -------------------------------------------------------------------------------------
+   hexColor() is the single parser for every colour that reaches the sheet: it accepts
+   #rgb, #rrggbb, rgb and rrggbb, folds them to lowercase #rrggbb, and returns the
+   fallback for anything else so a half-typed code can never blank the page. It is a
+   function declaration on purpose — normalizeSettings() runs during boot, long before
+   this block executes, and only hoisting makes that safe.
+   ===================================================================================== */
+function hexColor(value, dflt){
+  const s = String(value == null ? "" : value).trim().replace(/^#/, "");
+  const m = /^([0-9a-f]{3}|[0-9a-f]{6})$/.exec(s.toLowerCase());
+  if (!m) return dflt;
+  let hex = m[1];
+  if (hex.length === 3) hex = hex.split("").map(c => c + c).join("");
+  return "#" + hex;
+}
+function syncColourControls(){
+  if (typeof S !== "object" || !S) return;
+  [["sheetbg", S.sheetBg, "#FFFFFF"], ["sheetink", S.sheetInk, "#000000"]].forEach(([key, val, dflt]) => {
+    const hex = hexColor(val, dflt).toUpperCase();
+    const box = $("#opt-" + key + "-hex");
+    /* A box flagged invalid is mid-typing: leave it alone. Any settings change re-runs
+       this sync, and clobbering the field would erase the code being typed (and hide
+       the fact that it does not parse yet). Leaving the field restores it. */
+    if (box && document.activeElement !== box && box.getAttribute("aria-invalid") !== "true"){
+      box.value = hex;
+    }
+    const out = $("#val-" + key);
+    if (out) out.textContent = hex;
+    const pick = $("#opt-" + key + "-custom");
+    if (pick && document.activeElement !== pick) pick.value = hexColor(val, dflt);
+    const group = $("#sw-" + key);
+    if (group) group.querySelectorAll('.swatch[data-value]').forEach(b =>
+      b.setAttribute("aria-pressed", hexColor(b.dataset.value, "") === hexColor(val, "") ? "true" : "false"));
+  });
+}
+function wireColourControls(){
+  /* Paper keeps the swatch/picker listeners the desk already had; only its hex box is new.
+     Text colour is new all the way down, so all three of its controls are wired here. */
+  const hex = $("#opt-sheetbg-hex");
+  if (hex && !hex.dataset.wired){
+    hex.dataset.wired = "1";
+    hex.addEventListener("input", () => {
+      const parsed = hexColor(hex.value, null);
+      if (!parsed){ hex.setAttribute("aria-invalid", "true"); return; }   // never commit a half-typed code
+      hex.removeAttribute("aria-invalid");
+      setSettings({ sheetBg: parsed }, false);
+    });
+    hex.addEventListener("blur", () => {
+      hex.removeAttribute("aria-invalid");
+      hex.value = hexColor(S.sheetBg, "#FFFFFF").toUpperCase();
+    });
+    hex.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); hex.blur(); } });
+  }
+  [["#opt-sheetink-hex", "sheetInk"], ["#opt-sheetink-custom", "sheetInk"]].forEach(([sel, key]) => {
+    const el = $(sel);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = "1";
+    el.addEventListener("input", () => {
+      const parsed = hexColor(el.value, null);
+      if (!parsed){ if (el.classList.contains("hexbox")) el.setAttribute("aria-invalid", "true"); return; }
+      el.removeAttribute && el.removeAttribute("aria-invalid");
+      const patch = {}; patch[key] = parsed;
+      setSettings(patch, false);
+    });
+    if (el.classList.contains("hexbox")){
+      el.addEventListener("blur", () => {
+        el.removeAttribute("aria-invalid");
+        el.value = hexColor(S[key], "#000000").toUpperCase();
+      });
+      el.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); el.blur(); } });
+    }
+  });
+  const ink = $("#sw-sheetink");
+  if (ink && !ink.dataset.wired){
+    ink.dataset.wired = "1";
+    ink.addEventListener("click", e => {
+      const b = e.target.closest('.swatch[data-value]');
+      if (!b) return;
+      setSettings({ sheetInk: hexColor(b.dataset.value, S.sheetInk) }, false);
+    });
+  }
+}
+wireColourControls();
+syncColourControls();

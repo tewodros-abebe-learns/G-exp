@@ -32,7 +32,7 @@ function setSaveState(ok){
   if (dot) dot.classList.toggle("bad", !ok);
   if (label){
     label.textContent = ok
-      ? "Saved in this browser · Paste or drop images & .md files"
+      ? "Saved in this browser"
       : "NOT saved — browser storage is full or blocked. Use Save .md to keep a copy.";
     label.classList.toggle("bad", !ok);
   }
@@ -737,7 +737,7 @@ const defaultSettings = {
   listGap:0.14, listIndent:1.35, headingBefore:0.95, headingAfter:0.4,
   firstLineIndent:0, mathSpacing:0.35, tablePadding:0.22,
   bodyWeight:400, emphasisWeight:700, headingWeight:700,
-  fontFamily:"serif", sheetBg:"#ffffff",
+  fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#000000",
   rules:true, justify:true, hyphens:true, pageno:false, footer:"", zoom:1, zoomMode:"fit",
   uiTheme:"light", topicFit:false
 };
@@ -748,7 +748,7 @@ const STYLE_PRESETS = {
     wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0, listGap:0.14,
     listIndent:1.35, headingBefore:0.95, headingAfter:0.4, firstLineIndent:0,
     mathSpacing:0.35, tablePadding:0.22, bodyWeight:400, emphasisWeight:700,
-    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff",
+    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#000000",
     rules:true, justify:true, hyphens:true
   },
   compact: {
@@ -811,7 +811,7 @@ function normalizeSettings(raw){
   const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
   const out = { ...defaultSettings };
   const ranges = {
-    margin:[8,15], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
+    margin:[0,30], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
     wordSpacing:[-0.05,0.3], letterSpacing:[-0.03,0.08], paragraphSpacing:[0,1.2], sentenceSpacing:[0,0.6],
     listGap:[0,0.6], listIndent:[0.8,2.4], headingBefore:[0,1.8], headingAfter:[0,1],
     firstLineIndent:[0,1.5], mathSpacing:[0,1], tablePadding:[0.05,0.6],
@@ -836,8 +836,8 @@ function normalizeSettings(raw){
   out.pageno = bool(src.pageno, defaultSettings.pageno);
   out.footer = typeof src.footer === "string" ? src.footer.slice(0, 300) : "";
   out.fontFamily = ["serif","sans","georgia","jakarta","google"].includes(src.fontFamily) ? src.fontFamily : defaultSettings.fontFamily;
-  out.sheetBg = (typeof src.sheetBg === "string" && /^#[0-9a-f]{6}$/i.test(src.sheetBg.trim()))
-    ? src.sheetBg.trim().toLowerCase() : defaultSettings.sheetBg;
+  out.sheetBg = hexColor(src.sheetBg, defaultSettings.sheetBg);
+  out.sheetInk = hexColor(src.sheetInk, defaultSettings.sheetInk);
   out.zoomMode = src.zoomMode === "manual" ? "manual" : "fit";
   out.uiTheme = src.uiTheme === "dark" ? "dark" : "light";
   out.density = String(out.lineHeight);
@@ -1042,6 +1042,8 @@ function applyCSSVars(){
   r.setProperty("--emphasis-weight", S.emphasisWeight);
   r.setProperty("--heading-weight", S.headingWeight);
   r.setProperty("--sheet-bg", S.sheetBg);
+  r.setProperty("--sheet-ink", S.sheetInk);
+  try { syncColourControls(); } catch(_){}
   r.setProperty("--sentence-gap", S.sentenceSpacing + "em");
   const SHEET_FONTS = {
     serif: '"Liberation Serif","Times New Roman",Times,serif',
@@ -1237,3 +1239,23 @@ function newPage(pagesRoot, pageNo){
   if (S.footer || S.pageno){
     const f = document.createElement("div"); f.className = "pagefoot";
     f.innerHTML = "<span>" + escapeHtml(S.footer || "") + "</span><span>" + (S.pageno ? pageNo : "") + "</span>";
+    page.appendChild(f);
+  }
+  pagesRoot.appendChild(page);
+  return cols;
+}
+/* NOTE: scrollHeight of a fixed-height column is always >= clientHeight,
+   so measure the real content bottom (last flow child's rect) instead. */
+function contentHeight(col){
+  const last = col.lastElementChild;
+  if (!last) return 0;
+  const mb = parseFloat(getComputedStyle(last).marginBottom) || 0;
+  return last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + mb;
+}
+const overflows = col => contentHeight(col) > col.clientHeight + 1;
+
+/* Group sections (h2/h3/sectionlike-h1 + everything until the next such
+   heading) into .topic-group wrappers. `auto` groups every topic; otherwise
+   only topics tagged with a preceding <!-- keep-topic --> line (a tag with no
+   heading after it groups the next single block). Break directives close the
+   current group and pass through untouched. */

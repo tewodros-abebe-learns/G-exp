@@ -91,6 +91,7 @@
   --emphasis-weight:700;
   --heading-weight:700;
   --sheet-bg:#ffffff;
+  --sheet-ink:#000000;
   --sheet-font:"Liberation Serif","Times New Roman",Times,serif;
   --sentence-gap:0em;
 }
@@ -282,7 +283,11 @@ body.dragging .editor-pane::after{
   font:10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-2);
   background:#fff6e6;border:1px solid var(--line);padding:3px 7px;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums;
 }
-.field-hint{font-size:10.5px;line-height:1.4;color:var(--faint);margin-top:5px}
+.hexbox{width:100%;box-sizing:border-box;margin-top:6px;border:1px solid var(--line-strong);border-radius:9px;
+  background:var(--field);color:var(--ink);padding:7px 9px;text-transform:uppercase;letter-spacing:.05em;
+  font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.hexbox:focus{border-color:var(--brand-strong);outline:none}
+.hexbox[aria-invalid="true"]{border-color:var(--danger);background:var(--panel-2)}
 input[type="range"]{appearance:none;-webkit-appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;display:block}
 input[type="range"]::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:linear-gradient(to right,var(--brand-strong) var(--fill,50%),#f0e0c4 var(--fill,50%))}
 input[type="range"]::-webkit-slider-thumb{
@@ -369,10 +374,8 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 }
 .hero::after{content:"";position:absolute;right:-70px;bottom:-100px;width:230px;height:230px;border-radius:50%;
   background:radial-gradient(circle,rgba(247,185,85,.34),transparent 68%);pointer-events:none}
-.hero-eyebrow{font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase;color:var(--muted)}
 .hero-title{margin:9px 0 7px;font-size:clamp(29px,7.4vw,44px);line-height:1.04;font-weight:800;letter-spacing:-.025em;color:var(--ink)}
 .hero-title em{font-style:normal;font-family:"Playfair Display",Georgia,serif;font-weight:600;color:var(--brand-strong)}
-.hero-blurb{max-width:56ch;font-size:13px;line-height:1.68;color:var(--ink-2)}
 .hero-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:17px;position:relative;z-index:1}
 .home-search{display:flex;align-items:center;gap:9px;margin:17px 0 4px;padding:9px 12px;border:1px solid var(--line-strong);
   border-radius:14px;background:var(--panel);box-shadow:0 2px 10px rgba(60,42,14,.05)}
@@ -446,7 +449,6 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .pf-slider label{font-size:11.5px;color:var(--rd-soft);width:72px;flex:0 0 72px}
 .pf-slider input[type=range]{flex:1;min-width:0;accent-color:var(--rd-accent)}
 .pf-val{font-size:11.5px;color:var(--rd-ink);width:52px;flex:0 0 52px;text-align:right;font-variant-numeric:tabular-nums}
-.pf-hint{font-size:11px;color:var(--rd-mut);line-height:1.6;margin-top:12px}
 .read-scroll{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .read-page{
   max-width:var(--rd-w,720px);margin:0 auto;padding:24px 20px 96px;
@@ -546,7 +548,7 @@ dialog#folderdlg{border:1px solid var(--line-strong);border-radius:16px;padding:
    scales the exact layout that is printed. */
 .pages{position:absolute;left:0;top:0;margin:0;width:var(--page-w);transform-origin:top left}
 .page{
-  position:relative;background:var(--sheet-bg);color:#000;
+  position:relative;background:var(--sheet-bg);color:var(--sheet-ink,#000);
   width:var(--page-w);height:var(--page-h);
   padding:calc(var(--margin-mm)*1mm);
   display:flex;gap:calc(var(--gap-mm)*1mm);
@@ -1054,7 +1056,7 @@ body.outline-closed .outline-pane{display:none}
       <span class="btn-label">Notes</span>
     </button>
 
-    <button class="btn" id="btn-cloud" title="Sign in to sync your notes across devices" aria-haspopup="dialog">
+    <button class="btn" id="btn-cloud" title="Sign in to sync" aria-haspopup="dialog">
       <svg class="icon" viewBox="0 0 24 24"><path d="M7.5 18.5h9a3.75 3.75 0 0 0 .42-7.48A5.75 5.75 0 0 0 6.4 10.4a4.05 4.05 0 0 0 1.1 8.1Z"/></svg>
       <span class="btn-label">Cloud</span>
     </button>
@@ -1076,7 +1078,7 @@ body.outline-closed .outline-pane{display:none}
     </button>
 
     <details class="help-menu" id="helpbox">
-      <summary class="btn icon-only" title="Syntax help" aria-label="Syntax help">
+      <summary class="btn icon-only" aria-label="Syntax help">
         <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2A2.6 2.6 0 1 1 12 14.2v.3"/><path d="M12 17.2h.01"/></svg>
       </summary>
       <div class="helpbody">
@@ -1115,8 +1117,8 @@ $$\vec{F}=m\vec{a}$$
 
   </div>
 
-  <input type="file" id="file-md" accept=".md,.markdown,.txt,text/plain" hidden>
-  <input type="file" id="file-img" accept="image/*" hidden>
+  <input type="file" id="file-md" aria-label="Choose a Markdown file" accept=".md,.markdown,.txt,text/plain" hidden>
+  <input type="file" id="file-img" aria-label="Choose images to insert" accept="image/*" hidden>
 </header>
 
 <main>
@@ -1128,7 +1130,7 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/></svg>
           <span class="outline-kicker">Outline</span>
         </span>
-        <button type="button" class="btn small ghost icon-only outline-close" id="btn-close-outline" aria-label="Close outline" title="Close outline">
+        <button type="button" class="btn small ghost icon-only outline-close" id="btn-close-outline" aria-label="Close outline">
           <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
         </button>
       </div>
@@ -1176,7 +1178,7 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z"/><path d="M8 3v6h8"/><path d="M8 21v-7h8v7"/></svg>
           <span class="btn-label">Save .md</span>
         </button>
-        <button class="btn small ghost icon-only" id="btn-clear" title="Clear editor" aria-label="Clear editor">
+        <button class="btn small ghost icon-only" id="btn-clear" aria-label="Clear editor">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>
         </button>
       </div>
@@ -1185,9 +1187,9 @@ $$\vec{F}=m\vec{a}$$
     <div class="editor-search" id="editor-search" role="search" aria-label="Find in editor">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       <input class="editor-search-input" id="editor-search-input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Find in editor…" aria-label="Find text in the editor" enterkeyhint="search">
+             aria-label="Find text in the editor" enterkeyhint="search">
       <span class="editor-search-count" id="editor-search-count" aria-live="polite" aria-atomic="true">0/0</span>
-      <button type="button" class="btn small ghost icon-only" id="editor-search-case" title="Match case" aria-label="Match case" aria-pressed="false">Aa</button>
+      <button type="button" class="btn small ghost icon-only" id="editor-search-case" aria-label="Match case" aria-pressed="false">Aa</button>
       <button type="button" class="btn small ghost icon-only" id="editor-search-prev" title="Previous match (Shift+Enter)" aria-label="Previous match">
         <svg class="icon" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
       </button>
@@ -1201,13 +1203,13 @@ $$\vec{F}=m\vec{a}$$
 
     <div class="editor-body">
       <div class="editor-highlights" id="editor-highlights" aria-hidden="true"></div>
-      <textarea id="editor" spellcheck="false" placeholder="Paste Markdown + LaTeX here…" aria-label="Cheat sheet Markdown and LaTeX content"></textarea>
+      <textarea id="editor" spellcheck="false" aria-label="Cheat sheet Markdown and LaTeX content"></textarea>
     </div>
 
     <div class="editor-footer">
       <span class="dot" id="save-dot" aria-hidden="true"></span>
-      <span id="save-state" role="status">Saved in this browser · Paste or drop images &amp; .md files</span>
-      <span id="net-state" class="net-pill" hidden>Offline — everything still works</span>
+      <span id="save-state" role="status">Saved in this browser</span>
+      <span id="net-state" class="net-pill" hidden>Offline</span>
       <span id="cloud-state" class="net-pill" role="status" data-state="off" title="Cloud sync" hidden></span>
       <span class="editor-meta" id="editor-meta">0 lines</span>
     </div>
@@ -1221,7 +1223,7 @@ $$\vec{F}=m\vec{a}$$
           <h2>Design <span class="accent-serif">studio</span></h2>
           <p>Style the sheet without changing your content.</p>
         </div>
-        <button type="button" class="btn small ghost icon-only inspector-close" id="btn-close-design" aria-label="Close design panel" title="Close design panel">
+        <button type="button" class="btn small ghost icon-only inspector-close" id="btn-close-design" aria-label="Close design panel">
           <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
         </button>
       </div>
@@ -1259,21 +1261,35 @@ $$\vec{F}=m\vec{a}$$
         </div>
 
         <div class="field">
-          <div class="field-head"><label>Sheet background</label><output id="val-sheetbg">#FFFFFF</output></div>
-          <div class="swatches" id="sw-sheetbg" role="group" aria-label="Sheet background colour">
-            <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" title="White — the GPAI original" aria-label="White background"></button>
-            <button type="button" class="swatch" data-value="#fff6e9" style="--sw:#fff6e9" title="Cream" aria-label="Cream background"></button>
-            <button type="button" class="swatch" data-value="#fdf0cd" style="--sw:#fdf0cd" title="Butter" aria-label="Butter background"></button>
-            <button type="button" class="swatch" data-value="#eef3ec" style="--sw:#eef3ec" title="Sage" aria-label="Sage background"></button>
-            <button type="button" class="swatch" data-value="#edf1f6" style="--sw:#edf1f6" title="Mist" aria-label="Mist background"></button>
-            <label class="swatch swatch-custom" title="Custom colour"><input type="color" id="opt-sheetbg-custom" value="#ffffff" aria-label="Custom sheet background colour"></label>
+          <div class="field-head"><label for="opt-sheetbg-hex">Paper colour</label><output id="val-sheetbg">#FFFFFF</output></div>
+          <div class="swatches" id="sw-sheetbg" role="group" aria-label="Paper colour">
+            <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" aria-label="White paper"></button>
+            <button type="button" class="swatch" data-value="#fff6e9" style="--sw:#fff6e9" aria-label="Cream paper"></button>
+            <button type="button" class="swatch" data-value="#fdf0cd" style="--sw:#fdf0cd" aria-label="Butter paper"></button>
+            <button type="button" class="swatch" data-value="#eef3ec" style="--sw:#eef3ec" aria-label="Sage paper"></button>
+            <button type="button" class="swatch" data-value="#edf1f6" style="--sw:#edf1f6" aria-label="Mist paper"></button>
+            <label class="swatch swatch-custom"><input type="color" id="opt-sheetbg-custom" value="#ffffff" aria-label="Custom paper colour"></label>
           </div>
-          <div class="field-hint">The printed page colour. White matches the original GPAI sheet exactly — keep “Background graphics” ON when exporting a tinted sheet.</div>
+          <input class="hexbox" type="text" id="opt-sheetbg-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Paper colour hex code">
         </div>
 
         <div class="field">
+          <div class="field-head"><label for="opt-sheetink-hex">Text colour</label><output id="val-sheetink">#000000</output></div>
+          <div class="swatches" id="sw-sheetink" role="group" aria-label="Text colour">
+            <button type="button" class="swatch" data-value="#000000" style="--sw:#000000" aria-label="Black text"></button>
+            <button type="button" class="swatch" data-value="#171310" style="--sw:#171310" aria-label="Ink text"></button>
+            <button type="button" class="swatch" data-value="#1f3a5f" style="--sw:#1f3a5f" aria-label="Navy text"></button>
+            <button type="button" class="swatch" data-value="#6b3f22" style="--sw:#6b3f22" aria-label="Sepia text"></button>
+            <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" aria-label="White text"></button>
+            <label class="swatch swatch-custom"><input type="color" id="opt-sheetink-custom" value="#000000" aria-label="Custom text colour"></label>
+          </div>
+          <input class="hexbox" type="text" id="opt-sheetink-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Text colour hex code">
+        </div>
+</div>
+
+        <div class="field">
           <div class="field-head"><label for="opt-margin">Page margin</label><output id="val-margin" for="opt-margin">10mm</output></div>
-          <input type="range" id="opt-margin" min="8" max="15" step="0.5" value="10">
+          <input type="range" id="opt-margin" min="0" max="30" step="0.5" value="10">
         </div>
 
         <div class="field">
@@ -1302,7 +1318,6 @@ $$\vec{F}=m\vec{a}$$
             <button type="button" data-value="jakarta">Jakarta</button>
             <button type="button" data-value="google" title="Google Sans — geometric sans, bundled locally">Google Sans</button>
           </div>
-          <div class="field-hint">Serif is the exact GPAI original (Liberation Serif). Formulas always typeset in KaTeX; fonts are bundled, so every face works offline and in the PDF.</div>
         </div>
 
         <div class="field">
@@ -1313,19 +1328,16 @@ $$\vec{F}=m\vec{a}$$
         <div class="field">
           <div class="field-head"><label for="opt-line">Line spacing</label><output id="val-line" for="opt-line">1.24×</output></div>
           <input type="range" id="opt-line" min="1.05" max="1.6" step="0.01" value="1.24">
-          <div class="field-hint">This is the previous “density” control, now adjustable precisely.</div>
         </div>
 
         <div class="field">
           <div class="field-head"><label for="opt-word">Space between words</label><output id="val-word" for="opt-word">0em</output></div>
           <input type="range" id="opt-word" min="-0.05" max="0.3" step="0.01" value="0">
-          <div class="field-hint">Adds or removes base word space. Justified text may stretch it to fill each line.</div>
         </div>
 
         <div class="field">
           <div class="field-head"><label for="opt-sentence">Space after sentences</label><output id="val-sentence" for="opt-sentence">0em</output></div>
           <input type="range" id="opt-sentence" min="0" max="0.6" step="0.02" value="0">
-          <div class="field-hint">Extra space after <b>. ! ?</b> before the next sentence — classic double-spacing, adjustable. 0 is the GPAI original.</div>
         </div>
 
         <div class="field">
@@ -1336,7 +1348,6 @@ $$\vec{F}=m\vec{a}$$
         <div class="field">
           <div class="field-head"><label for="opt-body-weight">Body text boldness</label><output id="val-body-weight" for="opt-body-weight">400</output></div>
           <input type="range" id="opt-body-weight" min="400" max="700" step="50" value="400">
-          <div class="field-hint">400 is GPAI regular; 700 makes ordinary body text fully bold.</div>
         </div>
 
         <details class="subdetails">
@@ -1379,7 +1390,6 @@ $$\vec{F}=m\vec{a}$$
           <div class="field">
             <div class="field-head"><label for="opt-emphasis-weight">Bold emphasis weight</label><output id="val-emphasis-weight" for="opt-emphasis-weight">700</output></div>
             <input type="range" id="opt-emphasis-weight" min="500" max="900" step="50" value="700">
-            <div class="field-hint">Controls <b>**bold**</b> Markdown and table headers.</div>
           </div>
 
           <div class="field">
@@ -1398,7 +1408,6 @@ $$\vec{F}=m\vec{a}$$
             <button type="button" data-value="hyphenated" aria-pressed="true">Hyphenate · GPAI</button>
             <button type="button" data-value="whole" aria-pressed="false">Whole words</button>
           </div>
-          <p class="field-hint">Whole words never breaks a word across lines (no “quanti-tative”); justified lines may stretch a little more. Hyphenate is the exact GPAI original.</p>
         </div>
       </div>
     </details>
@@ -1436,7 +1445,7 @@ $$\vec{F}=m\vec{a}$$
       <div class="section-body">
         <div class="field">
           <div class="field-head"><label for="opt-footer">Footer text</label></div>
-          <input class="text-input" type="text" id="opt-footer" maxlength="300" placeholder="e.g. G11 Physics · your name">
+          <input class="text-input" type="text" id="opt-footer" maxlength="300" aria-label="Footer line">
         </div>
 
         <label class="switch-row">
@@ -1460,7 +1469,6 @@ $$\vec{F}=m\vec{a}$$
           <button type="button" class="btn small" id="btn-fit">Fit page</button>
           <button type="button" class="btn small" id="btn-zoom-100">100%</button>
         </div>
-        <div class="field-hint"><b>Fit page</b> keeps the whole sheet visible as the window or Design panel changes. Moving the slider switches to manual zoom. Either way, the PDF always exports at true page size.</div>
       </div>
     </details>
 
@@ -1506,13 +1514,7 @@ $$\vec{F}=m\vec{a}$$
     </div>
 
     <div class="hero">
-      <div class="hero-eyebrow">Academic knowledge base &amp; research</div>
       <h2 class="hero-title">Write it once.<br><em>Read it beautifully.</em></h2>
-      <p class="hero-blurb">
-        Every note you write is saved to your cloud account the moment you sign in — text, images and
-        YouTube links together. Open a note in <strong>Read</strong> for a distraction-free page with its own
-        theme, reading face and measure.
-      </p>
       <div class="hero-actions">
         <button class="btn primary" id="btn-home-newnote" type="button">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -1527,7 +1529,7 @@ $$\vec{F}=m\vec{a}$$
 
     <div class="home-search">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="home-search" type="search" placeholder="Search your notes and folders…" autocomplete="off" aria-label="Search notes">
+      <input id="home-search" type="search" autocomplete="off" aria-label="Search notes">
       <span class="kbd" aria-hidden="true">/</span>
     </div>
 
@@ -1541,7 +1543,7 @@ $$\vec{F}=m\vec{a}$$
 
 <section class="read-view" id="view-read" data-rdtheme="dark" hidden aria-label="Reading view">
   <div class="read-top">
-    <button class="rbtn icon" id="btn-read-back" type="button" aria-label="Back to the editor" title="Back to the editor">
+    <button class="rbtn icon" id="btn-read-back" type="button" aria-label="Back to the editor">
       <svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <div class="read-title" id="read-title">Reading</div>
@@ -1549,7 +1551,7 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
       <span>Edit</span>
     </button>
-    <button class="rbtn icon" id="btn-read-prefs" type="button" aria-label="Reading preferences" aria-expanded="false" title="Reading preferences">
+    <button class="rbtn icon" id="btn-read-prefs" type="button" aria-label="Reading preferences" aria-expanded="false">
       <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
     </button>
     <button class="rbtn icon" id="btn-read-close" type="button" aria-label="Close reading view" title="Close">
@@ -1578,10 +1580,6 @@ $$\vec{F}=m\vec{a}$$
       <input type="range" id="pf-width" min="460" max="1040" step="20">
       <span class="pf-val" id="pf-width-val">720px</span>
     </div>
-    <p class="pf-hint">
-      Reading preferences are saved on this device and apply to every note. Images and YouTube links keep the
-      alignment and size you set in the editor with <code>@@center:large@@</code>.
-    </p>
   </div>
 
   <div class="read-scroll" id="read-scroll">
@@ -1592,8 +1590,7 @@ $$\vec{F}=m\vec{a}$$
 <dialog id="folderdlg" aria-labelledby="folderdlg-title">
   <form method="dialog" class="folder-card" id="folder-form">
     <h2 id="folderdlg-title">New folder</h2>
-    <p id="folderdlg-msg">Folders group your notes on this device.</p>
-    <input id="folder-name" type="text" maxlength="80" placeholder="Folder name" autocomplete="off">
+    <input id="folder-name" type="text" maxlength="80" aria-label="Folder name" autocomplete="off">
     <div class="folder-actions">
       <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
       <button type="submit" value="ok" class="btn small primary" id="folder-ok">Create</button>
@@ -1604,14 +1601,13 @@ $$\vec{F}=m\vec{a}$$
 <dialog id="notesdlg" aria-label="Your notes">
   <div class="notes-dlg-head">
     <h3>Your <span class="accent-serif">notes</span></h3>
-    <button class="btn small ghost icon-only" id="btn-notes-close" aria-label="Close" title="Close">
+    <button class="btn small ghost icon-only" id="btn-notes-close" aria-label="Close">
       <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </div>
   <div class="notes-list" id="notes-list"></div>
   <div class="notes-dlg-foot">
     <button class="btn small primary" id="btn-new-note">+ New note</button>
-    <span class="hint">Notes are saved in this browser automatically — no account needed.</span>
   </div>
 </dialog>
 
@@ -1634,10 +1630,10 @@ $$\vec{F}=m\vec{a}$$
         device. There is no server of ours — your data lives in your own Supabase project,
         and the app keeps working with no connection at all.</p>
       <label class="cloud-field"><span>Email</span>
-        <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" placeholder="you@example.com">
+        <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" aria-label="Email address">
       </label>
       <label class="cloud-field"><span>Password</span>
-        <input id="cloud-pass" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+        <input id="cloud-pass" type="password" autocomplete="current-password" aria-label="Password">
       </label>
       <p class="cloud-err" id="cloud-err" role="alert" hidden></p>
       <div class="cloud-actions">
@@ -1662,7 +1658,7 @@ $$\vec{F}=m\vec{a}$$
         <button type="button" class="btn small ghost" id="cloud-close2">Close</button>
         <button type="button" class="btn small danger" id="cloud-signout">Sign out</button>
       </div>
-      <input type="file" id="cloud-restore-file" accept=".json,application/json" hidden>
+      <input type="file" id="cloud-restore-file" aria-label="Choose a backup archive" accept=".json,application/json" hidden>
     </div>
   </form>
 </dialog>
@@ -1715,7 +1711,7 @@ function setSaveState(ok){
   if (dot) dot.classList.toggle("bad", !ok);
   if (label){
     label.textContent = ok
-      ? "Saved in this browser · Paste or drop images & .md files"
+      ? "Saved in this browser"
       : "NOT saved — browser storage is full or blocked. Use Save .md to keep a copy.";
     label.classList.toggle("bad", !ok);
   }
@@ -2420,7 +2416,7 @@ const defaultSettings = {
   listGap:0.14, listIndent:1.35, headingBefore:0.95, headingAfter:0.4,
   firstLineIndent:0, mathSpacing:0.35, tablePadding:0.22,
   bodyWeight:400, emphasisWeight:700, headingWeight:700,
-  fontFamily:"serif", sheetBg:"#ffffff",
+  fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#000000",
   rules:true, justify:true, hyphens:true, pageno:false, footer:"", zoom:1, zoomMode:"fit",
   uiTheme:"light", topicFit:false
 };
@@ -2431,7 +2427,7 @@ const STYLE_PRESETS = {
     wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0, listGap:0.14,
     listIndent:1.35, headingBefore:0.95, headingAfter:0.4, firstLineIndent:0,
     mathSpacing:0.35, tablePadding:0.22, bodyWeight:400, emphasisWeight:700,
-    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff",
+    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#000000",
     rules:true, justify:true, hyphens:true
   },
   compact: {
@@ -2494,7 +2490,7 @@ function normalizeSettings(raw){
   const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
   const out = { ...defaultSettings };
   const ranges = {
-    margin:[8,15], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
+    margin:[0,30], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
     wordSpacing:[-0.05,0.3], letterSpacing:[-0.03,0.08], paragraphSpacing:[0,1.2], sentenceSpacing:[0,0.6],
     listGap:[0,0.6], listIndent:[0.8,2.4], headingBefore:[0,1.8], headingAfter:[0,1],
     firstLineIndent:[0,1.5], mathSpacing:[0,1], tablePadding:[0.05,0.6],
@@ -2519,8 +2515,8 @@ function normalizeSettings(raw){
   out.pageno = bool(src.pageno, defaultSettings.pageno);
   out.footer = typeof src.footer === "string" ? src.footer.slice(0, 300) : "";
   out.fontFamily = ["serif","sans","georgia","jakarta","google"].includes(src.fontFamily) ? src.fontFamily : defaultSettings.fontFamily;
-  out.sheetBg = (typeof src.sheetBg === "string" && /^#[0-9a-f]{6}$/i.test(src.sheetBg.trim()))
-    ? src.sheetBg.trim().toLowerCase() : defaultSettings.sheetBg;
+  out.sheetBg = hexColor(src.sheetBg, defaultSettings.sheetBg);
+  out.sheetInk = hexColor(src.sheetInk, defaultSettings.sheetInk);
   out.zoomMode = src.zoomMode === "manual" ? "manual" : "fit";
   out.uiTheme = src.uiTheme === "dark" ? "dark" : "light";
   out.density = String(out.lineHeight);
@@ -2725,6 +2721,8 @@ function applyCSSVars(){
   r.setProperty("--emphasis-weight", S.emphasisWeight);
   r.setProperty("--heading-weight", S.headingWeight);
   r.setProperty("--sheet-bg", S.sheetBg);
+  r.setProperty("--sheet-ink", S.sheetInk);
+  try { syncColourControls(); } catch(_){}
   r.setProperty("--sentence-gap", S.sentenceSpacing + "em");
   const SHEET_FONTS = {
     serif: '"Liberation Serif","Times New Roman",Times,serif',
@@ -5082,7 +5080,7 @@ async function cloudBoot(){
          sign-out already did that, and wiping the namespace here would hide
          notes this browser holds perfectly good copies of. The app stays fully
          usable offline; signing in again resumes syncing. */
-      cloudNote("Sign in to sync these notes to your other devices.");
+      cloudNote("Sign in to sync across devices.");
       setCloudStatus("off");
       renderCloudUI();
     }
@@ -5115,7 +5113,7 @@ function renderCloudUI(){
     const label = btn.querySelector(".btn-label");
     if (label) label.textContent = on ? "Cloud" : "Sign in";
     btn.title = on ? "Cloud sync — " + (CLOUD_USER ? CLOUD_USER.email : "signed in")
-                   : "Sign in to sync your notes across devices";
+                   : "Sign in to sync";
   }
   if (on && CLOUD_USER){
     const nameEl = $("#cloud-name"), mailEl = $("#cloud-acct-email");
@@ -6472,7 +6470,7 @@ function rowHtml(opts){
       <span class="row-meta">${opts.meta}</span>
     </span>
     <span class="row-acts">${acts}
-      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete" title="Delete">
+      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete">
         <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>` : ""}
     </span>
@@ -6499,8 +6497,7 @@ function renderHome(){
   }
   if (!notes.length){
     recent.innerHTML = `<div class="home-empty">${
-      all.length ? "Nothing matches that search yet." :
-      "No notes yet — <strong>New note</strong> above, or open the editor and start writing. Notes sync to your cloud account as soon as you sign in."
+      all.length ? "Nothing matches that search." : "No notes yet."
     }</div>`;
   } else {
     recent.innerHTML = notes.slice(0, 30).map(n => {
@@ -6519,8 +6516,7 @@ function renderHome(){
   const shownFolders = st.folders.filter(f => !q || f.name.toLowerCase().indexOf(q) !== -1);
   if (!shownFolders.length){
     folders.innerHTML = `<div class="home-empty">${
-      st.folders.length ? "No folder matches that search." :
-      "No folders yet. Use <strong>New folder</strong> to group notes — a folder keeps its notes together on this device."
+      st.folders.length ? "No folder matches that search." : "No folders yet."
     }</div>`;
   } else {
     folders.innerHTML = shownFolders.map(f => {
@@ -6735,16 +6731,13 @@ function openFolderDlg(mode, id){
   const dlg = $("#folderdlg");
   if (!dlg) return;
   folderDlgMode = mode; folderDlgId = id || "";
-  const title = $("#folderdlg-title"), msg = $("#folderdlg-msg"),
-        input = $("#folder-name"), ok = $("#folder-ok");
+  const title = $("#folderdlg-title"), input = $("#folder-name"), ok = $("#folder-ok");
   if (mode === "rename"){
     if (title) title.textContent = "Rename folder";
-    if (msg) msg.textContent = "The notes inside stay where they are.";
     if (input) input.value = folderName(id) || "";
     if (ok) ok.textContent = "Save";
   } else {
     if (title) title.textContent = "New folder";
-    if (msg) msg.textContent = "Folders group your notes on this device. Notes and images still sync to your cloud account.";
     if (input) input.value = "";
     if (ok) ok.textContent = "Create";
   }
@@ -6929,6 +6922,93 @@ try {
 } catch(_){}
 
 initUniMerge();
+
+/* =====================================================================================
+   Final polish — paper and text colour by hex code, and a wider page-margin range
+   -------------------------------------------------------------------------------------
+   hexColor() is the single parser for every colour that reaches the sheet: it accepts
+   #rgb, #rrggbb, rgb and rrggbb, folds them to lowercase #rrggbb, and returns the
+   fallback for anything else so a half-typed code can never blank the page. It is a
+   function declaration on purpose — normalizeSettings() runs during boot, long before
+   this block executes, and only hoisting makes that safe.
+   ===================================================================================== */
+function hexColor(value, dflt){
+  const s = String(value == null ? "" : value).trim().replace(/^#/, "");
+  const m = /^([0-9a-f]{3}|[0-9a-f]{6})$/.exec(s.toLowerCase());
+  if (!m) return dflt;
+  let hex = m[1];
+  if (hex.length === 3) hex = hex.split("").map(c => c + c).join("");
+  return "#" + hex;
+}
+function syncColourControls(){
+  if (typeof S !== "object" || !S) return;
+  [["sheetbg", S.sheetBg, "#FFFFFF"], ["sheetink", S.sheetInk, "#000000"]].forEach(([key, val, dflt]) => {
+    const hex = hexColor(val, dflt).toUpperCase();
+    const box = $("#opt-" + key + "-hex");
+    /* A box flagged invalid is mid-typing: leave it alone. Any settings change re-runs
+       this sync, and clobbering the field would erase the code being typed (and hide
+       the fact that it does not parse yet). Leaving the field restores it. */
+    if (box && document.activeElement !== box && box.getAttribute("aria-invalid") !== "true"){
+      box.value = hex;
+    }
+    const out = $("#val-" + key);
+    if (out) out.textContent = hex;
+    const pick = $("#opt-" + key + "-custom");
+    if (pick && document.activeElement !== pick) pick.value = hexColor(val, dflt);
+    const group = $("#sw-" + key);
+    if (group) group.querySelectorAll('.swatch[data-value]').forEach(b =>
+      b.setAttribute("aria-pressed", hexColor(b.dataset.value, "") === hexColor(val, "") ? "true" : "false"));
+  });
+}
+function wireColourControls(){
+  /* Paper keeps the swatch/picker listeners the desk already had; only its hex box is new.
+     Text colour is new all the way down, so all three of its controls are wired here. */
+  const hex = $("#opt-sheetbg-hex");
+  if (hex && !hex.dataset.wired){
+    hex.dataset.wired = "1";
+    hex.addEventListener("input", () => {
+      const parsed = hexColor(hex.value, null);
+      if (!parsed){ hex.setAttribute("aria-invalid", "true"); return; }   // never commit a half-typed code
+      hex.removeAttribute("aria-invalid");
+      setSettings({ sheetBg: parsed }, false);
+    });
+    hex.addEventListener("blur", () => {
+      hex.removeAttribute("aria-invalid");
+      hex.value = hexColor(S.sheetBg, "#FFFFFF").toUpperCase();
+    });
+    hex.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); hex.blur(); } });
+  }
+  [["#opt-sheetink-hex", "sheetInk"], ["#opt-sheetink-custom", "sheetInk"]].forEach(([sel, key]) => {
+    const el = $(sel);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = "1";
+    el.addEventListener("input", () => {
+      const parsed = hexColor(el.value, null);
+      if (!parsed){ if (el.classList.contains("hexbox")) el.setAttribute("aria-invalid", "true"); return; }
+      el.removeAttribute && el.removeAttribute("aria-invalid");
+      const patch = {}; patch[key] = parsed;
+      setSettings(patch, false);
+    });
+    if (el.classList.contains("hexbox")){
+      el.addEventListener("blur", () => {
+        el.removeAttribute("aria-invalid");
+        el.value = hexColor(S[key], "#000000").toUpperCase();
+      });
+      el.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); el.blur(); } });
+    }
+  });
+  const ink = $("#sw-sheetink");
+  if (ink && !ink.dataset.wired){
+    ink.dataset.wired = "1";
+    ink.addEventListener("click", e => {
+      const b = e.target.closest('.swatch[data-value]');
+      if (!b) return;
+      setSettings({ sheetInk: hexColor(b.dataset.value, S.sheetInk) }, false);
+    });
+  }
+}
+wireColourControls();
+syncColourControls();
 </script>
 </body>
 </html>

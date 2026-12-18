@@ -228,7 +228,7 @@ ev("Home opens on the hero, the search field and the two lists", () => W(`(() =>
   showHome();
   const v = document.getElementById('view-home');
   return v.hidden === false
-    && !!v.querySelector('.hero-title') && !!v.querySelector('.hero-eyebrow')
+    && !!v.querySelector('.hero-title') && !!v.querySelector('.hero-actions')
     && !!document.getElementById('home-search')
     && document.getElementById('home-recent').children.length > 0;
 })()`));

@@ -55,7 +55,7 @@
       <span class="btn-label">Notes</span>
     </button>
 
-    <button class="btn" id="btn-cloud" title="Sign in to sync your notes across devices" aria-haspopup="dialog">
+    <button class="btn" id="btn-cloud" title="Sign in to sync" aria-haspopup="dialog">
       <svg class="icon" viewBox="0 0 24 24"><path d="M7.5 18.5h9a3.75 3.75 0 0 0 .42-7.48A5.75 5.75 0 0 0 6.4 10.4a4.05 4.05 0 0 0 1.1 8.1Z"/></svg>
       <span class="btn-label">Cloud</span>
     </button>
@@ -77,7 +77,7 @@
     </button>
 
     <details class="help-menu" id="helpbox">
-      <summary class="btn icon-only" title="Syntax help" aria-label="Syntax help">
+      <summary class="btn icon-only" aria-label="Syntax help">
         <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2A2.6 2.6 0 1 1 12 14.2v.3"/><path d="M12 17.2h.01"/></svg>
       </summary>
       <div class="helpbody">
@@ -116,8 +116,8 @@ $$\vec{F}=m\vec{a}$$
 
   </div>
 
-  <input type="file" id="file-md" accept=".md,.markdown,.txt,text/plain" hidden>
-  <input type="file" id="file-img" accept="image/*" hidden>
+  <input type="file" id="file-md" aria-label="Choose a Markdown file" accept=".md,.markdown,.txt,text/plain" hidden>
+  <input type="file" id="file-img" aria-label="Choose images to insert" accept="image/*" hidden>
 </header>
 
 <main>
@@ -129,7 +129,7 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7"/></svg>
           <span class="outline-kicker">Outline</span>
         </span>
-        <button type="button" class="btn small ghost icon-only outline-close" id="btn-close-outline" aria-label="Close outline" title="Close outline">
+        <button type="button" class="btn small ghost icon-only outline-close" id="btn-close-outline" aria-label="Close outline">
           <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
         </button>
       </div>
@@ -177,7 +177,7 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z"/><path d="M8 3v6h8"/><path d="M8 21v-7h8v7"/></svg>
           <span class="btn-label">Save .md</span>
         </button>
-        <button class="btn small ghost icon-only" id="btn-clear" title="Clear editor" aria-label="Clear editor">
+        <button class="btn small ghost icon-only" id="btn-clear" aria-label="Clear editor">
           <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>
         </button>
       </div>
@@ -186,9 +186,9 @@ $$\vec{F}=m\vec{a}$$
     <div class="editor-search" id="editor-search" role="search" aria-label="Find in editor">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       <input class="editor-search-input" id="editor-search-input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Find in editor…" aria-label="Find text in the editor" enterkeyhint="search">
+             aria-label="Find text in the editor" enterkeyhint="search">
       <span class="editor-search-count" id="editor-search-count" aria-live="polite" aria-atomic="true">0/0</span>
-      <button type="button" class="btn small ghost icon-only" id="editor-search-case" title="Match case" aria-label="Match case" aria-pressed="false">Aa</button>
+      <button type="button" class="btn small ghost icon-only" id="editor-search-case" aria-label="Match case" aria-pressed="false">Aa</button>
       <button type="button" class="btn small ghost icon-only" id="editor-search-prev" title="Previous match (Shift+Enter)" aria-label="Previous match">
         <svg class="icon" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
       </button>
@@ -202,13 +202,13 @@ $$\vec{F}=m\vec{a}$$
 
     <div class="editor-body">
       <div class="editor-highlights" id="editor-highlights" aria-hidden="true"></div>
-      <textarea id="editor" spellcheck="false" placeholder="Paste Markdown + LaTeX here…" aria-label="Cheat sheet Markdown and LaTeX content"></textarea>
+      <textarea id="editor" spellcheck="false" aria-label="Cheat sheet Markdown and LaTeX content"></textarea>
     </div>
 
     <div class="editor-footer">
       <span class="dot" id="save-dot" aria-hidden="true"></span>
-      <span id="save-state" role="status">Saved in this browser · Paste or drop images &amp; .md files</span>
-      <span id="net-state" class="net-pill" hidden>Offline — everything still works</span>
+      <span id="save-state" role="status">Saved in this browser</span>
+      <span id="net-state" class="net-pill" hidden>Offline</span>
       <span id="cloud-state" class="net-pill" role="status" data-state="off" title="Cloud sync" hidden></span>
       <span class="editor-meta" id="editor-meta">0 lines</span>
     </div>
@@ -222,7 +222,7 @@ $$\vec{F}=m\vec{a}$$
           <h2>Design <span class="accent-serif">studio</span></h2>
           <p>Style the sheet without changing your content.</p>
         </div>
-        <button type="button" class="btn small ghost icon-only inspector-close" id="btn-close-design" aria-label="Close design panel" title="Close design panel">
+        <button type="button" class="btn small ghost icon-only inspector-close" id="btn-close-design" aria-label="Close design panel">
           <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
         </button>
       </div>
@@ -260,21 +260,35 @@ $$\vec{F}=m\vec{a}$$
         </div>
 
         <div class="field">
-          <div class="field-head"><label>Sheet background</label><output id="val-sheetbg">#FFFFFF</output></div>
-          <div class="swatches" id="sw-sheetbg" role="group" aria-label="Sheet background colour">
-            <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" title="White — the GPAI original" aria-label="White background"></button>
-            <button type="button" class="swatch" data-value="#fff6e9" style="--sw:#fff6e9" title="Cream" aria-label="Cream background"></button>
-            <button type="button" class="swatch" data-value="#fdf0cd" style="--sw:#fdf0cd" title="Butter" aria-label="Butter background"></button>
-            <button type="button" class="swatch" data-value="#eef3ec" style="--sw:#eef3ec" title="Sage" aria-label="Sage background"></button>
-            <button type="button" class="swatch" data-value="#edf1f6" style="--sw:#edf1f6" title="Mist" aria-label="Mist background"></button>
-            <label class="swatch swatch-custom" title="Custom colour"><input type="color" id="opt-sheetbg-custom" value="#ffffff" aria-label="Custom sheet background colour"></label>
+          <div class="field-head"><label for="opt-sheetbg-hex">Paper colour</label><output id="val-sheetbg">#FFFFFF</output></div>
+          <div class="swatches" id="sw-sheetbg" role="group" aria-label="Paper colour">
+            <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" aria-label="White paper"></button>
+            <button type="button" class="swatch" data-value="#fff6e9" style="--sw:#fff6e9" aria-label="Cream paper"></button>
+            <button type="button" class="swatch" data-value="#fdf0cd" style="--sw:#fdf0cd" aria-label="Butter paper"></button>
+            <button type="button" class="swatch" data-value="#eef3ec" style="--sw:#eef3ec" aria-label="Sage paper"></button>
+            <button type="button" class="swatch" data-value="#edf1f6" style="--sw:#edf1f6" aria-label="Mist paper"></button>
+            <label class="swatch swatch-custom"><input type="color" id="opt-sheetbg-custom" value="#ffffff" aria-label="Custom paper colour"></label>
           </div>
-          <div class="field-hint">The printed page colour. White matches the original GPAI sheet exactly — keep “Background graphics” ON when exporting a tinted sheet.</div>
+          <input class="hexbox" type="text" id="opt-sheetbg-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Paper colour hex code">
         </div>
 
         <div class="field">
+          <div class="field-head"><label for="opt-sheetink-hex">Text colour</label><output id="val-sheetink">#000000</output></div>
+          <div class="swatches" id="sw-sheetink" role="group" aria-label="Text colour">
+            <button type="button" class="swatch" data-value="#000000" style="--sw:#000000" aria-label="Black text"></button>
+            <button type="button" class="swatch" data-value="#171310" style="--sw:#171310" aria-label="Ink text"></button>
+            <button type="button" class="swatch" data-value="#1f3a5f" style="--sw:#1f3a5f" aria-label="Navy text"></button>
+            <button type="button" class="swatch" data-value="#6b3f22" style="--sw:#6b3f22" aria-label="Sepia text"></button>
+            <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" aria-label="White text"></button>
+            <label class="swatch swatch-custom"><input type="color" id="opt-sheetink-custom" value="#000000" aria-label="Custom text colour"></label>
+          </div>
+          <input class="hexbox" type="text" id="opt-sheetink-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Text colour hex code">
+        </div>
+</div>
+
+        <div class="field">
           <div class="field-head"><label for="opt-margin">Page margin</label><output id="val-margin" for="opt-margin">10mm</output></div>
-          <input type="range" id="opt-margin" min="8" max="15" step="0.5" value="10">
+          <input type="range" id="opt-margin" min="0" max="30" step="0.5" value="10">
         </div>
 
         <div class="field">
@@ -303,7 +317,6 @@ $$\vec{F}=m\vec{a}$$
             <button type="button" data-value="jakarta">Jakarta</button>
             <button type="button" data-value="google" title="Google Sans — geometric sans, bundled locally">Google Sans</button>
           </div>
-          <div class="field-hint">Serif is the exact GPAI original (Liberation Serif). Formulas always typeset in KaTeX; fonts are bundled, so every face works offline and in the PDF.</div>
         </div>
 
         <div class="field">
@@ -314,19 +327,16 @@ $$\vec{F}=m\vec{a}$$
         <div class="field">
           <div class="field-head"><label for="opt-line">Line spacing</label><output id="val-line" for="opt-line">1.24×</output></div>
           <input type="range" id="opt-line" min="1.05" max="1.6" step="0.01" value="1.24">
-          <div class="field-hint">This is the previous “density” control, now adjustable precisely.</div>
         </div>
 
         <div class="field">
           <div class="field-head"><label for="opt-word">Space between words</label><output id="val-word" for="opt-word">0em</output></div>
           <input type="range" id="opt-word" min="-0.05" max="0.3" step="0.01" value="0">
-          <div class="field-hint">Adds or removes base word space. Justified text may stretch it to fill each line.</div>
         </div>
 
         <div class="field">
           <div class="field-head"><label for="opt-sentence">Space after sentences</label><output id="val-sentence" for="opt-sentence">0em</output></div>
           <input type="range" id="opt-sentence" min="0" max="0.6" step="0.02" value="0">
-          <div class="field-hint">Extra space after <b>. ! ?</b> before the next sentence — classic double-spacing, adjustable. 0 is the GPAI original.</div>
         </div>
 
         <div class="field">
@@ -337,7 +347,6 @@ $$\vec{F}=m\vec{a}$$
         <div class="field">
           <div class="field-head"><label for="opt-body-weight">Body text boldness</label><output id="val-body-weight" for="opt-body-weight">400</output></div>
           <input type="range" id="opt-body-weight" min="400" max="700" step="50" value="400">
-          <div class="field-hint">400 is GPAI regular; 700 makes ordinary body text fully bold.</div>
         </div>
 
         <details class="subdetails">
@@ -380,7 +389,6 @@ $$\vec{F}=m\vec{a}$$
           <div class="field">
             <div class="field-head"><label for="opt-emphasis-weight">Bold emphasis weight</label><output id="val-emphasis-weight" for="opt-emphasis-weight">700</output></div>
             <input type="range" id="opt-emphasis-weight" min="500" max="900" step="50" value="700">
-            <div class="field-hint">Controls <b>**bold**</b> Markdown and table headers.</div>
           </div>
 
           <div class="field">
@@ -399,7 +407,6 @@ $$\vec{F}=m\vec{a}$$
             <button type="button" data-value="hyphenated" aria-pressed="true">Hyphenate · GPAI</button>
             <button type="button" data-value="whole" aria-pressed="false">Whole words</button>
           </div>
-          <p class="field-hint">Whole words never breaks a word across lines (no “quanti-tative”); justified lines may stretch a little more. Hyphenate is the exact GPAI original.</p>
         </div>
       </div>
     </details>
@@ -437,7 +444,7 @@ $$\vec{F}=m\vec{a}$$
       <div class="section-body">
         <div class="field">
           <div class="field-head"><label for="opt-footer">Footer text</label></div>
-          <input class="text-input" type="text" id="opt-footer" maxlength="300" placeholder="e.g. G11 Physics · your name">
+          <input class="text-input" type="text" id="opt-footer" maxlength="300" aria-label="Footer line">
         </div>
 
         <label class="switch-row">
@@ -461,7 +468,6 @@ $$\vec{F}=m\vec{a}$$
           <button type="button" class="btn small" id="btn-fit">Fit page</button>
           <button type="button" class="btn small" id="btn-zoom-100">100%</button>
         </div>
-        <div class="field-hint"><b>Fit page</b> keeps the whole sheet visible as the window or Design panel changes. Moving the slider switches to manual zoom. Either way, the PDF always exports at true page size.</div>
       </div>
     </details>
 
@@ -507,13 +513,7 @@ $$\vec{F}=m\vec{a}$$
     </div>
 
     <div class="hero">
-      <div class="hero-eyebrow">Academic knowledge base &amp; research</div>
       <h2 class="hero-title">Write it once.<br><em>Read it beautifully.</em></h2>
-      <p class="hero-blurb">
-        Every note you write is saved to your cloud account the moment you sign in — text, images and
-        YouTube links together. Open a note in <strong>Read</strong> for a distraction-free page with its own
-        theme, reading face and measure.
-      </p>
       <div class="hero-actions">
         <button class="btn primary" id="btn-home-newnote" type="button">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -528,7 +528,7 @@ $$\vec{F}=m\vec{a}$$
 
     <div class="home-search">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="home-search" type="search" placeholder="Search your notes and folders…" autocomplete="off" aria-label="Search notes">
+      <input id="home-search" type="search" autocomplete="off" aria-label="Search notes">
       <span class="kbd" aria-hidden="true">/</span>
     </div>
 
@@ -542,7 +542,7 @@ $$\vec{F}=m\vec{a}$$
 
 <section class="read-view" id="view-read" data-rdtheme="dark" hidden aria-label="Reading view">
   <div class="read-top">
-    <button class="rbtn icon" id="btn-read-back" type="button" aria-label="Back to the editor" title="Back to the editor">
+    <button class="rbtn icon" id="btn-read-back" type="button" aria-label="Back to the editor">
       <svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <div class="read-title" id="read-title">Reading</div>
@@ -550,7 +550,7 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
       <span>Edit</span>
     </button>
-    <button class="rbtn icon" id="btn-read-prefs" type="button" aria-label="Reading preferences" aria-expanded="false" title="Reading preferences">
+    <button class="rbtn icon" id="btn-read-prefs" type="button" aria-label="Reading preferences" aria-expanded="false">
       <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
     </button>
     <button class="rbtn icon" id="btn-read-close" type="button" aria-label="Close reading view" title="Close">
@@ -579,10 +579,6 @@ $$\vec{F}=m\vec{a}$$
       <input type="range" id="pf-width" min="460" max="1040" step="20">
       <span class="pf-val" id="pf-width-val">720px</span>
     </div>
-    <p class="pf-hint">
-      Reading preferences are saved on this device and apply to every note. Images and YouTube links keep the
-      alignment and size you set in the editor with <code>@@center:large@@</code>.
-    </p>
   </div>
 
   <div class="read-scroll" id="read-scroll">
@@ -593,8 +589,7 @@ $$\vec{F}=m\vec{a}$$
 <dialog id="folderdlg" aria-labelledby="folderdlg-title">
   <form method="dialog" class="folder-card" id="folder-form">
     <h2 id="folderdlg-title">New folder</h2>
-    <p id="folderdlg-msg">Folders group your notes on this device.</p>
-    <input id="folder-name" type="text" maxlength="80" placeholder="Folder name" autocomplete="off">
+    <input id="folder-name" type="text" maxlength="80" aria-label="Folder name" autocomplete="off">
     <div class="folder-actions">
       <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
       <button type="submit" value="ok" class="btn small primary" id="folder-ok">Create</button>
@@ -605,14 +600,13 @@ $$\vec{F}=m\vec{a}$$
 <dialog id="notesdlg" aria-label="Your notes">
   <div class="notes-dlg-head">
     <h3>Your <span class="accent-serif">notes</span></h3>
-    <button class="btn small ghost icon-only" id="btn-notes-close" aria-label="Close" title="Close">
+    <button class="btn small ghost icon-only" id="btn-notes-close" aria-label="Close">
       <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </div>
   <div class="notes-list" id="notes-list"></div>
   <div class="notes-dlg-foot">
     <button class="btn small primary" id="btn-new-note">+ New note</button>
-    <span class="hint">Notes are saved in this browser automatically — no account needed.</span>
   </div>
 </dialog>
 
@@ -635,10 +629,10 @@ $$\vec{F}=m\vec{a}$$
         device. There is no server of ours — your data lives in your own Supabase project,
         and the app keeps working with no connection at all.</p>
       <label class="cloud-field"><span>Email</span>
-        <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" placeholder="you@example.com">
+        <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" aria-label="Email address">
       </label>
       <label class="cloud-field"><span>Password</span>
-        <input id="cloud-pass" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+        <input id="cloud-pass" type="password" autocomplete="current-password" aria-label="Password">
       </label>
       <p class="cloud-err" id="cloud-err" role="alert" hidden></p>
       <div class="cloud-actions">
@@ -663,7 +657,7 @@ $$\vec{F}=m\vec{a}$$
         <button type="button" class="btn small ghost" id="cloud-close2">Close</button>
         <button type="button" class="btn small danger" id="cloud-signout">Sign out</button>
       </div>
-      <input type="file" id="cloud-restore-file" accept=".json,application/json" hidden>
+      <input type="file" id="cloud-restore-file" aria-label="Choose a backup archive" accept=".json,application/json" hidden>
     </div>
   </form>
 </dialog>

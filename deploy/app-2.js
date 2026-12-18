@@ -1,23 +1,3 @@
-    page.appendChild(f);
-  }
-  pagesRoot.appendChild(page);
-  return cols;
-}
-/* NOTE: scrollHeight of a fixed-height column is always >= clientHeight,
-   so measure the real content bottom (last flow child's rect) instead. */
-function contentHeight(col){
-  const last = col.lastElementChild;
-  if (!last) return 0;
-  const mb = parseFloat(getComputedStyle(last).marginBottom) || 0;
-  return last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + mb;
-}
-const overflows = col => contentHeight(col) > col.clientHeight + 1;
-
-/* Group sections (h2/h3/sectionlike-h1 + everything until the next such
-   heading) into .topic-group wrappers. `auto` groups every topic; otherwise
-   only topics tagged with a preceding <!-- keep-topic --> line (a tag with no
-   heading after it groups the next single block). Break directives close the
-   current group and pass through untouched. */
 function groupTopics(blocks, auto){
   const isStarter = n => n.tagName === "H2" || n.tagName === "H3" || (n.tagName === "H1" && n.classList.contains("sectionlike"));
   const out = [];
@@ -1289,3 +1269,46 @@ function showShareCard(st){
     const note = document.createElement("p");
     note.className = "share-card-note";
     note.textContent = "This browser can't hand files to other apps. Download it and attach it yourself.";
+    card.appendChild(note);
+  }
+  document.body.appendChild(card);
+  shareCardEl = card;
+  document.addEventListener("keydown", onShareCardKey, true);
+  setTimeout(() => {
+    document.addEventListener("pointerdown", function outside(e){
+      if (!shareCardEl || shareCardEl.contains(e.target)) return;
+      if (e.target.closest && e.target.closest("#btn-share")) return;
+      hideShareCard();
+      document.removeEventListener("pointerdown", outside, true);
+    }, true);
+  }, 0);
+  const primary = card.querySelector("#share-go") || card.querySelector("#share-dl");
+  if (primary) primary.focus({ preventScroll: true });
+}
+
+$("#btn-share").addEventListener("click", async () => {
+  const btn = $("#btn-share");
+  if (btn.disabled) return;
+  const label = btn.querySelector(".btn-label");
+  btn.disabled = true;
+  if (label) label.textContent = "Preparing…";
+  try {
+    const { blob, name, pages } = await buildPdfBlob();
+    const file = pdfFileOf(blob, name);
+    const title = name.replace(/\.pdf$/i, "");
+    const canFile = canShareFile(file);
+    /* fast path: if the gesture is still alive, the system sheet opens right away */
+    if (canFile){
+      const res = await tryShare(file, title);
+      if (res !== "blocked") return;
+    }
+    showShareCard({ blob, file, name, title, pages, canFile });
+  } catch(e){
+    if (String(e && e.message) === "cancelled"){ toast("PDF build cancelled"); }
+    else if (String(e && e.message) === "busy"){ toast("The PDF is already being prepared — one moment."); }
+    else { console.error(e); toast("Could not build the PDF — try Export instead"); }
+  } finally {
+    exportCancel = false;
+    btn.disabled = false;
+    if (label) label.textContent = "Share";
+  }

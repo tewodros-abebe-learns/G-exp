@@ -1,46 +1,3 @@
-    card.appendChild(note);
-  }
-  document.body.appendChild(card);
-  shareCardEl = card;
-  document.addEventListener("keydown", onShareCardKey, true);
-  setTimeout(() => {
-    document.addEventListener("pointerdown", function outside(e){
-      if (!shareCardEl || shareCardEl.contains(e.target)) return;
-      if (e.target.closest && e.target.closest("#btn-share")) return;
-      hideShareCard();
-      document.removeEventListener("pointerdown", outside, true);
-    }, true);
-  }, 0);
-  const primary = card.querySelector("#share-go") || card.querySelector("#share-dl");
-  if (primary) primary.focus({ preventScroll: true });
-}
-
-$("#btn-share").addEventListener("click", async () => {
-  const btn = $("#btn-share");
-  if (btn.disabled) return;
-  const label = btn.querySelector(".btn-label");
-  btn.disabled = true;
-  if (label) label.textContent = "Preparing…";
-  try {
-    const { blob, name, pages } = await buildPdfBlob();
-    const file = pdfFileOf(blob, name);
-    const title = name.replace(/\.pdf$/i, "");
-    const canFile = canShareFile(file);
-    /* fast path: if the gesture is still alive, the system sheet opens right away */
-    if (canFile){
-      const res = await tryShare(file, title);
-      if (res !== "blocked") return;
-    }
-    showShareCard({ blob, file, name, title, pages, canFile });
-  } catch(e){
-    if (String(e && e.message) === "cancelled"){ toast("PDF build cancelled"); }
-    else if (String(e && e.message) === "busy"){ toast("The PDF is already being prepared — one moment."); }
-    else { console.error(e); toast("Could not build the PDF — try Export instead"); }
-  } finally {
-    exportCancel = false;
-    btn.disabled = false;
-    if (label) label.textContent = "Share";
-  }
 });
 /* Idle work, done once the sheet is on screen: warm the PDF engine so Share
    starts instantly, pull the sheet fonts in so a slow connection never swaps
@@ -869,7 +826,7 @@ async function cloudBoot(){
          sign-out already did that, and wiping the namespace here would hide
          notes this browser holds perfectly good copies of. The app stays fully
          usable offline; signing in again resumes syncing. */
-      cloudNote("Sign in to sync these notes to your other devices.");
+      cloudNote("Sign in to sync across devices.");
       setCloudStatus("off");
       renderCloudUI();
     }
@@ -902,7 +859,7 @@ function renderCloudUI(){
     const label = btn.querySelector(".btn-label");
     if (label) label.textContent = on ? "Cloud" : "Sign in";
     btn.title = on ? "Cloud sync — " + (CLOUD_USER ? CLOUD_USER.email : "signed in")
-                   : "Sign in to sync your notes across devices";
+                   : "Sign in to sync";
   }
   if (on && CLOUD_USER){
     const nameEl = $("#cloud-name"), mailEl = $("#cloud-acct-email");
@@ -1318,3 +1275,77 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
     const raw = editor.value;
     let hay = raw, needle = query;
     if (!caseSensitive){
+      const lowerHay = raw.toLowerCase(), lowerNeedle = query.toLowerCase();
+      // only fold case when it does not shift offsets (rare characters can)
+      if (lowerHay.length === raw.length && lowerNeedle.length === query.length){
+        hay = lowerHay; needle = lowerNeedle;
+      }
+    }
+    if (!needle) return out;
+    const step = Math.max(1, needle.length);
+    let at = hay.indexOf(needle);
+    while (at !== -1 && out.length < MAX_MATCHES){
+      out.push({ start: at, end: at + needle.length });
+      at = hay.indexOf(needle, at + step);
+    }
+    return out;
+  }
+
+  function paint(){
+    const text = editor.value;
+    const limit = Math.min(matches.length, MAX_MARKS);
+    let html = "", pos = 0;
+    for (let i = 0; i < limit; i++){
+      const m = matches[i];
+      if (m.start < pos) continue;
+      html += escapeHtml(text.slice(pos, m.start));
+      html += i === index ? '<mark class="current">' : "<mark>";
+      html += escapeHtml(text.slice(m.start, m.end));
+      html += "</mark>";
+      pos = m.end;
+    }
+    html += escapeHtml(text.slice(pos));
+    if (text.slice(-1) === "\n") html += "\u200b";   // the textarea keeps the trailing empty line
+    mirror.innerHTML = html;
+    syncOverlay();
+    verifyOverlay();
+  }
+
+  function ensureVisible(){
+    const mark = mirror.querySelector("mark.current");
+    if (!mark) return;
+    const m = mark.getBoundingClientRect();
+    if (!m.height) return;
+    const box = editor.getBoundingClientRect();
+    const cs = getComputedStyle(editor);
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    /* reveal against the text area itself (not the padding box) so a jump never
+       leaves the previous line half-clipped at the top edge */
+    const topLimit = box.top + padTop;
+    const bottomLimit = box.bottom - padBottom;
+    if (m.top < topLimit) editor.scrollTop += m.top - topLimit;
+    else if (m.bottom > bottomLimit) editor.scrollTop += m.bottom - bottomLimit;
+    syncOverlay();
+  }
+
+  function selectHit(m){
+    try { editor.setSelectionRange(m.start, m.end); } catch(_) {}
+  }
+
+  function showCount(empty){
+    countEl.classList.toggle("empty", !!empty);
+    const capped = matches.length >= MAX_MATCHES;
+    countEl.textContent = matches.length ? (index + 1) + "/" + matches.length + (capped ? "+" : "") : "0/0";
+    countEl.title = matches.length
+      ? matches.length + (matches.length === 1 ? " match" : " matches") + (matches.length >= MAX_MATCHES ? " (count capped)" : "")
+      : (input.value ? "No matches" : "");
+  }
+
+  function refresh(opts){
+    opts = opts || {};
+    const query = input.value || "";
+    const previous = index >= 0 ? matches[index] : null;
+    lastValue = editor.value;
+    matches = collect(query);
+    if (!matches.length){

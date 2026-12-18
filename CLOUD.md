@@ -255,3 +255,34 @@ reason the delete gate exists.
 **Gates.** `test_unimerge_jsdom.mjs` — 49 checks; four mutants were run against it (Read moved right of Share,
 `large` rendering at 35 %, marker cleanup disabled, theme preference ignored) and all four were caught.
 The two existing suites still pass unchanged: 48 features, 63 cloud.
+
+## 10. Final polish pass
+
+Owner request: scan for bugs, fix them, strip redundant labels/placeholders/messages, and add a wider page
+margin plus separate hex colour fields for paper and text.
+
+**Static scan of the whole file** (duplicate element ids, JS references to ids that do not exist, stray
+`console.*`, TODO markers, CSS variables used but never defined): clean. The three ids with no static element
+(`pageinfo`, `pagesize-style`, `pdf-busy`) are created at runtime and were already reviewed in §7.
+
+**Bugs found and fixed**
+
+| # | Bug | Fix |
+|---|---|---|
+| 1 | Three hidden file inputs (`file-md`, `file-img`, `cloud-restore-file`) had **no accessible name** — invisible to a screen reader and to password managers | `aria-label` on each |
+| 2 | Six controls carried a `title` that repeated their `aria-label` verbatim, so assistive tech read the same words twice | tooltip dropped, accessible name kept |
+| 3 | A colour re-sync (any settings change calls `applyCSSVars`) overwrote the hex field the owner was typing in and cleared its invalid flag | a field flagged `aria-invalid` is left alone until it loses focus; leaving it restores the committed value |
+| 4 | Sheet text colour was a hard-coded `color:#000` with no setting behind it | new `sheetInk` setting → `--sheet-ink`, normalised by the same `hexColor` parser as paper |
+
+**Features added:** page margin `8–15 mm` → **`0–30 mm`** (slider, clamping and the `mm` readout all updated);
+**paper and text colour each get a hex field** accepting `#rgb`, `#rrggbb`, `rgb`, `rrggbb`, plus swatches and
+a picker. Colours are independent settings, both persist, and Export/Share read paper from the same token.
+
+**Copy removed:** all 7 `placeholder` attributes, all 9 `field-hint` paragraphs, the Home hero eyebrow and
+blurb, the Read preferences prose, the notes-dialog hint, the folder dialog's helper line, and the chatty
+status sentences. Nothing lost its accessible name — a gate walks every input, textarea and select to prove it.
+
+**Gates:** new `tools/tests/test_polish_jsdom.mjs`, 24 checks. Four mutants run against it (margin range
+restored to 8–15, 3-digit hex expansion removed, the mid-typing guard removed, `--sheet-ink` no longer
+applied) — all four caught. The three existing suites still pass untouched: 48 features, 63 cloud, 49 merge.
+`build_online.py` still reassembles `app.js` byte-identically.

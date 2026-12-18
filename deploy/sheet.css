@@ -22,7 +22,7 @@
    scales the exact layout that is printed. */
 .pages{position:absolute;left:0;top:0;margin:0;width:var(--page-w);transform-origin:top left}
 .page{
-  position:relative;background:var(--sheet-bg);color:#000;
+  position:relative;background:var(--sheet-bg);color:var(--sheet-ink,#000);
   width:var(--page-w);height:var(--page-h);
   padding:calc(var(--margin-mm)*1mm);
   display:flex;gap:calc(var(--gap-mm)*1mm);
