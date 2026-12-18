@@ -180,7 +180,7 @@ export const DeviceStoragePanel = ({ onRestore, onNotify }: DevicePanelProps) =>
 
   const restore = (info: DeviceBackupInfo) => run('restore', async () => {
     const backup = await readDeviceBackup(info.scope);
-    const mediaCount = await restoreDeviceMedia(backup.media);
+    const mediaCount = await restoreDeviceMedia(info.scope, backup.mediaIds);
     onRestore(backup.notes, backup.folders, mediaCount);
   });
 

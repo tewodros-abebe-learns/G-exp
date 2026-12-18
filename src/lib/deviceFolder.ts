@@ -59,10 +59,12 @@ let state: DeviceState = {
 
 const mediaMirrored = new Map<string, Set<string>>();
 const writtenStamps = new Map<string, Map<string, string>>();
+let existingNoteCount = -1;
 const noteFileNames = new Map<string, Map<string, string>>();
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let syncRunning: Promise<void> | null = null;
 let syncAgain = false;
+let lastPruneAt = 0;
 
 const emit = () => listeners.forEach(listener => { try { listener(); } catch { /* noop */ } });
 
@@ -276,12 +278,18 @@ export function syncDeviceVault(): Promise<void> {
       mapping.clear();
       expected.forEach((fileName, id) => mapping.set(id, fileName));
       noteFileNames.set(activeScope, mapping);
-      const existing = await listNames(notesDir);
-      for (const name of existing) {
-        if (!name.endsWith('.json')) continue;
-        if (![...expected.values()].includes(name)) {
-          try { const handle = await notesDir.getFileHandle(name); await (handle as any).remove?.(); } catch { /* keep */ }
+      const shouldPrune = Date.now() - lastPruneAt > 30000 || existingNoteCount !== expected.size;
+      if (shouldPrune) {
+        const expectedNames = new Set(expected.values());
+        const existing = await listNames(notesDir);
+        for (const name of existing) {
+          if (!name.endsWith('.json')) continue;
+          if (!expectedNames.has(name)) {
+            try { const handle = await notesDir.getFileHandle(name); await (handle as any).remove?.(); } catch { /* keep */ }
+          }
         }
+        existingNoteCount = expected.size;
+        lastPruneAt = Date.now();
       }
 
       // Media: content-addressed filenames, written once per device session.
@@ -300,10 +308,12 @@ export function syncDeviceVault(): Promise<void> {
         }
       }
       mediaMirrored.set(activeScope, seen);
-      const mediaNames = await listNames(mediaDir);
-      for (const name of mediaNames) {
-        if (!referenced.has(name)) {
-          try { const handle = await mediaDir.getFileHandle(name); await (handle as any).remove?.(); } catch { /* keep */ }
+      if (shouldPrune) {
+        const mediaNames = await listNames(mediaDir);
+        for (const name of mediaNames) {
+          if (!referenced.has(name)) {
+            try { const handle = await mediaDir.getFileHandle(name); await (handle as any).remove?.(); } catch { /* keep */ }
+          }
         }
       }
 
@@ -381,7 +391,7 @@ export async function listDeviceBackups(): Promise<DeviceBackupInfo[]> {
   return out;
 }
 
-export interface DeviceRestore { notes: Note[]; folders: Folder[]; media: Blob[] }
+export interface DeviceRestore { notes: Note[]; folders: Folder[]; mediaIds: string[] }
 
 export async function readDeviceBackup(scopeDir: string): Promise<DeviceRestore> {
   const dirs = await listScopeDirs();
@@ -401,26 +411,30 @@ export async function readDeviceBackup(scopeDir: string): Promise<DeviceRestore>
       if (parsed?.note?.id && Array.isArray(parsed.note.sections)) notes.push(parsed.note as Note);
     } catch { /* skip one damaged note, keep the rest */ }
   }
-  const media: Blob[] = [];
+  const mediaIds: string[] = [];
   try {
     const mediaDir = await target.dir.getDirectoryHandle('media');
-    const names = await listNames(mediaDir);
-    for (const name of names) {
-      try {
-        const file = await mediaDir.getFileHandle(name);
-        const blob = await file.getFile();
-        if (blob.size > 0 && blob.size <= 25 * 1024 * 1024) media.push(blob);
-      } catch { /* skip */ }
-    }
+    // Names only: images are read one at a time while restoring, so a vault
+    // with hundreds of photos never has to fit in memory at once.
+    mediaIds.push(...await listNames(mediaDir));
   } catch { /* backups without media are still restorable */ }
-  return { notes, folders: Array.isArray(manifest.folders) ? manifest.folders : [], media };
+  return { notes, folders: Array.isArray(manifest.folders) ? manifest.folders : [], mediaIds };
 }
 
-/** Re-import images from the device folder into the local media vault. */
-export async function restoreDeviceMedia(media: Blob[]): Promise<number> {
+/** Re-import the images referenced by a device backup, one file at a time. */
+export async function restoreDeviceMedia(scopeDir: string, ids: string[]): Promise<number> {
+  const dirs = await listScopeDirs();
+  const target = dirs.find(entry => entry.scope === scopeDir);
+  if (!target || !ids.length) return 0;
+  let mediaDir: FileSystemDirectoryHandle;
+  try { mediaDir = await target.dir.getDirectoryHandle('media'); } catch { return 0; }
   let restored = 0;
-  for (const blob of media) {
-    try { await registerLocalBlob(blob); restored++; } catch { /* skip unreadable image */ }
+  for (const id of ids) {
+    try {
+      const file = await mediaDir.getFileHandle(id);
+      const blob = await file.getFile();
+      if (blob.size > 0 && blob.size <= 25 * 1024 * 1024) { await registerLocalBlob(blob); restored++; }
+    } catch { /* skip unreadable image */ }
   }
   return restored;
 }

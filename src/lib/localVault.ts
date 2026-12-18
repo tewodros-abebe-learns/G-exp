@@ -289,15 +289,13 @@ export function hydrateLocalVault(): Promise<void> {
     if (!snapshotOf(GUEST_SCOPE).notes.length && !snapshotOf(GUEST_SCOPE).folders.length) seedGuestVault();
     if (legacy.size && readMeta('legacy_migrated') !== '1') {
       await flushVaultWrites();
-      const stillThere = [...legacy.keys()].some(scope => !snapshotOf(scope).notes.length && scope !== GUEST_SCOPE);
-      if (!stillThere) {
-        try {
-          for (let i = localStorage.length - 1; i >= 0; i--) {
-            const key = localStorage.key(i);
-            if (key && /^uninote_(guest_)?(notes|folders)/.test(key)) localStorage.removeItem(key);
-          }
-        } catch { /* nothing to clean */ }
-      }
+      // The values are now in IndexedDB; drop the quota-hungry copies.
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && /^uninote_(guest_)?(notes|folders)/.test(key)) localStorage.removeItem(key);
+        }
+      } catch { /* nothing to clean */ }
       writeMeta('legacy_migrated', '1');
     }
     revision++;

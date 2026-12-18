@@ -154,6 +154,29 @@ export async function getAllLocalMediaBlobs(): Promise<{ id: string; blob: Blob;
   }
 }
 
+/** Stream local media one record at a time (large vaults must not be loaded
+ *  into memory all at once during account migration). */
+export async function forEachLocalMedia(callback: (item: { id: string; blob: Blob; filename?: string }) => Promise<void>): Promise<void> {
+  try {
+    const db = await openVault();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readonly');
+      const request = tx.objectStore(STORE).openCursor();
+      let chain = Promise.resolve();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { chain.then(() => resolve()).catch(reject); return; }
+        const record = cursor.value as MediaRecord;
+        chain = chain.then(() => callback({ id: record.id, blob: record.blob, filename: record.filename }));
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+    });
+  } catch (error) {
+    console.warn('Could not stream local media:', error);
+  }
+}
+
 export async function registerLocalBlob(blob: Blob, filename?: string): Promise<string> {
   if (!blob.type.startsWith('image/')) throw new Error('Please choose an image file');
   if (blob.size > 25 * 1024 * 1024) throw new Error('Image exceeds the 25 MB limit');

@@ -48,7 +48,7 @@ import { cn } from './lib/utils';
 import { ConfirmModal, PromptModal, YouTubeModal, ImageModal } from './components/modals';
 import { AuthModal, DeviceStoragePanel } from './components/account';
 import TurndownService from 'turndown';
-import { getLocalMediaBlob, getAllLocalMediaBlobs, registerLocalImage, resolveLocalImage, sanitizeContentImages, getMediaCandidates, getPendingMediaWrites, subscribeMedia, compressImageFile, hydrateMedia } from './utils/mediaStore';
+import { getLocalMediaBlob, registerLocalImage, resolveLocalImage, forEachLocalMedia, sanitizeContentImages, getMediaCandidates, getPendingMediaWrites, subscribeMedia, compressImageFile, hydrateMedia } from './utils/mediaStore';
 
 // --- Custom UI Components ---
 const DEFAULT_AVATAR = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%23f1f5f9"/><rect x="22" y="24" width="22" height="18" rx="2" fill="%23cbd5e1" opacity="0.6"/><path d="M26 30h14M26 34h10" stroke="%2394a3b8" stroke-width="1.5" stroke-linecap="round"/><circle cx="50" cy="38" r="15" fill="%23fcd34d"/><path d="M37 32c0-8 6-14 13-14s13 4 13 10c0 4-2 6-4 8-1 0-3-4-8-4s-8 3-9 4c-3-2-5-3-5-4z" fill="%231e293b"/><circle cx="45" cy="38" r="1.8" fill="%230f172a"/><circle cx="55" cy="38" r="1.8" fill="%230f172a"/><path d="M48 43c1 1 3 1 4 0" stroke="%23b45309" stroke-width="1.5" stroke-linecap="round"/><path d="M28 85c0-18 10-26 22-26s22 8 22 26z" fill="%232563eb"/><path d="M44 59l6 14 6-14" fill="%231d4ed8"/><rect x="34" y="68" width="32" height="20" rx="2.5" fill="%230f172a"/><circle cx="50" cy="77" r="1.8" fill="%23ffffff" opacity="0.9"/><path d="M30 88h40a2 2 0 0 1 2 2v1H28v-1a2 2 0 0 1 2-2z" fill="%2364748b"/></svg>`;
@@ -715,12 +715,11 @@ export default function App() {
     // Migrate all local media blobs from IndexedDB into the user's cloud media vault.
     // Failures are reported, never silently swallowed: an unreported failure
     // would look like a successful migration while images stayed local-only.
-    const localBlobs = await getAllLocalMediaBlobs().catch(() => []);
     let failedMedia = 0;
-    for (const item of localBlobs) {
+    await forEachLocalMedia(async item => {
       try { await saveVaultMediaToCloud(uid, item.id, item.blob, item.filename); }
       catch { failedMedia++; }
-    }
+    });
     if (failedMedia) showToast(`${failedMedia} image(s) could not be copied to the cloud yet. They remain safe in this browser; use Retry cloud sync when connected.`, 'error');
   };
 
