@@ -19,6 +19,10 @@ import { THEMES, normalizeTheme, type ThemeId } from './lib/themes';
 import { extractYouTubeId } from './lib/youtube';
 export { extractYouTubeId } from './lib/youtube';
 import { renderContent, getMediaLayoutStyles } from './lib/renderContent';
+import {
+  anchorScrollTop, anchorWordsForOffset, captureViewAnchor, previewBoxes,
+  sourceOffsetForAnchor, textareaOffsetForY, textareaYForOffset, type ScrollAnchor,
+} from './lib/scrollAnchor';
 import { canMoveFolder, getFolderAncestors, collectFolderIds } from './lib/folderGraph';
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, ChangeEvent, ClipboardEvent } from 'react';
 import {
@@ -3090,6 +3094,12 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isKeepingNote, setIsKeepingNote] = useState(false);
 
+  // Preview <-> edit continuity: the anchor captured before the switch is
+  // restored once the other view has laid out.
+  const pendingSceneAnchorRef = useRef<ScrollAnchor | null>(null);
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+
   const currentSectionIndexRef = useRef(currentSectionIndex);
   const lastSavedSectionsRef = useRef(JSON.stringify(safeSections));
   const ownSaveSignaturesRef = useRef(new Set<string>());
@@ -3509,6 +3519,138 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  /* ------------------------------------------------ preview/edit continuity */
+  // The preview and the editor lay the same text out very differently, so the
+  // raw scroll offset is meaningless across the switch. Both directions anchor
+  // on the words of the block at the top of the viewport and put that block
+  // back afterwards; if no words can be matched (image-only passages) the
+  // reader keeps their relative position instead of landing at the top.
+  const documentMaxScroll = () => Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+
+  const saveScrollPosition = () => {
+    if (!note?.id) return;
+    try {
+      localStorage.setItem(`uninote_scroll_${note.id}_sec_${currentSectionIndexRef.current}`, String(Math.round(window.scrollY)));
+    } catch { /* private mode */ }
+  };
+
+  /** Edit inputs currently on screen (one in raw mode, one per block in structured mode). */
+  const editorTextareas = (): HTMLTextAreaElement[] => {
+    if (typeof document === 'undefined') return [];
+    return Array.from(document.querySelectorAll<HTMLTextAreaElement>('[data-section-input]'));
+  };
+
+  /** The edit input the reader is actually looking at, not merely the last focused one. */
+  const visibleEditorTextarea = (): HTMLTextAreaElement | null => {
+    const areas = editorTextareas();
+    if (areas.length <= 1) return textareaRef.current || areas[0] || null;
+    const viewportTop = window.scrollY + 8;
+    let best: HTMLTextAreaElement | null = null;
+    let bestTop = Number.POSITIVE_INFINITY;
+    for (const area of areas) {
+      const rect = area.getBoundingClientRect();
+      const top = rect.top + window.scrollY;
+      if (top + rect.height > viewportTop && top < bestTop) { best = area; bestTop = top; }
+    }
+    return best || textareaRef.current || areas[0] || null;
+  };
+
+  const captureSceneAnchor = (): ScrollAnchor | null => {
+    if (typeof document === 'undefined') return null;
+    try {
+      const max = documentMaxScroll();
+      const progress = max > 0 ? window.scrollY / max : 0;
+      if (!isEditingRef.current) {
+        const container = document.querySelector<HTMLElement>('.note-content-container');
+        return captureViewAnchor(previewBoxes(container), window.scrollY, progress);
+      }
+      const textarea = visibleEditorTextarea();
+      const value = textarea?.value || '';
+      if (!textarea || !value) return null;
+      const top = textarea.getBoundingClientRect().top + window.scrollY;
+      const within = Math.max(0, window.scrollY - top + textarea.scrollTop);
+      const offset = textareaOffsetForY(textarea, within);
+      const words = anchorWordsForOffset(value, offset);
+      const blockStart = sourceOffsetForAnchor(value, { words, offset: 0, progress });
+      const blockY = blockStart >= 0 ? textareaYForOffset(textarea, blockStart) : 0;
+      return { words, offset: Math.max(0, within - blockY), progress };
+    } catch {
+      return null;
+    }
+  };
+
+  /** Put the anchored content back at the top of the viewport. */
+  const restoreSceneAnchor = (anchor: ScrollAnchor): boolean => {
+    if (typeof document === 'undefined') return false;
+    try {
+      if (isEditingRef.current) {
+        const areas = editorTextareas();
+        const candidates = areas.length ? areas : (textareaRef.current ? [textareaRef.current] : []);
+        for (const area of candidates) {
+          const target = sourceOffsetForAnchor(area.value || '', anchor);
+          if (target < 0) continue;
+          const top = area.getBoundingClientRect().top + window.scrollY;
+          const within = textareaYForOffset(area, target) + anchor.offset;
+          window.scrollTo({ top: Math.max(0, Math.min(documentMaxScroll(), top + within)), behavior: 'instant' });
+          // Continue writing where the reader is looking instead of at the
+          // start of the section (the caret was untouched at 0/0).
+          if (area.selectionStart === 0 && area.selectionEnd === 0) {
+            try { area.setSelectionRange(target, target); } catch { /* detached */ }
+          }
+          return true;
+        }
+        return false;
+      }
+      const boxes = previewBoxes(document.querySelector<HTMLElement>('.note-content-container'));
+      if (!boxes.length) return false;
+      window.scrollTo({ top: anchorScrollTop(boxes, anchor, documentMaxScroll()), behavior: 'instant' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  useLayoutEffect(() => {
+    const anchor = pendingSceneAnchorRef.current;
+    if (!anchor) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const confirmations: Array<ReturnType<typeof setTimeout>> = [];
+    const attempt = (remaining: number) => {
+      if (cancelled) return;
+      if (restoreSceneAnchor(anchor)) {
+        pendingSceneAnchorRef.current = null;
+        // Images and math settle a moment later and grow the page; re-apply
+        // once, unless the reader has already scrolled somewhere else.
+        const applied = window.scrollY;
+        const confirm = () => {
+          if (cancelled || Math.abs(window.scrollY - applied) > 4) return;
+          restoreSceneAnchor(anchor);
+        };
+        confirmations.push(setTimeout(confirm, 140), setTimeout(confirm, 520));
+        return;
+      }
+      if (remaining <= 0) {
+        // Nothing recognisable on the other side: keep the relative position.
+        if (!cancelled) window.scrollTo({ top: anchor.progress * documentMaxScroll(), behavior: 'instant' });
+        pendingSceneAnchorRef.current = null;
+        return;
+      }
+      timer = setTimeout(() => attempt(remaining - 1), 90);
+    };
+
+    // The preview paints its HTML in an effect, so retry briefly instead of
+    // measuring an empty container.
+    const raf = requestAnimationFrame(() => attempt(5));
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
+      confirmations.forEach(clearTimeout);
+    };
+  }, [isEditing]);
+
   useEffect(() => {
     writeLocalValue('aetheria_settings', JSON.stringify(settings));
     document.documentElement.setAttribute('data-theme', settings.theme || 'dark');
@@ -3858,23 +4000,42 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // Exact Scroll Position Retention Per Section & Refresh Recovery
   useEffect(() => {
-    if (isEditing || !note?.id) return;
+    if (isEditingRef.current || !note?.id) return;
 
     const scrollKey = `uninote_scroll_${note.id}_sec_${currentSectionIndex}`;
     const savedScroll = localStorage.getItem(scrollKey);
     const targetScroll = savedScroll ? parseInt(savedScroll, 10) : (currentSectionIndex === (initialSectionIndex || 0) ? (initialScrollY || 0) : 0);
 
     let observer: ResizeObserver | null = null;
-    if (targetScroll > 0) {
+    let applied = -1;
+    let stopTimer: ReturnType<typeof setTimeout> | null = null;
+    const applyTarget = () => {
       window.scrollTo({ top: targetScroll, behavior: 'instant' });
-      observer = new ResizeObserver(() => {
-        window.scrollTo({ top: targetScroll, behavior: 'instant' });
-      });
-      const container = document.querySelector('.note-content-container') || document.body;
-      observer.observe(container);
-      setTimeout(() => {
-        if (observer) observer.disconnect();
-      }, 1200);
+      applied = window.scrollY;
+    };
+    // Re-align while freshly rendered content (images, math) is still growing,
+    // but hand control back the moment the reader scrolls or types.
+    const stopWatching = () => {
+      if (observer) { observer.disconnect(); observer = null; }
+      window.removeEventListener('wheel', stopWatching);
+      window.removeEventListener('touchstart', stopWatching);
+      window.removeEventListener('keydown', stopWatching);
+      if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+    };
+    if (targetScroll > 0) {
+      applyTarget();
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(() => {
+          if (Math.abs(window.scrollY - applied) > 4) { stopWatching(); return; }
+          applyTarget();
+        });
+        const container = document.querySelector('.note-content-container') || document.body;
+        observer.observe(container);
+        window.addEventListener('wheel', stopWatching, { passive: true });
+        window.addEventListener('touchstart', stopWatching, { passive: true });
+        window.addEventListener('keydown', stopWatching);
+        stopTimer = setTimeout(stopWatching, 1200);
+      }
     }
 
     let scrollTimeout: any;
@@ -3898,13 +4059,18 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     return () => {
       window.removeEventListener('scroll', handleScroll);
       if (scrollTimeout) clearTimeout(scrollTimeout);
-      if (observer) observer.disconnect();
+      stopWatching();
     };
-  }, [note.id, currentSectionIndex, isEditing, initialSectionIndex, initialScrollY]);
+  // Deliberately keyed on the reading target only: switching between preview and
+  // editing is handled by the content anchor below, so a stale stored scroll
+  // value can no longer yank the reader to the top of the note.
+  }, [note.id, currentSectionIndex]);
 
   useLayoutEffect(() => {
     if (isEditing && textareaRef.current) {
-      textareaRef.current.focus(); // Focus lock only when entering edit mode
+      // Without preventScroll the browser scrolls the caret (start of the note)
+      // into view and undoes the position the reader had.
+      textareaRef.current.focus({ preventScroll: true });
     }
   }, [isEditing]);
 
@@ -4003,14 +4169,13 @@ const NoteEditor: React.FC<NoteEditorProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    const savedScroll = window.scrollY;
-
+    // Capture the reader's place before the DOM changes, then remember it for
+    // this section so any later restore (reload, section switch) is accurate.
+    const anchor = captureSceneAnchor();
+    saveScrollPosition();
     flushPendingContent();
+    pendingSceneAnchorRef.current = anchor;
     setIsEditing(!isEditing);
-
-    setTimeout(() => {
-      window.scrollTo({ top: savedScroll, behavior: 'instant' });
-    }, 100);
   };
 
   const handleDeleteActiveMediaInEditor = () => {

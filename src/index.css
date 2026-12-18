@@ -427,7 +427,11 @@ h1, h2, h3 {
   padding: 24px 16px;
   font-size: 1.05rem;
   width: 100%;
-  overflow-x: clip;
+  max-width: 100%;
+  /* No clipping on either axis: an overflow container here sliced the bottom
+     of tall inline maths on some mobile browsers. Wide media/tables scroll
+     inside their own wrappers, and long words wrap, so nothing overflows. */
+  overflow: visible;
 }
 
 /* Media Embed Layout & Responsive Alignment Engine */
@@ -737,20 +741,27 @@ h1, h2, h3 {
   cursor: pointer;
 }
 
-/* 3. CRITICAL PROTECTIVE OVERRIDE: Do not alter KaTeX math fonts */
+/* 3. CRITICAL PROTECTIVE OVERRIDE: keep the KaTeX math fonts, and only the
+   KaTeX math fonts. A previous `* { font-family: ... !important }` rule also
+   replaced KaTeX_Size*, KaTeX_AMS and the calligraphic/blackboard fonts, so
+   radicals, big delimiters and \mathbb/\mathcal glyphs were drawn with the
+   wrong metrics and their lower half fell outside the line box (the sliced
+   "5/9π" look). KaTeX's own stylesheet already assigns every family, so it is
+   enough to protect the root element. */
 .katex {
   font-family: 'KaTeX_Math', 'KaTeX_Main', serif !important;
   font-weight: var(--app-font-weight, 400);
   -webkit-text-stroke: calc((var(--app-font-weight, 400) - 400) * 0.0001em) currentColor;
 }
-.katex * {
-  font-family: 'KaTeX_Math', 'KaTeX_Main', serif !important;
-}
 
+/* Display maths keeps its horizontal scroll for wide equations, but never
+   clips vertically: fractions, radicals, integrals and limits are taller than
+   the text line they sit on. */
 .katex-display {
-  margin: 1.5em 0;
+  margin: 1.25em 0;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
+  padding: 0.15em 0 0.3em;
 }
 
 /* Thin scrollbar */

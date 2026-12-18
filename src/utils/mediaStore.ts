@@ -358,7 +358,14 @@ export async function compressImageFile(file: File | Blob, maxWidth = 1920, maxH
 }
 
 export async function hydrateMedia(content: string): Promise<void> {
-  await Promise.all(getMediaReferences(content).map(loadObjectUrl));
+  // Bound the work: a section can reference dozens of phone photos, and
+  // resolving them all at once decodes them all at once on some browsers,
+  // which is what made image-heavy notes janky or crash the tab.
+  const ids = getMediaReferences(content);
+  const CONCURRENCY = 4;
+  for (let i = 0; i < ids.length; i += CONCURRENCY) {
+    await Promise.all(ids.slice(i, i + CONCURRENCY).map(id => loadObjectUrl(id).catch(() => '')));
+  }
 }
 
 /** Which media references can actually be shown right now (local vault only). */

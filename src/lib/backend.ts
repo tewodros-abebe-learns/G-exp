@@ -467,7 +467,13 @@ export async function fetchVaultMediaFromCloud(uid: string, id: string): Promise
   }
 }
 
+/** Storage refuses (and phones struggle with) anything bigger than this. */
+const MAX_MEDIA_BYTES = 40 * 1024 * 1024;
+
 export const uploadImageFile = async (userId: string, file: File | Blob, filename?: string): Promise<string> => {
+  if (file.size > MAX_MEDIA_BYTES) {
+    throw new Error('That image is larger than 40 MB. Crop it or take a smaller photo.');
+  }
   const id = await registerLocalBlob(file, filename);
   if (isCloudScope(userId)) {
     void uploadMedia(userId, id).catch(async () => { await stageOutbox(userId, 'media', id, { id }); await refreshMediaOutboxMeta(userId); });
