@@ -294,8 +294,11 @@ body.dragging .editor-pane::after{
   min-width:0;min-height:0;overflow-y:auto;overscroll-behavior:contain;
   background:var(--panel-2);border-right:1px solid var(--line);scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;
 }
+/* The head is opaque on purpose. It used to be translucent glass, so every
+   slider scrolled visibly *through* it - the settings appeared to glide under
+   the sidebar's own title. A sticky header has to hide what passes behind it. */
 .inspector-head{
-  position:sticky;top:0;z-index:4;background:var(--glass);backdrop-filter:blur(10px);
+  position:sticky;top:0;z-index:4;background:var(--panel-2);
   padding:14px 16px 10px;border-bottom:1px solid var(--line);
 }
 .inspector-head-row{display:flex;align-items:flex-start;gap:8px}
@@ -312,9 +315,13 @@ body.dragging .editor-pane::after{
 .preset-chip:hover{border-color:var(--border-strong);background:var(--bg-hover)}
 .preset-chip.active{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .design-section{border-bottom:1px solid var(--line)}
+/* A group's label stays put while its own settings scroll, so "Page margin" and
+   everything under it never lose the heading that says what they belong to.
+   Stacked below the inspector head, which is measured into --insp-head-h. */
 .design-section>summary{
   list-style:none;cursor:pointer;padding:13px 16px;display:flex;align-items:center;gap:7px;
   font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--ink);user-select:none;
+  position:sticky;top:var(--insp-head-h,0px);z-index:3;background:var(--panel-2);
 }
 .design-section>summary::-webkit-details-marker{display:none}
 .design-section>summary::after{content:"";margin-left:auto;width:7px;height:7px;border-right:1.6px solid var(--faint);border-bottom:1.6px solid var(--faint);transform:rotate(45deg);transition:.16s}
@@ -730,7 +737,7 @@ dialog.pop::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-bl
 .re-pill[aria-pressed="true"],.re-pill[aria-expanded="true"]{
   background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .re-pill .icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.re-pill.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700;margin-left:auto}
+.re-pill.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
 .re-pill.accent:hover{filter:brightness(1.08)}
 .re-btn{border:1px solid transparent;background:transparent;color:var(--rd-soft);border-radius:9px;min-width:30px;height:30px;
   padding:0 9px;font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer;
@@ -739,7 +746,17 @@ dialog.pop::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-bl
 .re-btn[aria-pressed="true"]{background:var(--rd-accent);border-color:var(--rd-accent);color:var(--on-accent)}
 .re-btn.primary{background:var(--rd-accent);border-color:var(--rd-accent);color:var(--on-accent);margin-left:auto}
 .re-btn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.re-sep{width:1px;height:18px;background:var(--rd-line);margin:0 3px}
+/* Controls are grouped, and the groups are labelled for a screen reader: history,
+   insert, format, where you are, and commit. The commit group is pushed to the
+   right so "Save" is always in the same place however narrow the bar gets. */
+.re-group{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.re-group.re-commit{margin-left:auto}
+.re-status{gap:8px;min-width:0}
+.re-stat{font-size:11px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:22ch;border:1px solid var(--rd-line);border-radius:999px;padding:5px 10px;background:var(--rd-bg)}
+.re-stat.strong{color:var(--rd-ink);font-weight:700}
+@media (max-width:900px){.re-stat{display:none}}
+.re-sep{width:1px;height:18px;background:var(--rd-line);margin:0 3px;flex:0 0 auto}
 /* the layout badge tells you which photo or player the size buttons will move */
 .re-badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-dim);
   border:1px dashed var(--border-subtle);border-radius:999px;padding:5px 10px;white-space:nowrap;flex:0 0 auto}
@@ -1867,20 +1884,36 @@ $$\vec{F}=m\vec{a}$$
 
   <div class="read-edit" id="read-edit" hidden>
     <div class="re-toolbar" role="toolbar" aria-label="Editing tools">
+      <div class="re-group" role="group" aria-label="Undo and redo">
       <button class="re-pill" id="re-undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/></svg></button>
-      <button class="re-pill" id="re-redo" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h3"/></svg></button>
+      <button class="re-pill" id="re-redo" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h-2"/></svg></button>
+      </div>
       <span class="re-sep" aria-hidden="true"></span>
+      <div class="re-group" role="group" aria-label="Insert and place media">
       <button class="re-pill" id="re-insert" type="button" data-pop-for="re-insert-pop" aria-expanded="false" aria-haspopup="dialog" title="Insert a photo, a video or a formula">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="re-pill-label">Insert</span>
       </button>
       <button class="re-pill" id="re-layout" type="button" data-pop-for="re-format-pop" aria-expanded="false" aria-haspopup="dialog" title="Size and alignment">
         <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/></svg><span class="re-pill-label">Layout</span>
       </button>
+      </div>
+      <span class="re-sep" aria-hidden="true"></span>
+      <div class="re-group" role="group" aria-label="Format the selected words">
+      <button class="re-pill" id="re-bold" type="button" aria-label="Bold" title="Bold the selected words"><b>B</b></button>
+      <button class="re-pill" id="re-italic" type="button" aria-label="Italic" title="Italicise the selected words"><i>I</i></button>
       <button class="re-pill" id="re-underline" type="button" aria-label="Underline" title="Underline the selected words"><span style="text-decoration:underline">U</span></button>
       <button class="re-pill" id="re-highlight" type="button" data-pop-for="re-color-pop" aria-expanded="false" aria-haspopup="dialog" aria-label="Highlight" title="Highlight colour"><svg class="icon" viewBox="0 0 24 24"><path d="m5 19 3-1 10-10-2-2L6 16z"/><path d="M4 21h6"/></svg></button>
+      </div>
+      <span class="re-sep" aria-hidden="true"></span>
+      <div class="re-group re-status" role="group" aria-label="Where you are in the note">
       <span class="re-badge" id="re-media-badge" hidden><i class="dot" aria-hidden="true"></i><b>No photo or video selected</b></span>
+      <span class="re-stat" id="re-stat-section" title="The section you are editing">Whole note</span>
+      <span class="re-stat" id="re-stat-words" title="Words in this note, and how long it takes to read">0 words</span>
+      </div>
+      <div class="re-group re-commit" role="group" aria-label="View and save">
       <button class="re-pill" id="re-raw" type="button" aria-pressed="true">Preview</button>
       <button class="re-pill accent" id="re-save" type="button">Save</button>
+      </div>
     </div>
     <textarea class="re-input" id="re-input" spellcheck="false" aria-label="Note markdown"></textarea>
     <div class="read-page re-preview" id="re-preview" hidden></div>
@@ -4208,12 +4241,18 @@ document.getElementById("controls").addEventListener("input", e => {
   readControls(); queueRender();
 });
 document.getElementById("controls").addEventListener("change", () => { readControls(); queueRender(); });
+/* opening or closing a group can re-wrap the head; keep the sticky offset true */
+document.getElementById("controls").addEventListener("toggle", () => { syncHeaderHeight(); }, true);
 window.addEventListener("resize", () => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
 
 /* ---------------- design panel interactions ---------------- */
 function syncHeaderHeight(){
   const header = $(".app-header");
   if (header) document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
+  /* the inspector's sticky group labels sit below its sticky head, so they need
+     its real height: the head wraps to two lines on a narrow sidebar */
+  const inspHead = document.querySelector("#controls .inspector-head");
+  if (inspHead) document.documentElement.style.setProperty("--insp-head-h", inspHead.offsetHeight + "px");
 }
 function setDesignOpen(open, persist = true){
   if (document.body.classList.contains("design-closed") === open) capturePreviewAnchor();
@@ -8474,6 +8513,29 @@ function caretPixelTop(ta, offset){
     return Math.max(0, mark.offsetTop || 0);
   } catch(_){ return 0; }
 }
+/* The toolbar's status group: which section is open, and how long the note is.
+   Uni.note counts reading time at 180 words a minute, and so do we. */
+function paintEditStats(){
+  const secEl = $("#re-stat-section"), wordEl = $("#re-stat-words");
+  const ta = $("#re-input");
+  const text = ta ? String(ta.value || "") : String((curNote && curNote.content) || "");
+  if (secEl){
+    const many = READ_SECTIONS.length > 1;
+    const sec = currentSection();
+    secEl.textContent = many && sec ? sec.text : "Whole note";
+    secEl.classList.toggle("strong", !!(many && sec));
+    secEl.title = many && sec
+      ? "Editing section " + (SECTION_INDEX + 1) + " of " + READ_SECTIONS.length + ": " + sec.text
+      : "This note has no sections yet - add a heading with # to split it";
+  }
+  if (wordEl){
+    const words = String(text).replace(/[#>*_`~\-\[\]()!]/g, " ").split(/\s+/).filter(Boolean).length;
+    const mins = Math.max(1, Math.ceil(words / 180));
+    wordEl.textContent = words.toLocaleString() + (words === 1 ? " word" : " words") + " · " +
+      mins + (mins === 1 ? " min" : " min") + " read";
+    wordEl.title = words.toLocaleString() + " words, about " + mins + " minute" + (mins === 1 ? "" : "s") + " to read";
+  }
+}
 /* Put the caret on a source offset and bring it to the top of the textarea. */
 function placeCaretAt(ta, offset){
   if (!ta) return false;
@@ -8759,7 +8821,7 @@ function wireReadNav(){
       placeCaretAt(ta, secs[next].start);
       READ_SECTIONS = secs;
       SECTION_INDEX = next;
-      paintSectionChrome(); paintOutlineCurrent();
+      paintSectionChrome(); paintOutlineCurrent(); paintEditStats();
     });
   }
 }
@@ -9614,6 +9676,7 @@ function openReadEdit(){
   setRawMode(true);
   applyReadPrefs();
   placeCaretAt(ta, RE_ANCHOR);
+  try { paintEditStats(); } catch(_){}
   try { ta.focus({ preventScroll: true }); } catch(_){ try { ta.focus(); } catch(__){} }
 }
 function closeReadEdit(){
@@ -9657,6 +9720,7 @@ function setRawMode(raw){
     btn.setAttribute("aria-pressed", raw ? "true" : "false");
     btn.textContent = raw ? "Preview" : "Raw Markdown";
   }
+  try { paintEditStats(); } catch(_){}
 }
 function readEditSave(){
   const ta = $("#re-input"); if (!ta || !curNote) return false;
@@ -10421,6 +10485,8 @@ function wireReadExtras(){
   [["re-undo", () => reUndo()], ["re-redo", () => reRedo()],
    ["re-s", () => saveReadPrefs({ editSize:"s" })], ["re-m", () => saveReadPrefs({ editSize:"m" })], ["re-l", () => saveReadPrefs({ editSize:"l" })],
    ["re-left", () => saveReadPrefs({ align:"left" })], ["re-center", () => saveReadPrefs({ align:"center" })], ["re-right", () => saveReadPrefs({ align:"right" })],
+   ["re-bold", () => reWrap("**", "**")],
+   ["re-italic", () => reWrap("*", "*")],
    ["re-underline", () => reWrap("<u>", "</u>")],
    /* highlight, formula, photo and video now live in the Insert and Colour
       pop-ups — see wirePopControls(), bound once at start-up */
@@ -10441,6 +10507,7 @@ function wireReadExtras(){
     ta.dataset.wired = "1";
     ta.addEventListener("input", () => {
       RE_DIRTY = true;
+      try { paintEditStats(); } catch(_){}
       clearTimeout(RE_TYPE_TIMER);
       RE_TYPE_TIMER = setTimeout(() => reSnapshot(), 700);
     });

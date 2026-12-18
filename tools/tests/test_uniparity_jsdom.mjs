@@ -104,18 +104,29 @@ ev("the dependency error speaks to a reader, and keeps detail in the console", a
 
 /* ---------- 2. the inline editor inside the reading view ---------- */
 ev("the reading view carries Uni.note's short toolbar, with the rest in pop-ups", () => W(`(() => {
-  /* eight controls on the bar; the size, alignment, colour, photo, video and
+  /* ten controls on the bar; the size, alignment, colour, photo, video and
      formula controls all still exist, one pop-up deep */
-  const bar = ['re-undo','re-redo','re-insert','re-layout','re-underline','re-highlight','re-raw','re-save'];
+  const bar = ['re-undo','re-redo','re-insert','re-layout','re-bold','re-italic',
+               're-underline','re-highlight','re-raw','re-save'];
   const surfaces = ['re-input','re-preview','re-file'];
   const pops = ['re-insert-pop','re-format-pop','re-color-pop','re-youtube-pop','media-pop','trash-pop'];
   const inside = ['re-image','re-youtube','re-math','re-s','re-m','re-l','re-left','re-center','re-right'];
   return bar.concat(surfaces, pops, inside).every(id => !!document.getElementById(id))
-    && document.querySelectorAll('#read-edit .re-toolbar > button').length === 8;
+    && document.querySelectorAll('#read-edit .re-toolbar button').length === 10
+    && document.querySelectorAll('#read-edit .re-toolbar > button').length === 0;
 })()`));
-ev("the toolbar is a single short row: no control is a direct child twice", () => W(`(() => {
+ev("the toolbar is one short row of labelled groups: no control appears twice", () => W(`(() => {
   const bar = document.querySelector('#read-edit .re-toolbar');
-  return !!bar && bar.querySelectorAll('button').length === 8
+  if (!bar) return false;
+  const groups = Array.from(bar.querySelectorAll(':scope > .re-group'));
+  /* every button lives in a named group, and every group is named */
+  const named = groups.filter(g => g.getAttribute('role') === 'group' && g.getAttribute('aria-label'));
+  const loose = Array.from(bar.children).filter(el =>
+    el.tagName === 'BUTTON' || (el.tagName !== 'SPAN' && !el.classList.contains('re-group')));
+  return bar.querySelectorAll('button').length === 10
+    && groups.length === 5 && named.length === 5 && loose.length === 0
+    && groups.map(g => g.getAttribute('aria-label')).join('|') ===
+       'Undo and redo|Insert and place media|Format the selected words|Where you are in the note|View and save'
     && bar.querySelectorAll('#re-s, #re-m, #re-l, #re-left, #re-center, #re-right, #re-math, #re-image, #re-youtube').length === 0;
 })()`));
 ev("Edit opens the writing surface with the note's text and hides the reading page", () => W(`(() => {

@@ -429,13 +429,73 @@ ev("the Insert pop-up's video item writes a real link into the note", () => {
     && r.text.indexOf("Before") === 0 && r.text.indexOf("After") !== -1;
   return ok || JSON.stringify(r);
 });
-ev("the toolbar itself is eight controls, and none of them is a size or align button", () => {
+ev("the toolbar is ten controls in named groups, and none is a size or align button", () => {
   const r = J(`
     const bar = document.querySelector('#read-edit .re-toolbar');
+    const groups = Array.from(bar.querySelectorAll(':scope > .re-group'));
     return { buttons: bar.querySelectorAll('button').length,
              moved: bar.querySelectorAll('#re-s,#re-m,#re-l,#re-left,#re-center,#re-right,#re-math,#re-image,#re-youtube').length,
-             pops: bar.querySelectorAll('[data-pop-for]').length };`);
-  return (r.buttons === 8 && r.moved === 0 && r.pops === 3) || JSON.stringify(r);
+             pops: bar.querySelectorAll('[data-pop-for]').length,
+             groups: groups.length,
+             named: groups.filter(g => g.getAttribute('role') === 'group' && g.getAttribute('aria-label')).length,
+             loose: Array.from(bar.children).filter(el => el.tagName === 'BUTTON').length,
+             stats: ['re-stat-section','re-stat-words'].filter(id => !!document.getElementById(id)).length };`);
+  return (r.buttons === 10 && r.moved === 0 && r.pops === 3 && r.groups === 5 && r.named === 5
+          && r.loose === 0 && r.stats === 2) || JSON.stringify(r);
+});
+
+ev("the toolbar says which section is open and how long the note takes to read", () => {
+  const r = J(`
+    showEditor(); createNote(); curNote.title = 'Counted';
+    const N = String.fromCharCode(10);
+    const words = [];
+    for (let i = 0; i < 400; i++) words.push('word' + i);
+    curNote.content = '# Alpha' + N + N + words.join(' ') + N + N + '# Beta' + N + N + 'Tail.';
+    document.getElementById('editor').value = curNote.content;
+    saveNotesStore(); openRead();
+    /* give the page geometry so "where the reader is" is the first block, and
+       the editor therefore opens on the first section */
+    const sc = document.getElementById('read-scroll'), page = document.getElementById('read-page');
+    sc.getBoundingClientRect = function(){ return { top:0, height:600, bottom:600, left:0, right:800, width:800 }; };
+    Array.from(page.children).forEach(function(el, i){
+      const docTop = i * 200;
+      el.getBoundingClientRect = function(){ return { top: docTop - sc.scrollTop, height:180,
+        bottom: docTop - sc.scrollTop + 180, left:0, right:800, width:800 }; };
+    });
+    sc.scrollTop = 0;
+    document.getElementById('btn-read-edit').click();
+    const duringEdit = { section: document.getElementById('re-stat-section').textContent,
+                         words: document.getElementById('re-stat-words').textContent,
+                         strong: document.getElementById('re-stat-section').classList.contains('strong') };
+    const ta = document.getElementById('re-input');
+    ta.value = 'Tiny note.';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const afterType = document.getElementById('re-stat-words').textContent;
+    ta.value = curNote.content;
+    closeReadEdit();
+    return { duringEdit, afterType };`);
+  const ok = r.duringEdit.section === 'Alpha' && r.duringEdit.strong === true
+    && /^40\d words · 3 min read$/.test(r.duringEdit.words)
+    && r.afterType === '2 words · 1 min read';
+  return ok || JSON.stringify(r);
+});
+
+ev("bold and italic wrap the selection the way underline already did", () => {
+  const r = J(`
+    showEditor(); createNote(); curNote.content = 'plain words here';
+    document.getElementById('editor').value = curNote.content;
+    saveNotesStore(); openRead();
+    document.getElementById('btn-read-edit').click();
+    const ta = document.getElementById('re-input');
+    ta.setSelectionRange(0, 5);
+    document.getElementById('re-bold').click();
+    const bold = ta.value;
+    ta.setSelectionRange(bold.length - 10, bold.length - 5);
+    document.getElementById('re-italic').click();
+    return { bold, both: ta.value, selStart: ta.selectionStart, selEnd: ta.selectionEnd };`);
+  const ok = r.bold === '**plain** words here' && r.both === '**plain** *words* here'
+    && r.selEnd - r.selStart === 5;
+  return ok || JSON.stringify(r);
 });
 
 /* =================================================================== *
