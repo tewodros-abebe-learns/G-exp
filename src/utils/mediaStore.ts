@@ -429,7 +429,9 @@ export async function initializeMediaVault(): Promise<void> {
   let legacyRaw: string | null = null;
   try { legacyRaw = localStorage.getItem('uninote_media_cache'); } catch { /* Continue with IndexedDB. */ }
   if (legacyRaw) {
-    const legacy = JSON.parse(legacyRaw) as Record<string, string>;
+    // A corrupt legacy blob must not abort the rest of the migration.
+    let legacy: Record<string, string> = {};
+    try { legacy = JSON.parse(legacyRaw) as Record<string, string>; } catch { legacy = {}; }
     for (const [id, dataUrl] of Object.entries(legacy)) {
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) await putBlob(id, dataUrlToBlob(dataUrl));
     }
@@ -441,7 +443,8 @@ export async function initializeMediaVault(): Promise<void> {
   for (const key of keys) {
     const raw = localStorage.getItem(key);
     if (!raw?.includes('data:image/')) continue;
-    const notes = JSON.parse(raw);
+    let notes: any;
+    try { notes = JSON.parse(raw); } catch { continue; }
     if (!Array.isArray(notes)) continue;
     for (const note of notes) for (const section of note.sections || []) {
       if (typeof section.content === 'string') section.content = await sanitizeContentImages(section.content);

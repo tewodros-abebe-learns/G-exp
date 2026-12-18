@@ -255,6 +255,7 @@ export function hydrateLocalVault(): Promise<void> {
     const db = await database();
     const legacy = migrateLegacyLocalStorage();
 
+    let readFailed = false;
     if (db) {
       try {
         const [noteRecords, folderRecords] = await Promise.all([
@@ -272,12 +273,18 @@ export function hydrateLocalVault(): Promise<void> {
           memory.set(record.scope, entry);
         }
       } catch (error) {
+        // Treat the vault as unknown, not empty: seeding demo notes or merging
+        // legacy keys now would mix invented content into real notes that are
+        // still on disk, and every read would look like the notes were gone.
+        readFailed = true;
         console.warn('Could not read the local vault:', error);
+        reportStorageFailure('This browser could not read its saved notes just now. Nothing was deleted — reload the page before editing.');
       }
     }
 
     // Merge any legacy localStorage data that is not in IndexedDB yet.
     for (const [scope, data] of legacy) {
+      if (readFailed) break;
       const existing = snapshotOf(scope);
       if (existing.notes.length || existing.folders.length) continue;
       if (data.notes.length || data.folders.length) {
@@ -286,8 +293,8 @@ export function hydrateLocalVault(): Promise<void> {
       }
     }
 
-    if (!snapshotOf(GUEST_SCOPE).notes.length && !snapshotOf(GUEST_SCOPE).folders.length) seedGuestVault();
-    if (legacy.size && readMeta('legacy_migrated') !== '1') {
+    if (!readFailed && !snapshotOf(GUEST_SCOPE).notes.length && !snapshotOf(GUEST_SCOPE).folders.length) seedGuestVault();
+    if (!readFailed && legacy.size && readMeta('legacy_migrated') !== '1') {
       await flushVaultWrites();
       // The values are now in IndexedDB; drop the quota-hungry copies.
       try {
