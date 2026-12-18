@@ -175,8 +175,9 @@ absent from upstream too — not regressions.
 | Source | GitHub `tewodros-abebe-learns/G-exp`, branch `arena/9848f99c-g-exp` |
 | First deployment | `dpl_62PZxNnirCcPr5YTx4BVvkiMPZZa` — READY, promoted to production, 2.4 s |
 | Uni.note merge deployment | `dpl_D56DqRthirNfCVwNfQsyNy2nKk6i` @ `4c7d4d6` — READY, promoted to production, 2.3 s |
+| Uni.note-native rebuild | app code `8134722`: `dpl_F1kJAUuaVAYGQsfJZCaJhpkBGeHe` (mi-note-taking, READY in 3.7 s) and `dpl_E4dcFSDwZ31WzL5WiRFL9A5i3aYp` (g-note-cloud, READY in 3.0 s) — both created with the explicit `project_settings` JSON, both PROMOTED with their clean aliases assigned |
 | Read-view parity deployment | app code `79e87d9`: `dpl_Fh5ZeN5PtCd9cTU9pdrUoMhPoVdb` (mi-note-taking) and `dpl_ECZAjmEjHxTFfJUADBEkgWYGyE4w` (g-note-cloud) |
-| **Live now** | `dpl_7u5tHyn1cRrXHercCD33iovgmYqn` (mi-note-taking) and `dpl_4eUoHRvzWDR24QfeEeVtAv5EyWhg` (g-note-cloud), both @ `1762c28` (that commit adds only these docs) — READY, promoted, clean aliases on both URLs |
+| **Live now** | `dpl_F1kJAUuaVAYGQsfJZCaJhpkBGeHe` (mi-note-taking) and `dpl_E4dcFSDwZ31WzL5WiRFL9A5i3aYp` (g-note-cloud), both @ `8134722` — READY, promoted, clean aliases on both URLs |
 | Aliases | `mi-note-taking.vercel.app` (clean), `mi-note-taking-tewodros-abebe.vercel.app`, plus a per-branch alias |
 
 **About the requested `mi-note.taking.com`.** A name like that is a *custom domain*: it only works if you
@@ -221,8 +222,12 @@ project, `g-note-site`, linked to the `g-note` repo). Nothing here deploys to it
 - The footer pill reads *Cloud: Sign in to sync across devices.* That string is
   produced by `setCloudStatus("off")` and the pill is hidden unless `cloudReady()` is true — so its
   presence proves `vendor/supabase.min.js` was fetched, parsed and built a client in production.
-- `/sw.js` serves VERSION `5` with `vendor/supabase.min.js` in the precache list, so the offline
-  shell (and therefore the rest of `vendor/`) deployed.
+- `/sw.js` serves VERSION `6` with `vendor/supabase.min.js` in the precache list, so the offline
+  shell (and therefore the rest of `vendor/`) deployed. VERSION `6` exists only in `8134722`, so fetching
+  it from both live URLs is also proof that the new `index.html` — served from the same commit's repo
+  root — is what both sites are running. Checked after this ship on 2026-12-18:
+  `https://mi-note-taking.vercel.app/sw.js` and `https://g-note-cloud.vercel.app/sw.js` both return
+  `const VERSION = "6";`.
 - The site is publicly reachable with no Vercel Authentication wall, despite the account-level
   `ssoProtection: all_except_custom_domains` — confirmed against the existing project first.
 - Supabase `site_url` and the redirect allow-list were repointed at the production domain, and a
