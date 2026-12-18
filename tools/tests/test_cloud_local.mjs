@@ -438,6 +438,51 @@ ev("signed-out profile still holds its own notes", () => W(`(function(){
   return (lsGet(LS_NOTES) || '').indexOf('Offline only') >= 0;
 })()`));
 
+/* ---------- 11. the disabled Google button must be genuinely invisible ----------
+   .btn{display:inline-flex} outranks the browser's [hidden]{display:none}, so the
+   button rendered and was clickable, sending users to
+   {"code":400,...,"msg":"Unsupported provider: provider is not enabled"}. */
+ev("the disabled Google button is actually hidden, not just marked hidden", () => {
+  const disp = W(`(function(){
+    var b = document.getElementById('cloud-google');
+    b.hidden = true;
+    return getComputedStyle(b).display;
+  })()`);
+  return disp === "none";
+});
+ev("a .btn with the hidden attribute never renders", () => W(`(function(){
+  var probe = document.createElement('button');
+  probe.className = 'btn small ghost'; probe.hidden = true;
+  document.body.appendChild(probe);
+  var d = getComputedStyle(probe).display;
+  probe.remove();
+  return d === 'none';
+})()`));
+ev("the provider-disabled error reads as plain words, not raw JSON", () => W(`(function(){
+  var m = friendlyAuthError({ message: 'Unsupported provider: provider is not enabled' });
+  return m.indexOf('{') < 0 && /CLOUD.md/.test(m) && /Email/.test(m);
+})()`));
+ev("the synced pill drops the long email on a phone footer", () => W(`(function(){
+  var orig = cloudNarrow;                       /* force the narrow branch */
+  cloudNarrow = function(){ return true; };
+  CLOUD_ON = true; CLOUD_USER = { id:'u', email:'somebody@quite-a-long-address.example.com', name:'S', avatar:'' };
+  setCloudStatus('idle');
+  var t = document.getElementById('cloud-state').textContent;
+  cloudNarrow = orig;
+  CLOUD_ON = false; CLOUD_USER = null; setCloudStatus('off');
+  return t === 'Synced';
+})()`));
+ev("the synced pill keeps the email on a wide screen", () => W(`(function(){
+  var orig = cloudNarrow;
+  cloudNarrow = function(){ return false; };
+  CLOUD_ON = true; CLOUD_USER = { id:'u', email:'somebody@example.com', name:'S', avatar:'' };
+  setCloudStatus('idle');
+  var t = document.getElementById('cloud-state').textContent;
+  cloudNarrow = orig;
+  CLOUD_ON = false; CLOUD_USER = null; setCloudStatus('off');
+  return t === 'Synced · somebody@example.com';
+})()`));
+
 clearTimeout(killer);
 console.log(out.join("\n"));
 console.log(`\nunexpected errors: ${errors.length}`);

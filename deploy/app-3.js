@@ -1,10 +1,3 @@
-    setTimeout(() => { const c = $("#ask-cancel"); if (c) c.focus(); }, 0);
-  });
-  return askInFlight;
-}
-$("#btn-notes").addEventListener("click", () => {
-  renderNotesList();
-  try { notesDlg.showModal(); } catch(e){ notesDlg.setAttribute("open", ""); }
 });
 $("#btn-notes-close").addEventListener("click", () => notesDlg.close());
 $("#btn-new-note").addEventListener("click", () => {
@@ -433,6 +426,10 @@ function cloudReady(){
   return !!SB;
 }
 function cloudStatus(){ return CLOUD_ON ? "on" : "off"; }
+/* On a phone the footer is one tight line, so the signed-in pill drops the
+   (long) email there; the account panel and the button tooltip still show it. */
+const CLOUD_NARROW = (typeof matchMedia === "function") ? matchMedia("(max-width: 760px)") : null;
+function cloudNarrow(){ return !!(CLOUD_NARROW && CLOUD_NARROW.matches); }
 
 /* ---------------- status line ----------------
    A separate element from #save-state on purpose: that one reports the truth
@@ -443,7 +440,7 @@ function setCloudStatus(kind, text){
   const labels = {
     off:   text || (CLOUD_NOTE ? "Cloud: " + CLOUD_NOTE : "Not signed in — saved in this browser only"),
     sync:  "Syncing…",
-    idle:  text || ("Synced" + (CLOUD_USER ? " · " + CLOUD_USER.email : "")),
+    idle:  text || ("Synced" + (CLOUD_USER && !cloudNarrow() ? " · " + CLOUD_USER.email : "")),
     queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
     error: text || "Cloud unreachable — your work is safe in this browser",
     asleep:"Cloud storage is asleep — open the Supabase dashboard and press Resume",
@@ -660,6 +657,8 @@ function friendlyAuthError(err){
   if (/email not confirmed/i.test(m)) return "That address is not confirmed yet.";
   if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
   if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
+  if (/provider is not enabled|unsupported provider/i.test(m))
+    return "Google sign-in is not switched on for this project yet — it needs the one-time, free setup in CLOUD.md §4. Email + password works right now.";
   if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
   if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
   return m;
@@ -1146,7 +1145,3 @@ async function cloudBoot(){
   cloudBooted = true;
   loadPending();
   setCloudStatus("off");
-  renderCloudUI();
-  if (!cloudReady()){ setCloudStatus("off"); return; }
-  try {
-    /* Restore whoever was signed in on this browser. The local notes for that

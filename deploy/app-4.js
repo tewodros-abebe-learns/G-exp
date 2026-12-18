@@ -1,3 +1,7 @@
+  renderCloudUI();
+  if (!cloudReady()){ setCloudStatus("off"); return; }
+  try {
+    /* Restore whoever was signed in on this browser. The local notes for that
        profile were already loaded synchronously at boot, so the app was usable
        while this round-trip happened. */
     const { data } = await SB.auth.getSession();

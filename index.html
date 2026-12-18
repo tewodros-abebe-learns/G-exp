@@ -143,6 +143,12 @@ svg.icon{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stro
   transition:background .15s,border-color .15s,color .15s,transform .05s;
 }
 .btn:hover{background:var(--panel-2);border-color:#d3ba8d;color:var(--ink)}
+/* The browser's own rule for [hidden] is display:none, but ANY author display
+   rule outranks it — .btn{display:inline-flex} was doing exactly that, which is
+   how the deliberately-disabled "Continue with Google" button stayed visible
+   and clickable on phones and hit "provider is not enabled". This restores the
+   attribute's meaning everywhere, including upstream's own #pdf-cancel. */
+[hidden]{display:none !important}
 .btn:active{transform:translateY(1px)}
 .app-header .btn{border-color:rgba(23,19,16,.22);background:rgba(255,255,255,.82);color:var(--ink)}
 .app-header .btn:hover{background:#fff;border-color:rgba(23,19,16,.4)}
@@ -676,9 +682,15 @@ body.outline-closed .outline-pane{display:none}
   .app-header{flex-wrap:wrap;padding:8px 10px;position:sticky;top:0}
   .helpbody{position:fixed;left:12px;right:12px;top:calc(var(--header-h) + 8px);width:auto;max-height:calc(100dvh - var(--header-h) - 24px)}
   .header-center{order:3;width:100%;margin-left:0}
-  .header-actions{margin-left:auto}
+  .header-actions{margin-left:auto;gap:6px}
   .header-actions .btn .btn-label{display:none}
-  .header-actions .btn{width:34px;padding:0}
+  /* Six identical solid discs on the amber bar read as noise; soft translucent
+     chips with dark ink give the same targets far less visual weight. */
+  .header-actions .btn,
+  [data-theme="dark"] .header-actions .btn{
+    width:36px;height:36px;padding:0;background:rgba(255,255,255,.40);
+    border-color:rgba(23,19,16,.14);color:#241c12;
+  }
   .header-actions .btn.primary{width:auto;padding:6px 10px}
   .header-actions .btn.primary .btn-label{display:inline}
   main{display:flex;flex-direction:column;overflow:visible}
@@ -689,8 +701,23 @@ body.outline-closed .outline-pane{display:none}
   .editor-pane{height:48vh;min-height:360px;border-right:0;border-bottom:1px solid var(--line);flex:0 0 auto}
   .preview-pane{min-height:60vh;overflow:auto;padding:14px 8px 44px;flex:1 0 auto}
   .pane-actions .btn .btn-label{display:none}
-  .pane-actions .btn{width:30px;padding:0}
-  .preview-toolbar{align-items:center;width:100%;max-width:100%;flex-wrap:wrap;row-gap:6px}
+  /* One tidy row of small icons instead of a wrapped blob floating over the
+     editor. overflow-x is only a 320px-phone safety valve; at 360px it fits. */
+  .pane-head{min-height:40px;padding:6px 8px;gap:6px}
+  /* let the note name give its width back to the icon row instead of pushing it
+     onto a second line */
+  .pane-title{flex:1 1 auto;min-width:0}
+  .note-title{min-width:0;width:100%}
+  .pane-actions{flex:0 0 auto;flex-wrap:nowrap;gap:4px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .pane-actions::-webkit-scrollbar{display:none}
+  .pane-actions .btn,.pane-actions .btn.icon-only{width:28px;min-height:28px;padding:0}
+  /* The footer used to wrap into four lines with the status pill stranded on
+     its own row. One line, ellipsised, nothing lost. */
+  .editor-footer{flex-wrap:nowrap;gap:6px;padding:6px 10px;min-height:32px}
+  .editor-footer #save-state{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .editor-footer .net-pill{flex:0 1 auto;max-width:42vw;overflow:hidden;text-overflow:ellipsis}
+  .editor-footer .editor-meta{flex:0 0 auto}
+  .preview-toolbar{align-items:center;width:100%;max-width:100%;flex-wrap:wrap;row-gap:6px;margin-bottom:8px}
   .preview-toolbar .spacer{display:none}
   .preview-toolbar>.btn{margin-left:auto}
   .toolbar-actions{flex:1 1 auto;margin-left:0}
@@ -699,6 +726,17 @@ body.outline-closed .outline-pane{display:none}
 @media (max-width:480px){
   .brand-copy{display:none}
   .stats{font-size:11px}
+  /* On a 360px screen the pane label competes with nine action icons for the
+     same row; the note's own name is the label that matters here. */
+  .pane-kicker,.pane-title strong{display:none}
+  .pane-title{flex:1 1 auto}
+  .note-title{min-width:0}
+  .pane-actions .btn,.pane-actions .btn.icon-only{width:26px;min-height:26px}
+  .pane-actions{gap:3px}
+  .editor-footer .net-pill{max-width:34vw}
+  .preview-toolbar>.btn,.toolbar-actions .btn{min-height:38px;font-size:12px}
+  .header-actions{gap:5px}
+  .header-actions .btn{width:34px;height:34px}
 }
 
 /* ============================= Print ============================= */
@@ -3995,6 +4033,10 @@ function cloudReady(){
   return !!SB;
 }
 function cloudStatus(){ return CLOUD_ON ? "on" : "off"; }
+/* On a phone the footer is one tight line, so the signed-in pill drops the
+   (long) email there; the account panel and the button tooltip still show it. */
+const CLOUD_NARROW = (typeof matchMedia === "function") ? matchMedia("(max-width: 760px)") : null;
+function cloudNarrow(){ return !!(CLOUD_NARROW && CLOUD_NARROW.matches); }
 
 /* ---------------- status line ----------------
    A separate element from #save-state on purpose: that one reports the truth
@@ -4005,7 +4047,7 @@ function setCloudStatus(kind, text){
   const labels = {
     off:   text || (CLOUD_NOTE ? "Cloud: " + CLOUD_NOTE : "Not signed in — saved in this browser only"),
     sync:  "Syncing…",
-    idle:  text || ("Synced" + (CLOUD_USER ? " · " + CLOUD_USER.email : "")),
+    idle:  text || ("Synced" + (CLOUD_USER && !cloudNarrow() ? " · " + CLOUD_USER.email : "")),
     queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
     error: text || "Cloud unreachable — your work is safe in this browser",
     asleep:"Cloud storage is asleep — open the Supabase dashboard and press Resume",
@@ -4222,6 +4264,8 @@ function friendlyAuthError(err){
   if (/email not confirmed/i.test(m)) return "That address is not confirmed yet.";
   if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
   if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
+  if (/provider is not enabled|unsupported provider/i.test(m))
+    return "Google sign-in is not switched on for this project yet — it needs the one-time, free setup in CLOUD.md §4. Email + password works right now.";
   if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
   if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
   return m;

@@ -137,6 +137,12 @@ svg.icon{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stro
   transition:background .15s,border-color .15s,color .15s,transform .05s;
 }
 .btn:hover{background:var(--panel-2);border-color:#d3ba8d;color:var(--ink)}
+/* The browser's own rule for [hidden] is display:none, but ANY author display
+   rule outranks it — .btn{display:inline-flex} was doing exactly that, which is
+   how the deliberately-disabled "Continue with Google" button stayed visible
+   and clickable on phones and hit "provider is not enabled". This restores the
+   attribute's meaning everywhere, including upstream's own #pdf-cancel. */
+[hidden]{display:none !important}
 .btn:active{transform:translateY(1px)}
 .app-header .btn{border-color:rgba(23,19,16,.22);background:rgba(255,255,255,.82);color:var(--ink)}
 .app-header .btn:hover{background:#fff;border-color:rgba(23,19,16,.4)}

@@ -1,31 +1,31 @@
 {
   "app-1.js": {
-    "bytes": 54446,
-    "sha1": "14c5aeac5a47fd2f479724abbd55baf2cfc1871d"
+    "bytes": 54730,
+    "sha1": "bf809d7ebc9c2fbd36fccec6d3a965a62f3de20a"
   },
   "app-2.js": {
-    "bytes": 54287,
-    "sha1": "7f6f4200a3fee1a3d43a289840241ae3848b7d78"
+    "bytes": 54259,
+    "sha1": "287b748db6ed6eafa4c2b897a75d789304220301"
   },
   "app-3.js": {
-    "bytes": 54384,
-    "sha1": "69284dac99188709d62a05c3cddf1b9fb3075337"
+    "bytes": 54538,
+    "sha1": "5b952db5730da2a7f759acd91282dda0be4619a1"
   },
   "app-4.js": {
-    "bytes": 54305,
-    "sha1": "0af76b1af937b2197b8060ab117db76b59551ce8"
+    "bytes": 54466,
+    "sha1": "6918589e24cbda195328abf26bcc6e235e2505f8"
   },
   "app.css": {
-    "bytes": 19583,
-    "sha1": "5a29e8f04540007be6a3cb3825883c23e5a63e7a"
+    "bytes": 20013,
+    "sha1": "ef842e1328245f09c8e22bddcf661159349d83f5"
   },
   "index.html": {
     "bytes": 36464,
     "sha1": "5b78d9cdca4ed824797050d126154e784efc012b"
   },
   "sheet.css": {
-    "bytes": 30370,
-    "sha1": "67487968570a1e97cba229c10055bc553c7c737c"
+    "bytes": 32334,
+    "sha1": "d431695b9ae9be8cec9fab6ecc108019d67ba6f6"
   },
   "vercel.json": {
     "bytes": 407,

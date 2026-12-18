@@ -356,9 +356,15 @@ body.outline-closed .outline-pane{display:none}
   .app-header{flex-wrap:wrap;padding:8px 10px;position:sticky;top:0}
   .helpbody{position:fixed;left:12px;right:12px;top:calc(var(--header-h) + 8px);width:auto;max-height:calc(100dvh - var(--header-h) - 24px)}
   .header-center{order:3;width:100%;margin-left:0}
-  .header-actions{margin-left:auto}
+  .header-actions{margin-left:auto;gap:6px}
   .header-actions .btn .btn-label{display:none}
-  .header-actions .btn{width:34px;padding:0}
+  /* Six identical solid discs on the amber bar read as noise; soft translucent
+     chips with dark ink give the same targets far less visual weight. */
+  .header-actions .btn,
+  [data-theme="dark"] .header-actions .btn{
+    width:36px;height:36px;padding:0;background:rgba(255,255,255,.40);
+    border-color:rgba(23,19,16,.14);color:#241c12;
+  }
   .header-actions .btn.primary{width:auto;padding:6px 10px}
   .header-actions .btn.primary .btn-label{display:inline}
   main{display:flex;flex-direction:column;overflow:visible}
@@ -369,8 +375,23 @@ body.outline-closed .outline-pane{display:none}
   .editor-pane{height:48vh;min-height:360px;border-right:0;border-bottom:1px solid var(--line);flex:0 0 auto}
   .preview-pane{min-height:60vh;overflow:auto;padding:14px 8px 44px;flex:1 0 auto}
   .pane-actions .btn .btn-label{display:none}
-  .pane-actions .btn{width:30px;padding:0}
-  .preview-toolbar{align-items:center;width:100%;max-width:100%;flex-wrap:wrap;row-gap:6px}
+  /* One tidy row of small icons instead of a wrapped blob floating over the
+     editor. overflow-x is only a 320px-phone safety valve; at 360px it fits. */
+  .pane-head{min-height:40px;padding:6px 8px;gap:6px}
+  /* let the note name give its width back to the icon row instead of pushing it
+     onto a second line */
+  .pane-title{flex:1 1 auto;min-width:0}
+  .note-title{min-width:0;width:100%}
+  .pane-actions{flex:0 0 auto;flex-wrap:nowrap;gap:4px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .pane-actions::-webkit-scrollbar{display:none}
+  .pane-actions .btn,.pane-actions .btn.icon-only{width:28px;min-height:28px;padding:0}
+  /* The footer used to wrap into four lines with the status pill stranded on
+     its own row. One line, ellipsised, nothing lost. */
+  .editor-footer{flex-wrap:nowrap;gap:6px;padding:6px 10px;min-height:32px}
+  .editor-footer #save-state{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .editor-footer .net-pill{flex:0 1 auto;max-width:42vw;overflow:hidden;text-overflow:ellipsis}
+  .editor-footer .editor-meta{flex:0 0 auto}
+  .preview-toolbar{align-items:center;width:100%;max-width:100%;flex-wrap:wrap;row-gap:6px;margin-bottom:8px}
   .preview-toolbar .spacer{display:none}
   .preview-toolbar>.btn{margin-left:auto}
   .toolbar-actions{flex:1 1 auto;margin-left:0}
@@ -379,6 +400,17 @@ body.outline-closed .outline-pane{display:none}
 @media (max-width:480px){
   .brand-copy{display:none}
   .stats{font-size:11px}
+  /* On a 360px screen the pane label competes with nine action icons for the
+     same row; the note's own name is the label that matters here. */
+  .pane-kicker,.pane-title strong{display:none}
+  .pane-title{flex:1 1 auto}
+  .note-title{min-width:0}
+  .pane-actions .btn,.pane-actions .btn.icon-only{width:26px;min-height:26px}
+  .pane-actions{gap:3px}
+  .editor-footer .net-pill{max-width:34vw}
+  .preview-toolbar>.btn,.toolbar-actions .btn{min-height:38px;font-size:12px}
+  .header-actions{gap:5px}
+  .header-actions .btn{width:34px;height:34px}
 }
 
 /* ============================= Print ============================= */

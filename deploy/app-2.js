@@ -1,4 +1,3 @@
-    ADD_ATTR:["target","data-break","viewBox","d","x","y","x1","y1","x2","y2","cx","cy","r","rx","ry","width","height","fill","stroke","stroke-width","points","transform","text-anchor","font-size","marker-end","marker-start","id","markerWidth","markerHeight","refX","refY","orient"],
     ALLOW_DATA_ATTR:false
   });
 
@@ -1129,3 +1128,10 @@ function askConfirm(message, opts = {}){
       return;
     }
     /* the safe choice gets the focus, so a stray Enter never destroys anything */
+    setTimeout(() => { const c = $("#ask-cancel"); if (c) c.focus(); }, 0);
+  });
+  return askInFlight;
+}
+$("#btn-notes").addEventListener("click", () => {
+  renderNotesList();
+  try { notesDlg.showModal(); } catch(e){ notesDlg.setAttribute("open", ""); }
