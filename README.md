@@ -177,7 +177,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
    `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (49 checks), `node test_polish_jsdom.mjs` (24 checks) and `node test_uniparity_jsdom.mjs` (28 checks). All five must end `CLEAN`.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
-5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync these notes to your other devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
+5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync across devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
 
 `deploy/` in this folder is the CDN-flavoured build produced by step 3. It is an **optional alternate** (it loads the same pinned libraries from jsDelivr/Fontsource instead of `vendor/`, so it needs internet); the live site is the self-contained repo root, which is what makes offline work.
 

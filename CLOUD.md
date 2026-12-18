@@ -174,6 +174,7 @@ absent from upstream too — not regressions.
 | Source | GitHub `tewodros-abebe-learns/G-exp`, branch `arena/9848f99c-g-exp` |
 | First deployment | `dpl_62PZxNnirCcPr5YTx4BVvkiMPZZa` — READY, promoted to production, 2.4 s |
 | Uni.note merge deployment | `dpl_D56DqRthirNfCVwNfQsyNy2nKk6i` @ `4c7d4d6` — READY, promoted to production, 2.3 s |
+| Read-view parity deployment | `dpl_Fh5ZeN5PtCd9cTU9pdrUoMhPoVdb` (mi-note-taking) and `dpl_ECZAjmEjHxTFfJUADBEkgWYGyE4w` (g-note-cloud), both @ `79e87d9` — READY, promoted to production, aliases assigned |
 | Aliases | `mi-note-taking.vercel.app` (clean), `mi-note-taking-tewodros-abebe.vercel.app`, plus a per-branch alias |
 
 **About the requested `mi-note.taking.com`.** A name like that is a *custom domain*: it only works if you
@@ -194,6 +195,16 @@ Two things worth knowing about this project's settings:
   with **empty build and install commands** and output directory `.`. No build runs; the build log
   is `vercel build` → `Build Completed in /vercel/output [60ms]`. Change the label to *Other* in
   the dashboard if you want it to read honestly; it does not affect the site.
+- **`mi-note-taking`'s saved build command can revert to null — check it before every ship.** A deployment
+  created with `project_settings: null` inherits the project's saved settings; on 2026-12-17 those had
+  `buildCommand: null`, so Vercel auto-detected *Vite* and ran `vite build`, which does not exist here:
+  `dpl_8gzMXwQxMT4hHMbjNw2MNotqgju6` ended `ERROR` / `ENOENT` / `Command "vite build" exited with 127`.
+  The fix was `update_project` with `build_command: ""`, `install_command: ""`, `output_directory: "."`,
+  `name: null` and `root_directory: null` (an empty `root_directory` is rejected, and passing the existing
+  `name` is rejected as a rename conflict), then a redeploy that also sends
+  `project_settings: {"framework":"vite","buildCommand":"","installCommand":"","outputDirectory":"."}`
+  explicitly. `dpl_Fh5ZeN5PtCd9cTU9pdrUoMhPoVdb` went READY in 2.5 s. **Rule: always send
+  `project_settings` on a `create_deployment` for these two projects** — never rely on the saved copy.
 - **Deploy-on-push is disabled** (`gitProviderOptions.createDeployments: "disabled"`), so pushing
   the branch does *not* publish. Trigger a deployment explicitly: dashboard → *Deployments → ⋯ →
   Redeploy*, `vercel deploy --prod`, or an agent with the Vercel connector. This is deliberate —
@@ -205,10 +216,10 @@ project, `g-note-site`, linked to the `g-note` repo). Nothing here deploys to it
 **Verified after deploying**, from the live URL rather than assumed:
 
 - `/` renders the sample sheet with KaTeX math intact.
-- The footer pill reads *Cloud: Sign in to sync these notes to your other devices.* That string is
+- The footer pill reads *Cloud: Sign in to sync across devices.* That string is
   produced by `setCloudStatus("off")` and the pill is hidden unless `cloudReady()` is true — so its
   presence proves `vendor/supabase.min.js` was fetched, parsed and built a client in production.
-- `/sw.js` serves VERSION `3` with `vendor/supabase.min.js` in the precache list, so the offline
+- `/sw.js` serves VERSION `5` with `vendor/supabase.min.js` in the precache list, so the offline
   shell (and therefore the rest of `vendor/`) deployed.
 - The site is publicly reachable with no Vercel Authentication wall, despite the account-level
   `ssoProtection: all_except_custom_domains` — confirmed against the existing project first.
