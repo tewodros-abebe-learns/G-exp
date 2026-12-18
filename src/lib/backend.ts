@@ -17,6 +17,7 @@ import { setDeviceScope, scheduleDeviceMirror } from './deviceFolder';
 import { openDatabase, getAll, putOne, deleteKeys, type StoreSpec } from './idb';
 import { canMoveFolder, collectFolderIds } from './folderGraph';
 import { getMediaReferences } from './mediaPromotion';
+import { classifyMediaReferences } from './mediaHealth';
 import {
   getLocalMediaBlob, registerLocalBlob, sanitizeContentImages, setCloudMediaFetcher,
 } from '../utils/mediaStore';
@@ -494,46 +495,123 @@ async function refreshMediaOutboxMeta(uid: string): Promise<void> {
   writeMeta(`media_outbox_${uid}`, JSON.stringify(records.filter(record => record.kind === 'media').map(record => record.id)));
 }
 
-/** Names of every object in the signed-in user's bucket (one request per page). */
-async function listCloudMediaIds(uid: string): Promise<Set<string>> {
+/** Names of every object in the signed-in user's bucket (one request per page).
+ *  `ok` is false when the listing could not be performed at all, so callers can
+ *  avoid reporting images as missing on the strength of a failed request. */
+async function listCloudMediaIds(uid: string): Promise<{ names: Set<string>; ok: boolean }> {
   const names = new Set<string>();
+  let ok = true;
   let offset = 0;
   const pageSize = 100;
   for (;;) {
     const { data, error } = await getSupabase().storage.from(BUCKET).list(uid, { limit: pageSize, offset, sortBy: { column: 'name', order: 'asc' } });
-    if (error || !Array.isArray(data) || !data.length) break;
+    if (error) { ok = false; break; }
+    if (!Array.isArray(data) || !data.length) break;
     for (const item of data) if (item?.name) names.add(item.name);
     if (data.length < pageSize) break;
     offset += pageSize;
   }
-  return names;
+  return { names, ok };
 }
 
-let healthCache: { uid: string; signature: string; at: number; result: { ready: number; missing: string[]; pending: string[] } } | null = null;
+/** Media rows in Postgres are the source of truth; used when the storage
+ *  listing is unavailable or restricted. Returns null when it also fails. */
+async function mediaRowsFor(uid: string, ids: string[]): Promise<Set<string> | null> {
+  const found = new Set<string>();
+  try {
+    for (let index = 0; index < ids.length; index += 100) {
+      const chunk = ids.slice(index, index + 100);
+      const { data, error } = await withTimeout(
+        getSupabase().from('media').select('id').eq('user_id', uid).in('id', chunk) as any,
+        15000, 'Check images',
+      ) as any;
+      if (error) return null;
+      for (const row of (data || []) as Array<{ id?: string }>) if (row.id) found.add(row.id);
+    }
+    return found;
+  } catch {
+    return null;
+  }
+}
 
-export async function checkMediaHealth(uid: string, notes: Note[]): Promise<{ ready: number; missing: string[]; pending: string[] }> {
-  const ids = [...new Set(notes.flatMap(note => note.sections.flatMap(section => getMediaReferences(section.content))))];
-  if (!ids.length) return { ready: 0, missing: [], pending: [] };
-  const signature = `${uid}|${ids.length}`;
+export interface MediaHealth {
+  ready: number;
+  /** References that are definitely not in this browser and not in the cloud. */
+  missing: string[];
+  /** References still waiting to upload. */
+  pending: string[];
+  /** True when the cloud could not be checked, so `missing` is not conclusive. */
+  unverified: boolean;
+  /** Note titles that reference each missing image, for an actionable message. */
+  missingTitles: string[];
+}
+
+let healthCache: { uid: string; signature: string; at: number; result: MediaHealth } | null = null;
+
+const hashIds = (ids: string[]): string => {
+  let hash = 0;
+  for (const id of [...ids].sort()) {
+    for (let index = 0; index < id.length; index++) hash = (hash * 31 + id.charCodeAt(index)) | 0;
+    hash = (hash * 31 + 7) | 0;
+  }
+  return (hash >>> 0).toString(36);
+};
+
+export async function checkMediaHealth(uid: string, notes: Note[]): Promise<MediaHealth> {
+  const idToTitles = new Map<string, string[]>();
+  for (const note of notes) {
+    for (const section of note.sections) {
+      for (const id of getMediaReferences(section.content)) {
+        const titles = idToTitles.get(id) || [];
+        if (!titles.includes(note.title) && titles.length < 3) titles.push(note.title);
+        idToTitles.set(id, titles);
+      }
+    }
+  }
+  const ids = [...idToTitles.keys()];
+  if (!ids.length) return { ready: 0, missing: [], pending: [], unverified: false, missingTitles: [] };
+  // Signature the cache on the exact reference set: a count alone collides
+  // between notes and would serve a stale verdict.
+  const signature = `${uid}|${ids.length}|${hashIds(ids)}`;
   if (healthCache && healthCache.uid === uid && healthCache.signature === signature && Date.now() - healthCache.at < 30000) {
     return healthCache.result;
   }
   const receipts = readReceipts(uid);
   const pending = pendingMediaUploads(uid);
-  const cloud = isCloudScope(uid) ? await listCloudMediaIds(uid).catch(() => new Set<string>()) : new Set<string>();
-  const missing: string[] = [];
-  for (const id of ids) {
-    if (receipts.has(id) || pending.includes(id) || cloud.has(id)) continue;
-    const local = await getLocalMediaBlob(id);
-    if (local) {
-      if (!isCloudScope(uid)) continue;
-      // Present locally but never uploaded: queue it now (this is the repair pass).
-      void uploadMedia(uid, id).catch(async () => { await stageOutbox(uid, 'media', id, { id }); await refreshMediaOutboxMeta(uid); });
-      continue;
-    }
-    missing.push(id);
+
+  // Two independent cloud checks: the storage listing and the media table. Only
+  // when at least one of them actually succeeded do we dare call an image lost.
+  let cloudChecked = false;
+  let cloud = new Set<string>();
+  if (isCloudScope(uid)) {
+    const listing = await listCloudMediaIds(uid).catch(() => ({ names: new Set<string>(), ok: false }));
+    if (listing.ok) { cloud = listing.names; cloudChecked = true; }
+    const rows = await mediaRowsFor(uid, ids);
+    if (rows) { for (const id of rows) cloud.add(id); cloudChecked = true; }
+  } else {
+    cloudChecked = true; // guest scope: local storage is the whole truth
   }
-  const result = { ready: ids.length - missing.length, missing, pending };
+
+  // Local presence is authoritative for this browser, so a third and final
+  // pass verifies anything the receipts/cloud could not vouch for. The verdict
+  // itself lives in mediaHealth.ts, where the "never cry missing without a real
+  // cloud answer" rule is unit-tested.
+  const classification = await classifyMediaReferences({
+    ids,
+    receipts,
+    pending,
+    cloud,
+    cloudChecked,
+    hasLocal: async id => Boolean(await getLocalMediaBlob(id)),
+  });
+  for (const id of classification.needsUpload) {
+    if (!isCloudScope(uid)) continue;
+    // Present locally but never uploaded: queue it now (this is the repair pass).
+    void uploadMedia(uid, id).catch(async () => { await stageOutbox(uid, 'media', id, { id }); await refreshMediaOutboxMeta(uid); });
+  }
+  const missing = classification.missing;
+  const missingTitles = [...new Set(missing.flatMap(id => idToTitles.get(id) || []))].slice(0, 3);
+  const result: MediaHealth = { ready: ids.length - missing.length, missing, pending, unverified: !cloudChecked, missingTitles };
   healthCache = { uid, signature, at: Date.now(), result };
   return result;
 }
@@ -741,6 +819,52 @@ export const subscribeFolders = (userId: string, callback: (folders: Folder[]) =
 
 
 /* ------------------------------------------------------------------ retry */
+
+/** Notes that were created or imported while local-only were historically kept
+ *  out of the cloud on purpose, so they could vanish from another device (or
+ *  after a cache clear) even though they were visible here. On every sign-in we
+ *  push any still-flagged note, folders first, so nothing stays stranded. */
+export async function pushFlaggedLocalNotes(uid: string): Promise<number> {
+  if (!isCloudScope(uid) || !currentUser || currentUser.uid !== uid) return 0;
+  const flagged = readNotes(uid).filter(note => (note.isImported || note.isLocalOnly) && !note.deletedAt);
+  if (!flagged.length) return 0;
+  const localFolders = readFolders(uid);
+  const byId = new Map(localFolders.map(folder => [folder.id, folder]));
+  const needed = new Map<string, Folder>();
+  for (const note of flagged) {
+    let cursor = note.folderId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      const folder = byId.get(cursor);
+      if (!folder) break;
+      // Already pushed folders are absent from the flagged set; pushing a
+      // known folder again is a harmless upsert, but skip it when possible.
+      needed.set(folder.id, folder);
+      cursor = folder.parentId || '';
+    }
+  }
+  for (const folder of [...needed.values()].sort((a, b) => (a.level || 1) - (b.level || 1))) {
+    try { await pushFolderRow(uid, folder); } catch { /* stays queued below */ }
+  }
+  let pushed = 0;
+  for (let index = 0; index < flagged.length; index += 6) {
+    await Promise.allSettled(flagged.slice(index, index + 6).map(async note => {
+      const clean: Note = { ...note, isLocalOnly: false, isImported: false };
+      try {
+        const prepared = await prepareNoteForCloud(uid, clean);
+        const remote = await pushNoteRow(uid, prepared);
+        if (currentUser?.uid === uid) upsertNote(uid, { ...clean, updatedAt: versionOf(remote) || clean.updatedAt });
+        pushed++;
+      } catch {
+        // Queue it: the note is still safe locally and retryAccountSync replays.
+        await stageOutbox(uid, 'notes', note.id, clean).catch(() => undefined);
+      }
+    }));
+  }
+  if (pushed) emitCloudChange(uid);
+  return pushed;
+}
 
 export async function retryAccountSync(uid: string): Promise<void> {
   if (!isCloudScope(uid)) { setCloudWarning(null); return; }

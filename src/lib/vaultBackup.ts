@@ -1,7 +1,7 @@
 import type { Note, Folder } from './vaultTypes';
 import { getMediaReferences } from './mediaPromotion';
 import { dataUrlToBlob } from '../utils/mediaStore';
-export interface VaultBackup { format: 'uninote-vault'; version: 2; exportedAt: number; notes: Note[]; folders: Folder[]; media: Record<string, string> }
+export interface VaultBackup { format: 'uninote-vault'; version: 2; exportedAt: number; notes: Note[]; folders: Folder[]; media: Record<string, string>; missingMedia?: string[] }
 export interface ImportPlan { notes: Note[]; folders: Folder[]; media: Record<string, string> }
 const object = (value: any) => value && typeof value === 'object' && !Array.isArray(value);
 const string = (value: any, fallback: string) => typeof value === 'string' ? value : fallback;
@@ -79,16 +79,35 @@ export function planVaultImport(input: unknown, destination: string, makeId: () 
   });
   return { notes: importedNotes, folders: importedFolders, media };
 }
-export async function createVaultBackup(notes: Note[], folders: Folder[], readBlob: (id: string) => Promise<Blob | null>): Promise<VaultBackup> {
+export async function createVaultBackup(
+  notes: Note[],
+  folders: Folder[],
+  readBlob: (id: string) => Promise<Blob | null>,
+  options: { allowMissing?: boolean } = {},
+): Promise<VaultBackup> {
   const media: Record<string, string> = {};
+  const missingMedia: string[] = [];
   let bytes = new TextEncoder().encode(JSON.stringify({ notes, folders })).length;
   for (const id of new Set(notes.flatMap(note => note.sections.flatMap(section => getMediaReferences(section.content))))) {
-    const blob = await readBlob(id); if (!blob) throw new Error(`Cannot export missing image ${id}; restore it before backing up.`);
+    const blob = await readBlob(id);
+    if (!blob) {
+      // A single dead reference must not make the whole vault unexportable, but
+      // silently dropping it would produce a backup that looks complete when it
+      // is not. Default behaviour stays strict; callers may opt in to a partial
+      // export and surface exactly which images were left out.
+      if (!options.allowMissing) throw new Error(`Cannot export missing image ${id}; restore it before backing up.`);
+      missingMedia.push(id);
+      continue;
+    }
     bytes += Math.ceil(blob.size / 3) * 4 + id.length + blob.type.length + 64;
     if (bytes > 50 * 1024 * 1024 - 1024) throw new Error('Portable backup exceeds 50 MB. Export fewer notes or individual sections instead.');
     media[id] = await blobDataUrl(blob);
   }
-  return { format: 'uninote-vault', version: 2, exportedAt: Date.now(), notes: structuredClone(notes), folders: structuredClone(folders), media };
+  return {
+    format: 'uninote-vault', version: 2, exportedAt: Date.now(),
+    notes: structuredClone(notes), folders: structuredClone(folders), media,
+    ...(missingMedia.length ? { missingMedia } : {}),
+  };
 }
 export async function blobDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer()); let binary = '';
@@ -101,4 +120,86 @@ export function backupMarkdown(backup: VaultBackup): string {
 export function downloadFile(content: string, filename: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type })); const link = document.createElement('a');
   link.href = url; link.download = filename.replace(/[\\/:*?"<>|]/g, '_'); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ------------------------------------------------------------------ import */
+
+export interface ImportCommitInput {
+  plan: ImportPlan;
+  existingFolders: Folder[];
+  existingNotes: Note[];
+  /** Folder the reader is currently inside; imported items are placed there. */
+  destinationId?: string | null;
+  now?: number;
+}
+
+export interface ImportCommit {
+  folders: Folder[];
+  notes: Note[];
+  /** Folder the imported notes ended up in, so the UI can navigate there. */
+  destinationId: string | null;
+}
+
+/**
+ * Merge an import plan into the vault.
+ *
+ * Importing used to be ambiguous: notes carrying their own folder ids landed in
+ * freshly remapped folders while the folder the reader had created and opened
+ * stayed empty, and notes whose folder was not part of the backup could end up
+ * unreachable. Here the destination folder the reader is inside always wins:
+ * top-level imported folders are nested under it, notes with an unknown folder
+ * go into it, and every returned note is guaranteed to point at a folder that
+ * exists in the returned folder list.
+ */
+export function commitVaultImport({ plan, existingFolders, existingNotes, destinationId, now = Date.now() }: ImportCommitInput): ImportCommit {
+  const known = new Set(existingFolders.map(folder => folder.id));
+  const destination = destinationId && known.has(destinationId) ? destinationId : null;
+
+  const folders: Folder[] = plan.folders.map(folder => ({
+    id: folder.id,
+    name: folder.name,
+    parentId: folder.parentId && plan.folders.some(candidate => candidate.id === folder.parentId)
+      ? folder.parentId
+      : (destination ?? (folder.parentId && known.has(folder.parentId) ? folder.parentId : null)),
+    level: 0,
+    createdAt: folder.createdAt ?? now,
+    updatedAt: folder.updatedAt ?? folder.createdAt ?? now,
+  }));
+
+  // Levels drive indentation and folder limits: recompute them from the merged
+  // tree instead of trusting numbers from another vault.
+  const levelOf = new Map<string, number>(existingFolders.map(folder => [folder.id, folder.level || 0]));
+  const pending = new Map(folders.map(folder => [folder.id, folder]));
+  for (let pass = 0; pass < 60 && pending.size; pass += 1) {
+    for (const [id, folder] of [...pending]) {
+      if (folder.parentId && pending.has(folder.parentId)) continue;
+      const parentLevel = folder.parentId ? levelOf.get(folder.parentId) : undefined;
+      folder.level = folder.parentId ? (parentLevel ?? 0) + 1 : 0;
+      levelOf.set(id, folder.level);
+      pending.delete(id);
+    }
+    if (pending.size === 0) break;
+  }
+  for (const folder of pending.values()) { folder.parentId = destination; folder.level = destination ? (levelOf.get(destination) ?? 0) + 1 : 0; levelOf.set(folder.id, folder.level); }
+
+  const mergedFolders = [...existingFolders, ...folders];
+  const folderIds = new Set(mergedFolders.map(folder => folder.id));
+  const fallbackRoot = mergedFolders.find(folder => !folder.parentId)?.id ?? null;
+
+  let notesFolder = destination ?? fallbackRoot;
+  const planNotes = plan.notes.map(note => ({ ...note }));
+  const needsFallback = planNotes.some(note => !note.folderId || !folderIds.has(note.folderId));
+  if (!notesFolder && needsFallback) {
+    const created: Folder = { id: `folder_${Math.random().toString(36).slice(2)}_${now}`, name: 'Imported Notes', parentId: null, level: 0, createdAt: now, updatedAt: now };
+    mergedFolders.push(created);
+    folderIds.add(created.id);
+    notesFolder = created.id;
+  }
+
+  for (const note of planNotes) {
+    if (!note.folderId || !folderIds.has(note.folderId)) note.folderId = notesFolder || destination || '';
+    note.updatedAt = note.updatedAt ?? now;
+  }
+
+  return { folders: mergedFolders, notes: [...planNotes, ...existingNotes], destinationId: notesFolder };
 }

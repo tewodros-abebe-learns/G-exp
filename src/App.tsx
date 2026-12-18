@@ -1,10 +1,10 @@
 import { katex, renderNoteMath } from './lib/math';
 import { highlightSearch } from './lib/searchHighlight';
-import { planVaultImport, createVaultBackup, backupMarkdown, downloadFile } from './lib/vaultBackup';
+import { planVaultImport, commitVaultImport, createVaultBackup, backupMarkdown, downloadFile } from './lib/vaultBackup';
 import { READING_FONTS, normalizeReadingFont, readingFontStack } from './lib/readingFonts';
 import { backupHtml } from './lib/htmlExport';
 import { getPwaState, subscribePwa, installPwa, applyPwaUpdate } from './lib/pwa';
-import { getMediaReferences } from './lib/mediaPromotion';
+import { getMediaReferences, rewriteMediaReferences } from './lib/mediaPromotion';
 import { listTrash, addToTrash, removeFromTrash, takeFromTrash, type TrashEntry } from './lib/trash';
 import { authTransitionGuard } from './lib/cloudSync';
 import { getCloudWarning, subscribeCloudStatus, setCloudWarning } from './lib/cloudStatus';
@@ -26,7 +26,7 @@ import {
 import { canMoveFolder, getFolderAncestors, collectFolderIds } from './lib/folderGraph';
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, ChangeEvent, ClipboardEvent } from 'react';
 import {
-  getAuthUser, observeAuth, logout, retryAccountSync, setActiveAccount, subscribeCloudChanges, pullVault,
+  getAuthUser, observeAuth, logout, retryAccountSync, pushFlaggedLocalNotes, setActiveAccount, subscribeCloudChanges, pullVault,
   createFolder, renameFolder, deleteFolderRecursive, getAllFolders, moveFolder, Folder,
   getAllNotes, createNote, updateNote, deleteNote, Note, NoteSection,
   uploadImageFile, saveNoteDirect, saveFolderDirect, registerUserDoc, getTimestampMs, saveVaultMediaToCloud, checkMediaHealth, fetchVaultMediaFromCloud, pendingMediaUploads, restoreDeletedNote,
@@ -321,8 +321,18 @@ export default function App() {
       // large vault download the whole media library at once.
       void checkMediaHealth(uid, allNotes).then(health => {
         if (!isCurrent()) return;
-        if (health.missing.length) setCloudWarning(`${health.missing.length} image(s) in your notes could not be found in this browser or in your cloud backup. The notes and their layout are intact; re-insert those images to restore them.`);
-        else if (health.pending.length) setCloudWarning(`${health.pending.length} image upload(s) are still pending. Use Retry cloud sync when connected.`);
+        if (health.missing.length) {
+          const where = health.missingTitles.length ? ` (${health.missingTitles.map(title => `“${title}”`).join(', ')}${health.missingTitles.length >= 3 ? ', …' : ''})` : '';
+          setCloudWarning(`${health.missing.length} image(s)${where} could not be found in this browser or in your cloud vault. The note text is intact — re-insert those images to restore them.`);
+        } else if (health.pending.length) {
+          setCloudWarning(`${health.pending.length} image upload(s) are still pending. Use Retry cloud sync when connected.`);
+        } else if (health.unverified) {
+          // The cloud could not be checked (offline or restricted): say nothing
+          // rather than claim an image is missing.
+          setCloudWarning(null);
+        } else {
+          setCloudWarning(null);
+        }
       }).catch(() => undefined);
       // Refresh a stale cached deep link only after flushing any intervening edit.
       const open = selectedNoteRef.current;
@@ -634,6 +644,10 @@ export default function App() {
           await retryAccountSync(currentUser.uid);
           if (!valid()) return;
           await migrateGuestDataToUser(currentUser.uid, loadGuestFolders(), loadGuestNotes(), currentUser.email, currentUser.displayName);
+          // Imports kept "local only" by earlier builds must not stay stranded:
+          // push them so they survive a sign-out, a reload or another device.
+          await pushFlaggedLocalNotes(currentUser.uid).catch(() => 0);
+          if (!valid()) return;
         } catch (err) {
           if (valid()) setCloudWarning('Some cloud changes are pending. Local account data is retained; Retry cloud sync after checking connectivity and rules.');
         }
@@ -695,7 +709,9 @@ export default function App() {
       return map[key];
     };
     const claim = (kind: string, id: string) => { const claims = readClaims(); if (!claims[`${kind}:${id}`]) writeLocalValue('uninote_guest_claims', JSON.stringify({ ...claims, [`${kind}:${id}`]: uid })); };
-    const notes = guestNotes.filter(n => !n.isImported && (!n.id.startsWith('demo_') || isDemoNoteModified(n)) && !readClaims()[`notes:${n.id}`]);
+    // Imported guest notes are the user's own content: migrate them too, so an
+    // import never disappears the moment the reader signs in.
+    const notes = guestNotes.filter(n => (!n.id.startsWith('demo_') || isDemoNoteModified(n)) && !readClaims()[`notes:${n.id}`]);
     const neededFolders = new Set<string>();
     for (const note of notes) { let id = note.folderId; const seen = new Set<string>(); while (id && !seen.has(id)) { seen.add(id); neededFolders.add(id); id = guestFolders.find(f => f.id === id)?.parentId || ''; } }
     const folders = guestFolders.filter(f => neededFolders.has(f.id) || (!f.id.startsWith('demo_') || isDemoFolderModified(f)) && !readClaims()[`folders:${f.id}`]);
@@ -742,7 +758,14 @@ export default function App() {
   const handleSignOut = async () => {
     editorFlushRef.current?.();
     try {
-      if (user) await retryAccountSync(user.uid).catch(() => undefined);
+      // Flush the editor, then the IndexedDB write queue, before the session
+      // goes away: a queued save that never reaches disk is a lost note.
+      await flushVaultWrites().catch(() => undefined);
+      if (user) {
+        await pushFlaggedLocalNotes(user.uid).catch(() => 0);
+        await retryAccountSync(user.uid).catch(() => undefined);
+        await flushVaultWrites().catch(() => undefined);
+      }
       await logout();
     } catch { setError('Sign-out failed. You are still signed in; please retry.'); }
   };
@@ -1340,8 +1363,9 @@ export default function App() {
       : [updatedNote, ...currentLocal];
     const locallySaved = saveGuestNotes(updatedLocal, activeUid);
 
-    // If working in guest mode or if this note is imported (not yet explicitly kept to cloud account), keep local
-    if (!user || updatedNote.isImported) {
+    // Guest edits stay in this browser. A signed-in import is a normal note of
+    // the account, so it syncs like any other (that is what makes it persist).
+    if (!user) {
       setSyncStatus(locallySaved ? 'local' : 'error');
       return;
     }
@@ -1405,29 +1429,86 @@ export default function App() {
       const raw = await file.text();
       const parsed = /\.json$/i.test(file.name) ? JSON.parse(raw) : { title: file.name.replace(/\.[^.]+$/, ''), content: raw };
       const existingFolders = loadGuestFolders(uid);
+      // The reader's current folder is the destination: everything imported
+      // lands inside it instead of wandering off into remapped folders.
       const destination = currentParentId || existingFolders.find(folder => !folder.parentId)?.id || `folder_${crypto.randomUUID()}`;
       const plan = planVaultImport(parsed, destination);
       const mediaMap = new Map<string, string>();
-      for (const [id, value] of Object.entries(plan.media)) mediaMap.set(id, await registerLocalImage(value, id));
-      let missingImages = 0;
-      for (const note of plan.notes) for (const section of note.sections) {
-        section.content = section.content.replace(/(^|[\s(])(media_[a-zA-Z0-9._-]+)(?=[\s)"']|$)/gm, (_, prefix, id) => prefix + (mediaMap.get(id) || id));
-        section.content = await sanitizeContentImages(section.content);
-        for (const id of getMediaReferences(section.content)) if (!(await getLocalMediaBlob(id))) missingImages++;
+      for (const [id, value] of Object.entries(plan.media)) {
+        try { mediaMap.set(id, await registerLocalImage(value, id)); }
+        catch { /* keep the reference; the repair pass below retries it */ }
       }
+      const unresolved = new Set<string>();
+      for (const note of plan.notes) for (const section of note.sections) {
+        section.content = rewriteMediaReferences(section.content, mediaMap);
+        section.content = await sanitizeContentImages(section.content);
+        for (const id of getMediaReferences(section.content)) {
+          if (!(await getLocalMediaBlob(id))) unresolved.add(id);
+        }
+      }
+      // Writing an image blob is asynchronous, so a reference can look absent
+      // for a few milliseconds. Retry instead of telling the reader it is lost.
+      for (let attempt = 0; attempt < 3 && unresolved.size; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        for (const id of [...unresolved]) {
+          let mapped = mediaMap.get(id) || id;
+          const source = mediaMap.has(id) ? null : plan.media[id];
+          if (source) {
+            try { mapped = await registerLocalImage(source, id); mediaMap.set(id, mapped); } catch { mapped = id; }
+          }
+          if (await getLocalMediaBlob(mapped)) {
+            unresolved.delete(id);
+            if (mapped !== id) {
+              const fix = new Map([[id, mapped]]);
+              for (const note of plan.notes) for (const section of note.sections) section.content = rewriteMediaReferences(section.content, fix);
+            }
+          }
+        }
+      }
+      const missingImages = unresolved.size;
       if ((uid || null) !== accountUidRef.current) return;
       // Re-read after async media work so intervening edits are never overwritten.
-      const folders = loadGuestFolders(uid);
-      if (plan.notes.some(note => note.folderId === destination) && !folders.some(folder => folder.id === destination)) plan.folders.unshift({ id: destination, name: 'Imported Notes', parentId: null, level: 0, createdAt: Date.now() });
-      const nextFolders = [...folders, ...plan.folders];
-      const nextNotes = [...plan.notes, ...loadGuestNotes(uid)];
-      const folderSaved = saveGuestFolders(nextFolders, uid); const notesSaved = saveGuestNotes(nextNotes, uid);
-      setAllFolders(nextFolders); setAllVaultNotes(nextNotes);
+      const commit = commitVaultImport({
+        plan,
+        existingFolders: loadGuestFolders(uid),
+        existingNotes: loadGuestNotes(uid),
+        destinationId: currentParentId || null,
+      });
+      // Signed-in imports are kept immediately: leaving them "local only" made
+      // them vanish on another device and after signing out and back in.
+      const nextNotes = uid ? commit.notes.map(n => n.isImported ? { ...n, isImported: false, isLocalOnly: false } : n) : commit.notes;
+      const folderSaved = saveGuestFolders(commit.folders, uid);
+      const notesSaved = saveGuestNotes(nextNotes, uid);
+      setAllFolders(commit.folders); setAllVaultNotes(nextNotes);
       if (missingImages) setImportWarning(`${missingImages} image reference(s) have no local Blob or archived image. Note text is retained; restore those images before exporting a complete backup.`);
       else setImportWarning(null);
-      if (plan.notes[0]) { addToRecentNotes(plan.notes[0].id); handleSelectNote(plan.notes[0], 0, 0); }
+      // Land on the folder that now holds the import so the result is visible.
+      if (commit.destinationId) {
+        setCurrentParentId(commit.destinationId);
+        parentIdRef.current = commit.destinationId;
+        try { localStorage.setItem('uninote_current_folder_id', commit.destinationId); } catch {}
+      }
+      setSelectedNote(null); selectedNoteRef.current = null; setIsEditingNote(false);
       setSyncStatus(folderSaved && notesSaved ? 'local' : 'error');
-      showToast(`Imported ${plan.notes.length} note(s) and ${plan.folders.length} folder(s). Imports remain local until explicitly kept.`, 'success');
+      showToast(
+        `Imported ${plan.notes.length} note(s) and ${plan.folders.length} folder(s)${uid ? ' into your account' : ''}.`
+        + (missingImages ? ` ${missingImages} image reference(s) could not be restored.` : ''),
+        missingImages ? 'info' : 'success',
+      );
+      if (uid) {
+        // Push in the background: notes are already safe locally, and every
+        // failure is queued by the sync layer for the next retry.
+        void (async () => {
+          const importedFolders = commit.folders.filter(folder => !existingFolders.some(existing => existing.id === folder.id));
+          for (const folder of [...importedFolders].sort((a, b) => (a.level || 0) - (b.level || 0))) {
+            try { await saveFolderDirect(uid, folder); } catch { /* queued */ }
+          }
+          const importedNotes = nextNotes.filter(note => !note.isImported && plan.notes.some(planned => planned.id === note.id));
+          for (let index = 0; index < importedNotes.length; index += 6) {
+            await Promise.allSettled(importedNotes.slice(index, index + 6).map(note => saveNoteDirect(uid, note)));
+          }
+        })().catch(() => undefined);
+      }
     } catch (err: any) { if ((uid || null) === accountUidRef.current) showToast(`Failed to import file: ${err.message}`, 'error'); }
   };
 
@@ -1632,6 +1713,7 @@ export default function App() {
             {importWarning && <div role="alert" className="my-3 p-3 rounded-xl border border-amber-500 text-sm">{importWarning}<button className="ml-3 underline" onClick={() => setImportWarning(null)}>Dismiss</button></div>}
             {cloudWarning && user && <div role="alert" className="my-3 p-4 rounded-xl bg-amber-500/15 border border-amber-500 text-text text-sm">
               {cloudWarning} <button className="ml-3 underline" onClick={() => { void handleSyncLocalToCloud(); }}>Retry cloud sync</button>
+              <button className="ml-3 underline opacity-70" onClick={() => setCloudWarning(null)}>Dismiss</button>
               {readLocalValue(`uninote_conflicts_${user.uid}`) && <button className="ml-3 underline" onClick={() => {
                 const url = URL.createObjectURL(new Blob([readLocalValue(`uninote_conflicts_${user.uid}`) || '[]'], { type: 'application/json' }));
                 const link = document.createElement('a'); link.href = url; link.download = 'uninote-conflict-backup.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
