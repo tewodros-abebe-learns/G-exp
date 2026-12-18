@@ -458,9 +458,11 @@ ev("a .btn with the hidden attribute never renders", () => W(`(function(){
   probe.remove();
   return d === 'none';
 })()`));
-ev("the provider-disabled error reads as plain words, not raw JSON", () => W(`(function(){
+/* Owner rule: no setup explainer or developer jargon in the UI copy. */
+ev("the provider-disabled error reads as plain words, not raw JSON or a setup guide", () => W(`(function(){
   var m = friendlyAuthError({ message: 'Unsupported provider: provider is not enabled' });
-  return m.indexOf('{') < 0 && /CLOUD.md/.test(m) && /Email/.test(m);
+  return m.indexOf('{') < 0 && m.indexOf('CLOUD.md') < 0 && m.indexOf('Supabase') < 0
+    && /email and password/.test(m);
 })()`));
 ev("the synced pill drops the long email on a phone footer", () => W(`(function(){
   var orig = cloudNarrow;                       /* force the narrow branch */

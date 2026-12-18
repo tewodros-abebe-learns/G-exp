@@ -558,6 +558,38 @@ $$\vec{F}=m\vec{a}$$
     </button>
   </div>
 
+  <div class="read-edit" id="read-edit" hidden>
+    <div class="re-toolbar" role="toolbar" aria-label="Editing tools">
+      <button class="re-btn icon" id="re-undo" type="button" aria-label="Undo"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="re-btn icon" id="re-redo" type="button" aria-label="Redo"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h3"/></svg></button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn" id="re-s" type="button" aria-label="Small text">S</button>
+      <button class="re-btn" id="re-m" type="button" aria-label="Medium text">M</button>
+      <button class="re-btn" id="re-l" type="button" aria-label="Large text">L</button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn icon" id="re-left" type="button" aria-label="Align left"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button>
+      <button class="re-btn icon" id="re-center" type="button" aria-label="Align center"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
+      <button class="re-btn icon" id="re-right" type="button" aria-label="Align right"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn" id="re-underline" type="button" aria-label="Underline"><span style="text-decoration:underline">U</span></button>
+      <button class="re-btn icon" id="re-highlight" type="button" aria-label="Highlight"><svg class="icon" viewBox="0 0 24 24"><path d="m5 19 3-1 10-10-2-2L6 16z"/><path d="M4 21h6"/></svg></button>
+      <button class="re-btn" id="re-math" type="button" aria-label="Formula">&pi;</button>
+      <button class="re-btn icon" id="re-image" type="button" aria-label="Image"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 18 5-5 3 3 3-3 3 3"/></svg></button>
+      <button class="re-btn icon" id="re-youtube" type="button" aria-label="YouTube"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="m11 9.5 4 2.5-4 2.5z"/></svg></button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn" id="re-raw" type="button" aria-pressed="true">Raw Markdown</button>
+      <button class="re-btn primary" id="re-save" type="button">Save</button>
+    </div>
+    <div class="re-urlrow" id="re-urlrow" hidden>
+      <input type="url" id="re-url" autocomplete="off" spellcheck="false" aria-label="YouTube link">
+      <button class="re-btn" id="re-url-ok" type="button">Insert</button>
+      <button class="re-btn" id="re-url-cancel" type="button">Cancel</button>
+    </div>
+    <textarea class="re-input" id="re-input" spellcheck="false" aria-label="Note markdown"></textarea>
+    <div class="read-page re-preview" id="re-preview" hidden></div>
+    <input type="file" id="re-file" accept="image/*" hidden aria-label="Choose an image to insert">
+  </div>
+
   <div class="read-prefs" id="read-prefs" hidden>
     <div class="pf-label">Theme</div>
     <div class="pf-cards" id="pf-themes" role="radiogroup" aria-label="Reading theme"></div>
@@ -578,6 +610,26 @@ $$\vec{F}=m\vec{a}$$
       <label for="pf-width">Measure</label>
       <input type="range" id="pf-width" min="460" max="1040" step="20">
       <span class="pf-val" id="pf-width-val">720px</span>
+    </div>
+    <div class="pf-slider">
+      <label for="pf-zoom">Zoom level</label>
+      <input type="range" id="pf-zoom" min="70" max="160" step="5">
+      <span class="pf-val" id="pf-zoom-val">100%</span>
+    </div>
+    <div class="pf-usage" aria-label="Storage used on this device">
+      <div class="pf-uhead"><span>Storage on this device</span><span class="pf-uval" id="pf-usage-val">0 KB / 5 MB</span></div>
+      <div class="pf-ubar"><i id="pf-usage-bar"></i></div>
+    </div>
+    <div class="pf-actions">
+      <button class="pf-btn" id="pf-fullscreen" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Toggle fullscreen
+      </button>
+      <button class="pf-btn primary" id="pf-vault" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>Vault export (.json)
+      </button>
+      <button class="pf-btn" id="pf-md" type="button">This note (.md)</button>
+      <button class="pf-btn" id="pf-json" type="button">This note (.json)</button>
+      <button class="pf-btn" id="pf-desk" type="button">Full edit in the design studio</button>
     </div>
   </div>
 
@@ -626,8 +678,7 @@ $$\vec{F}=m\vec{a}$$
 
     <div id="cloud-signedout">
       <p class="cloud-lede">Sign in and your notes, images and links follow you to any
-        device. There is no server of ours — your data lives in your own Supabase project,
-        and the app keeps working with no connection at all.</p>
+        device. The app keeps working with no connection at all.</p>
       <label class="cloud-field"><span>Email</span>
         <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" aria-label="Email address">
       </label>
@@ -641,7 +692,6 @@ $$\vec{F}=m\vec{a}$$
         <button type="button" class="btn small primary" id="cloud-signin">Sign in</button>
       </div>
       <button type="button" class="btn small cloud-google" id="cloud-google" hidden>Continue with Google</button>
-      <p class="cloud-lede" id="cloud-google-note" style="margin-top:10px" hidden></p>
     </div>
 
     <div id="cloud-signedin" hidden>

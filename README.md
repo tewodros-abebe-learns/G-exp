@@ -29,15 +29,26 @@ Everything is stored **in your browser** (synchronous `localStorage`, plus Index
 Two things came over from [Uni.note](https://github.com/tewodros-abebe-learns/Uni-note) and were rebuilt
 inside this app's zero-build, Supabase-backed architecture — no React, no second backend, no build step:
 
-- **A Home page.** The app now lands on Home: a hero card, a search box (press `/` to jump into it),
-  **Recent notes** rows and **Folders** rows. Open a note, open it straight into Read, rename or delete it,
-  or create a folder and filter the list to it. *Open editor* (or the home icon in the top bar, or `#editor`
-  in the URL) drops you at the desk.
+- **A Home page — and always the landing page.** Opening the URL shows Home: a hero card, a search box
+  (press `/` to jump into it), **Recent notes** rows and **Folders** rows. No stored preference can pin the
+  boot screen anywhere else; only an explicit `#editor` (or `#desk`) hash opens the studio directly.
+  Each note row's **⋯** menu offers **Open** (the reading view), **Full edit** (the design studio), rename
+  and delete; folders can be created, renamed, filtered and deleted.
 - **A Read button, immediately left of Share.** It opens the note as a distraction-free page with its own
   **Preferences**: three themes (Light, Dark, and Full Dark for OLED screens), five reading faces
-  (Google Sans, Source Serif, Lora, Lexend, JetBrains Mono — all bundled, so they work offline), and
-  Font size / Weight / Measure sliders. Serif faces get looser leading, exactly as Uni.note does.
-  Preferences are remembered on the device and apply to every note.
+  (Google Sans, Source Serif, Lora, Lexend, JetBrains Mono — all bundled, so they work offline) shown as
+  Uni.note-style cards with the *quick brown fox* sample and a one-line description, plus Font size /
+  Weight / Measure / **Zoom level** sliders, a **storage meter** for this device, **Toggle fullscreen**,
+  **Vault export (.json)**, **This note (.md)** and **This note (.json)**. Serif faces get looser leading,
+  exactly as Uni.note does. Preferences are remembered on the device and apply to every note.
+- **Editing without leaving Read.** *Edit* in the reading top bar (or **⋯ → Open** then *Edit*) swaps the
+  page for Uni.note's writing surface: undo / redo, **S M L** type sizes, left / centre / right alignment,
+  underline, highlight, a `π` formula wrapper, an image picker, a YouTube link row, a **Raw Markdown ⇄
+  preview** toggle and **Save**. Images go through the desk's own storage pipeline (downscaled, stored,
+  replaced by a short `gnote-img:` tag), and Save writes through the desk's textarea and `saveNotesStore()`,
+  so multi-tab merging, history and the cloud push behave exactly as they do at the desk. Back and `Esc`
+  leave the editor first and the reading view second; **Full edit in the design studio** (preferences panel)
+  or **⋯ → Full edit** (Home) is the only door to the full desk.
 - **`@@align:size@@` media directives.** Put `@@center:large@@` after an image or a YouTube link and the
   reading view honours it: `left|center|right` and `small|medium|large|full` = 35 / 65 / 85 / 100 % of the
   measure. Unrecognised markers are cleaned out of the text instead of being shown.
@@ -50,8 +61,9 @@ Two deliberate differences, both to protect what already worked:
 2. **Folders live in the browser, per signed-in account.** Notes and images remain the cloud-synced data;
    folder grouping is device metadata, namespaced by account so switching accounts never mixes them.
 
-Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**49 checks**), which runs next to the two
-existing suites — all three must end `CLEAN` before a deploy.
+Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**49 checks**) and
+`tools/tests/test_uniparity_jsdom.mjs` (**28 checks** for the inline editor, the preference-panel features
+and the landing rule), which run next to the other suites — all of them must end `CLEAN` before a deploy.
 
 ## Cloud sync (optional) — **Cloud** button, top bar
 
@@ -122,6 +134,15 @@ every field is named by a real `<label>` or `aria-label` instead, status reads `
 `Offline`, and no control carries a tooltip that merely repeats its accessible name. `test_polish_jsdom.mjs`
 asserts the copy stays gone and that nothing lost its accessible name in the process.
 
+Developer jargon is gone from the reader's side too: the *"Continue with Google is not switched on yet …
+CLOUD.md §4"* explainer, the *"open the Supabase dashboard and press Resume"* instruction, the
+*"your data lives in your own Supabase project"* architecture note and the *"check that the vendor/ folder
+is deployed beside index.html"* failure message. Each now reads as plain words — `Google sign-in is not
+available here. Use your email and password.`, `Cloud storage is paused — your work stays safe in this
+browser`, `Part of the app did not load. Refresh the page` — with the technical detail kept in the console
+and in this file. Gates in `test_uniparity_jsdom.mjs` and `test_cloud_local.mjs` fail if any of those
+sentences comes back.
+
 ## Downloading the PDF
 
 **Export** (the button above the preview) → destination **Save as PDF**, paper **A4 or US Letter to match Layout**, **Margins: None**, **Scale: 100%**, **Background graphics ON**, **Headers/footers OFF**.
@@ -152,8 +173,8 @@ The deployed files are generated from the single canonical `index.html` by **`to
 **To ship an update:**
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
-2. Run the two no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks) and `node test_unimerge_jsdom.mjs` (49 checks) and `node test_polish_jsdom.mjs` (24 checks). All four must end `CLEAN`.
+2. Run the no-browser suites — they are the regression gate:
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (49 checks), `node test_polish_jsdom.mjs` (24 checks) and `node test_uniparity_jsdom.mjs` (28 checks). All five must end `CLEAN`.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync these notes to your other devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
@@ -187,7 +208,7 @@ Two origin-related notes:
 - `deploy/` — the generated online build (regenerate with `tools/build_online.py`; don't hand-edit). Publish it with `vercel deploy --prod` or a dashboard drag-and-drop.
 - `tools/build_online.py` — turns `index.html` into `deploy/` and prints a SHA-1 manifest.
 - `tools/tests/` — Playwright suites: `test_final_audit_a.py` (multi-page, multi-image, feature-collision, hostile-content), `test_final_audit_b.py` (preference matrix, import/export edges, per-note isolation, responsive 320→1500px, storage-blocked boot), plus the persistence/undo/notes/dark/images, flow-modes/UI, new-features, and deploy-build regressions. Serve the folder over `python3 -m http.server 8000` (deploy on `:8010`) and run them from `tools/tests/`.
-  Two suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
+  Five suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
   - `test_features_jsdom.mjs` — **48 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify, the multi-tab merge rules, settings, flush, and that a pasted **YouTube URL becomes a safe link** (never an iframe).
   - `test_unimerge_jsdom.mjs` — **49 checks** on the Uni.note merge: Read sits left of Share, the reading
     preferences (themes, five faces, size/weight/measure) apply and persist, legacy theme and font ids map,
@@ -199,6 +220,13 @@ Two origin-related notes:
     `--sheet-bg` / `--sheet-ink`, hex fields that refuse and flag a half-typed code without committing it
     or losing it to a re-sync, and the declutter (no placeholders, no hint copy, every control still has an
     accessible name).
+  - `test_uniparity_jsdom.mjs` — **28 checks** on Uni.note parity inside Read: the URL always lands on Home
+    and no stored view preference survives, the inline editor opens with the note's text, Save commits to
+    both the note and the desk, undo/redo walk the history, underline / highlight / `π` wrap the selection,
+    S-M-L and the three alignments apply and persist, the YouTube row rejects non-YouTube URLs, Raw Markdown
+    toggles to a real rendered preview, zoom is clamped and applied, the storage meter moves with the data,
+    the vault export contains every note and folder, both per-note exports fire, and the cleaned-up copy
+    stays clean.
   - `test_cloud_local.mjs` — **63 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
 
   Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.

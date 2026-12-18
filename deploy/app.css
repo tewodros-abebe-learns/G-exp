@@ -483,6 +483,37 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .md-media[data-size="full"] img,.md-media[data-size="full"] .yt-card,.md-media[data-size="full"] a{width:100%}
 .read-empty{padding:40px 20px;text-align:center;color:var(--rd-mut);font-size:14px;line-height:1.7}
 
+/* ---------- Uni.note-style inline editor, inside the reading view ---------- */
+.read-edit{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+.re-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:7px 9px;border-bottom:1px solid var(--rd-line);background:var(--rd-card)}
+.re-btn{border:1px solid transparent;background:transparent;color:var(--rd-soft);border-radius:9px;min-width:30px;height:30px;
+  padding:0 9px;font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.re-btn:hover{background:var(--rd-line);color:var(--rd-ink)}
+.re-btn[aria-pressed="true"]{background:var(--rd-accent);border-color:var(--rd-accent);color:#171310}
+.re-btn.primary{background:var(--rd-accent);border-color:var(--rd-accent);color:#171310;margin-left:auto}
+.re-btn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.re-sep{width:1px;height:18px;background:var(--rd-line);margin:0 3px}
+.re-urlrow{display:flex;gap:6px;padding:7px 9px;border-bottom:1px solid var(--rd-line);background:var(--rd-card)}
+.re-urlrow input{flex:1;min-width:0;border:1px solid var(--rd-line);border-radius:9px;background:var(--rd-bg);color:var(--rd-ink);
+  font:inherit;font-size:12.5px;padding:7px 9px;outline:none}
+.re-input{flex:1 1 auto;min-height:0;width:100%;box-sizing:border-box;border:0;outline:none;resize:none;
+  background:var(--rd-bg);color:var(--rd-ink);padding:20px 18px 90px;line-height:1.75;
+  font-family:var(--rd-font,var(--rf-serif));font-size:var(--re-size,18px)}
+.re-preview{flex:1 1 auto;overflow-y:auto}
+.pf-usage{border:1px solid var(--rd-line);border-radius:12px;padding:10px 12px;margin-top:14px;background:var(--rd-bg)}
+.pf-uhead{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;font-weight:800;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--rd-mut)}
+.pf-uval{color:var(--rd-accent);letter-spacing:0;text-transform:none;font-size:11px;font-weight:700}
+.pf-ubar{height:4px;border-radius:99px;background:var(--rd-line);margin-top:8px;overflow:hidden}
+.pf-ubar i{display:block;height:100%;width:0;background:var(--rd-accent)}
+.pf-actions{display:grid;gap:8px;margin-top:12px}
+.pf-btn{border:1px solid var(--rd-line);border-radius:12px;background:var(--rd-bg);color:var(--rd-ink);padding:11px 12px;
+  font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.pf-btn:hover{border-color:var(--rd-accent);color:var(--rd-accent)}
+.pf-btn.primary{background:var(--rd-accent);border-color:var(--rd-accent);color:#171310}
+.pf-btn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
 /* ---------- Folder dialog ---------- */
 dialog#folderdlg::backdrop{background:rgba(43,32,14,.42);backdrop-filter:blur(2px)}
 dialog#folderdlg{border:1px solid var(--line-strong);border-radius:16px;padding:0;background:var(--panel);

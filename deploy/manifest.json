@@ -1,27 +1,27 @@
 {
   "app-1.js": {
-    "bytes": 62830,
-    "sha1": "f53515e400114f9f4356123f178ab2764dc5e3c9"
+    "bytes": 65750,
+    "sha1": "c2726846ba77ae2714ed8b194233cbeb76c1e860"
   },
   "app-2.js": {
-    "bytes": 62841,
-    "sha1": "d98cb7436bda83a90b82c8855a16b31dbaba2cd9"
+    "bytes": 65720,
+    "sha1": "52addc190a6efdce564f6f3b0ee8ad2be8776872"
   },
   "app-3.js": {
-    "bytes": 62818,
-    "sha1": "41b32e11c1adf4e7ac074bc6e023f071ad874fc2"
+    "bytes": 65610,
+    "sha1": "40f65924f9128d69f0c913ab26bc0d95a118a02e"
   },
   "app-4.js": {
-    "bytes": 62738,
-    "sha1": "470ea5b07f65cc60f2877583f6385cce7d318966"
+    "bytes": 65623,
+    "sha1": "77fab022f2a935441211c8e1bf25ac567916833c"
   },
   "app.css": {
-    "bytes": 35282,
-    "sha1": "6d8b7ffb8b6dc42e0ebf4641db1e26635d888997"
+    "bytes": 38128,
+    "sha1": "52bbda5aa38d33ddd9bc835a4cfe9558682ad8de"
   },
   "index.html": {
-    "bytes": 41083,
-    "sha1": "70c83bbc9d8dd874da6a548354e13bb35c8ade41"
+    "bytes": 45325,
+    "sha1": "f135eda84587c834bb0a0317c3b86c608f48e744"
   },
   "sheet.css": {
     "bytes": 32351,

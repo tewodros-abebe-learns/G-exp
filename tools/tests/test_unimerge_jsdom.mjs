@@ -162,11 +162,18 @@ ev("Escape closes the reading view, the back arrow too", () => W(`(() => {
   document.getElementById('btn-read-back').click();
   return afterEsc === true && document.getElementById('view-read').hidden === true;
 })()`));
-ev("the Read button itself opens the view; Edit returns to the desk", () => W(`(() => {
+ev("the Read button opens the view; Edit opens the inline editor", () => W(`(() => {
   showEditor(); document.getElementById('btn-read').click();
   const opened = document.getElementById('view-read').hidden === false;
   document.getElementById('btn-read-edit').click();
-  return opened && document.getElementById('view-read').hidden === true && document.getElementById('view-home').hidden === true;
+  const editing = document.getElementById('read-edit').hidden === false
+    && document.getElementById('read-scroll').hidden === true
+    && document.getElementById('re-input').value === curNote.content;
+  document.getElementById('btn-read-back').click();
+  const backToRead = document.getElementById('read-edit').hidden === true
+    && document.getElementById('view-read').hidden === false;
+  document.getElementById('btn-read-back').click();
+  return opened && editing && backToRead && document.getElementById('view-read').hidden === true;
 })()`));
 ev("the preferences panel toggles and reports aria-expanded", () => W(`(() => {
   openRead();
@@ -266,19 +273,20 @@ ev("pressing / on Home focuses the search field", () => W(`(() => {
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
   return document.activeElement === document.getElementById('home-search');
 })()`));
-ev("opening a note from Home leaves Home and selects that note", () => W(`(() => {
-  showHome();
-  const target = homeNotes().find(n => n.id !== (curNote && curNote.id)) || homeNotes()[0];
-  document.querySelector('#home-recent .row [data-act="open-note"][data-id="' + target.id + '"]').click();
-  return document.getElementById('view-home').hidden === true && curNote.id === target.id;
-})()`));
-ev("Read from a Home row opens that note in the reading view", () => W(`(() => {
-  showHome();
+ev("opening a note from Home reads it in the reading view", () => W(`(() => {
+  showHome(); closeRead();
   const target = homeNotes()[0];
-  document.querySelector('#home-recent .row [data-act="read-note"][data-id="' + target.id + '"]').click();
+  document.querySelector('#home-recent .row [data-act="open-note"][data-id="' + target.id + '"]').click();
   const ok = document.getElementById('view-read').hidden === false && curNote.id === target.id;
   closeRead();
-  return ok;
+  return ok && document.getElementById('view-home').hidden === false;
+})()`));
+ev("Full edit from a Home row opens the design studio", () => W(`(() => {
+  showHome(); closeRead();
+  const target = homeNotes()[0];
+  document.querySelector('#home-recent .row [data-act="full-edit"][data-id="' + target.id + '"]').click();
+  return document.getElementById('view-home').hidden === true
+    && document.getElementById('view-read').hidden === true && curNote.id === target.id;
 })()`));
 ev("deleting a note from Home removes it from the library", async () => {
   /* the row action confirms first, so the check needs the promise to settle */
@@ -428,7 +436,9 @@ ev("the service worker shell caches every font it lists", async () => {
   const sw = await readFile(path.join(ROOT, "sw.js"), "utf8");
   const list = [...sw.matchAll(/"\.\/(vendor\/fonts\/[^"]+\.woff2)"/g)].map(m => m[1]);
   const missing = list.filter(f => !existsSync(path.join(ROOT, f)));
-  const bumped = /const VERSION = "4"/.test(sw);
+  /* v4 added the reading faces; v5 added the inline editor — accept either, never less. */
+  const vm = sw.match(/const VERSION = "(\d+)"/);
+  const bumped = !!vm && Number(vm[1]) >= 4;
   return (missing.length === 0 && bumped && list.length >= 50) || ("missing " + missing.join(",") + " bumped=" + bumped + " n=" + list.length);
 });
 ev("the CDN build knows how to remap the new faces", async () => {

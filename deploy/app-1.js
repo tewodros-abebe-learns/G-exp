@@ -594,7 +594,11 @@ if (!missingLibraries.includes("marked")){
   try { marked.setOptions({ gfm:true, breaks:false, headerIds:false, mangle:false }); }
   catch(e) { dependencyError = "Marked failed to initialise: " + e.message; }
 }
-if (missingLibraries.length) dependencyError = "Required library failed to load: " + missingLibraries.join(", ") + ". Check that the vendor/ folder is deployed beside index.html.";
+if (missingLibraries.length){
+  /* The reader gets plain words; the technical detail stays in the console. */
+  dependencyError = "Part of the app did not load. Refresh the page — if it is still missing, the app files are incomplete.";
+  console.error("Required library failed to load: " + missingLibraries.join(", ") + " — the bundled libraries must sit beside index.html");
+}
 
 /* ---------------- sample (your Unit 4, in paste-ready Markdown) ---------------- */
 const SAMPLE = String.raw`G11, Phy, U4:
@@ -1259,3 +1263,55 @@ const overflows = col => contentHeight(col) > col.clientHeight + 1;
    only topics tagged with a preceding <!-- keep-topic --> line (a tag with no
    heading after it groups the next single block). Break directives close the
    current group and pass through untouched. */
+function groupTopics(blocks, auto){
+  const isStarter = n => n.tagName === "H2" || n.tagName === "H3" || (n.tagName === "H1" && n.classList.contains("sectionlike"));
+  const out = [];
+  let cur = null, keep = false;
+  const close = () => { if (cur){ out.push(cur); cur = null; } };
+  const open = marked => { cur = document.createElement("div"); cur.className = "topic-group"; if (marked) cur.dataset.keep = "1"; };
+  for (const n of blocks){
+    if (n.dataset && n.dataset.break === "topic"){ keep = true; continue; }
+    if (n.dataset && (n.dataset.break === "column" || n.dataset.break === "page")){ close(); out.push(n); continue; }
+    if (isStarter(n) && (auto || keep)){ close(); open(keep); keep = false; cur.appendChild(n); }
+    else if (cur){ cur.appendChild(n); }
+    else if (keep){ open(true); keep = false; cur.appendChild(n); close(); }
+    else out.push(n);
+  }
+  close();
+  return out;
+}
+
+function paginate(contentRoot){
+  // Measure at true print scale. Chromium's rect geometry under CSS `zoom`
+  // is not a reliable basis for pagination. The preview is transform-scaled and
+  // clientHeight is not scaled, so the transform is switched off while packing;
+  // applyZoomScale() puts the scale back when the pack is done.
+  pagesEl.style.transform = "none";
+  pagesEl.innerHTML = "";
+  let pageNo = 1;
+  let cols = newPage(pagesEl, pageNo), ci = 0;
+  const col = () => cols[ci];
+  const advance = (forcePage) => {
+    if (forcePage || ci >= cols.length - 1){ pageNo++; cols = newPage(pagesEl, pageNo); ci = 0; }
+    else ci++;
+  };
+  const blocks = [...contentRoot.childNodes].filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
+  // normalise stray text nodes into <p>
+  let norm = blocks.map(n => {
+    if (n.nodeType === 3){ const p = document.createElement("p"); p.textContent = n.textContent.trim(); return p; }
+    return n;
+  });
+  // "Keep topics intact" mode (or explicit <!-- keep-topic --> tags): wrap each
+  // section in a .topic-group so the packer can move it to a fresh column
+  // whole, instead of letting it start at the foot of the current one.
+  if (S.topicFit || norm.some(n => n.nodeType === 1 && n.dataset && n.dataset.break === "topic")){
+    norm = groupTopics(norm, S.topicFit);
+  }
+
+  let placedBlocks = 0;
+  for (let bi = 0; bi < norm.length; bi++){
+    let node = norm[bi];
+    // A break before any content must not manufacture a blank first column/page.
+    // Later consecutive breaks are left alone (an intentional blank column/page).
+    if (node.dataset && node.dataset.break === "column"){ if (placedBlocks) advance(false); continue; }
+    if (node.dataset && node.dataset.break === "page"){ if (placedBlocks) advance(true); continue; }

@@ -1,111 +1,4 @@
-});
-/* Idle work, done once the sheet is on screen: warm the PDF engine so Share
-   starts instantly, pull the sheet fonts in so a slow connection never swaps
-   them under a finished layout, and register the offline shell. */
-try {
-  const warm = () => {
-    loadPdfLibs().catch(() => {});
-    ensureSheetFontReady();
-    registerOfflineShell();
-  };
-  if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 4000 });
-  else setTimeout(warm, 2500);
-} catch(_){}
-/* The app is fully static, so a tiny service worker makes it work with no
-   connection after the first visit. It never pins an old build: navigations are
-   network-first, so online visitors always get the newest index.html. */
-function registerOfflineShell(){
-  try {
-    if (!("serviceWorker" in navigator)) return;
-    if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
-    navigator.serviceWorker.register("sw.js").catch(() => {});
-  } catch(_){}
-}
-
-function toast(msg){
-  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200);
-}
-
-/* ===================== cloud sync (Supabase) =====================
-   The browser stores stay the live copy: typing, undo, rendering, Export and
-   offline editing all work exactly as they did before this existed, and nothing
-   here can block them. The cloud is a mirror that is pushed after a short idle
-   debounce and pulled on sign-in, on boot, when the connection returns and when
-   another device changes something (Realtime).
-
-   Three rules keep it safe:
-     1. Signed out, offline, or with the cloud unreachable, the app is the old
-        app. Every entry point below starts by checking and then returns.
-     2. A write carries the server revision it was based on (`rev`). If the
-        server has moved on, the write affects 0 rows and we reconcile instead of
-        clobbering — the losing version is kept as a separate note, never lost.
-     3. Deletes are tombstones. Without one, the other device would simply
-        re-upload its copy and the note would come back.
-
-   Per-account isolation lives in the profile namespacing above: each account has
-   its own local namespace, so switching accounts on one browser cannot show or
-   upload the previous person's notes. */
-const CLOUD_CFG = {
-  url: "https://sqknldphrozmkimneioh.supabase.co",
-  /* The publishable key is public by design — it ships in this file. It grants
-     nothing on its own: Row Level Security limits every request to the signed-in
-     account's own rows. Never put a secret key here. */
-  key: "sb_publishable_OlLqCIbS5Jt7NGY-uN23Kg_5IFyf_nk",
-  bucket: "gnote-images",
-  /* Flipped to true once the owner has finished CLOUD.md §4 (Google OAuth client
-     pasted into the Supabase dashboard). Until then the button stays hidden and
-     email + password sign-in works with no further setup. */
-  google: false,
-};
-const LS_PENDING = "cs-studio:pending:v1";   // unsent changes, so a reload cannot lose them
-const LS_IMGCACHE = "cs-studio:cloudimg:v1"; // image ids known to exist in the bucket
-const ADOPT_FLAG = "cs-studio:local-adopted"; // which account claimed the pre-account notes
-try { ACCOUNT_SCOPED.add(LS_PENDING); ACCOUNT_SCOPED.add(LS_IMGCACHE); } catch(_){}
-
-let SB = null;
-let CLOUD_ON = false;
-let CLOUD_USER = null;
-let CLOUD_NOTE = "";                 // why we are not syncing, in plain words
-const DIRTY = new Set();             // note ids with local edits not yet pushed
-const DEAD = new Set();              // note ids deleted locally, tombstone not yet pushed
-const REV = new Map();               // note id -> last server revision we saw
-let pushing = false, pulling = false, pushTimer = null, pullTimer = null, rtChannel = null;
-let cloudBooted = false, imgCloudIds = null, imgCloudCache = null;
-
-function cloudReady(){
-  if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud library did not load."; return false; }
-  if (!CLOUD_CFG.url || !CLOUD_CFG.key) return false;
-  if (!SB){
-    try {
-      SB = supabase.createClient(CLOUD_CFG.url, CLOUD_CFG.key, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
-                storageKey: "gnote.cloud.auth" },
-        realtime: { params: { eventsPerSecond: 2 } },
-      });
-    } catch(e){ CLOUD_NOTE = "Cloud client failed to start."; return false; }
-  }
-  return !!SB;
-}
-function cloudStatus(){ return CLOUD_ON ? "on" : "off"; }
-/* On a phone the footer is one tight line, so the signed-in pill drops the
-   (long) email there; the account panel and the button tooltip still show it. */
-const CLOUD_NARROW = (typeof matchMedia === "function") ? matchMedia("(max-width: 760px)") : null;
-function cloudNarrow(){ return !!(CLOUD_NARROW && CLOUD_NARROW.matches); }
-
-/* ---------------- status line ----------------
-   A separate element from #save-state on purpose: that one reports the truth
-   about local storage and must never be overwritten by cloud chatter. */
-function setCloudStatus(kind, text){
-  const el = document.getElementById("cloud-state");
-  if (!el) return;
-  const labels = {
-    off:   text || (CLOUD_NOTE ? "Cloud: " + CLOUD_NOTE : "Not signed in — saved in this browser only"),
-    sync:  "Syncing…",
-    idle:  text || ("Synced" + (CLOUD_USER && !cloudNarrow() ? " · " + CLOUD_USER.email : "")),
-    queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
-    error: text || "Cloud unreachable — your work is safe in this browser",
-    asleep:"Cloud storage is asleep — open the Supabase dashboard and press Resume",
+    asleep:"Cloud storage is paused — your work stays safe in this browser",
   };
   el.textContent = labels[kind] || labels.off;
   el.dataset.state = kind;
@@ -320,7 +213,7 @@ function friendlyAuthError(err){
   if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
   if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
   if (/provider is not enabled|unsupported provider/i.test(m))
-    return "Google sign-in is not switched on for this project yet — it needs the one-time, free setup in CLOUD.md §4. Email + password works right now.";
+    return "Google sign-in is not available here. Use your email and password.";
   if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
   if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
   return m;
@@ -778,7 +671,7 @@ function handleCloudError(err){
   }
   if (status === 402 || /payment required|restricted/i.test(msg)){
     setCloudStatus("asleep");
-    cloudNote("Cloud storage is asleep or over its free quota.");
+    cloudNote("Cloud storage is paused. Your work stays safe in this browser.");
     return;
   }
   if (status === 413 || /exceeded the maximum allowed size|payload too large|too large/i.test(msg)){
@@ -849,11 +742,6 @@ function renderCloudUI(){
   out.hidden = on; inn.hidden = !on;
   const g = $("#cloud-google");
   if (g) g.hidden = !(CLOUD_CFG.google && !on);
-  const gn = $("#cloud-google-note");
-  if (gn){
-    gn.hidden = !(!CLOUD_CFG.google && !on);
-    gn.textContent = "“Continue with Google” is not switched on yet (it needs the one-time step in CLOUD.md §4). Email sign-in works right now.";
-  }
   const btn = $("#btn-cloud");
   if (btn){
     const label = btn.querySelector(".btn-label");
@@ -1349,3 +1237,215 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
     lastValue = editor.value;
     matches = collect(query);
     if (!matches.length){
+      index = -1;
+      mirror.innerHTML = "";
+      showCount(!!query);
+      return;
+    }
+    if (opts.jump){
+      /* Anchor on the hit we are already on, not on the caret: otherwise every
+         keystroke would re-anchor after the selection and walk the counter
+         forward (typing "force" would land on the 14th hit, not the 1st). */
+      const anchor = typeof opts.anchor === "number" ? opts.anchor
+                   : (previous ? previous.start : editor.selectionStart);
+      let found = -1;
+      for (let i = 0; i < matches.length; i++){
+        if (matches[i].end > anchor){ found = i; break; }
+      }
+      index = found === -1 ? 0 : found;
+    } else if (previous){
+      const same = matches.findIndex(m => m.start === previous.start);
+      index = same !== -1 ? same : Math.min(index, matches.length - 1);
+    } else {
+      index = 0;
+    }
+    if (index < 0 || index >= matches.length) index = 0;
+    showCount(false);
+    paint();
+    if (opts.jump && document.activeElement !== editor){
+      selectHit(matches[index]);
+      ensureVisible();
+    }
+  }
+
+  function step(dir){
+    if (!matches.length) return;
+    index = (index + dir + matches.length) % matches.length;
+    showCount(false);
+    paint();
+    selectHit(matches[index]);
+    ensureVisible();
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+  }
+
+  function open(){
+    if (isOpen){
+      input.focus({ preventScroll: true });
+      input.select();
+      return;
+    }
+    isOpen = true;
+    bar.classList.add("open");
+    if (findBtn) findBtn.setAttribute("aria-expanded", "true");
+    let seed = "";
+    try {
+      const sel = editor.value.slice(editor.selectionStart, editor.selectionEnd);
+      if (sel && sel.length <= 80 && sel.indexOf("\n") === -1) seed = sel;
+    } catch(_){}
+    if (seed) input.value = seed;
+    syncOverlay();
+    refresh({ jump: true });
+    input.focus({ preventScroll: true });
+    input.select();
+    watchTimer = setInterval(() => {
+      if (isOpen && editor.value !== lastValue) refresh({ jump: false });
+    }, 350);
+  }
+
+  function close(refocus){
+    if (!isOpen) return;
+    isOpen = false;
+    bar.classList.remove("open");
+    if (findBtn) findBtn.setAttribute("aria-expanded", "false");
+    clearTimeout(inputTimer); inputTimer = null;
+    clearTimeout(docTimer); docTimer = null;
+    clearInterval(watchTimer); watchTimer = null;
+    matches = []; index = -1; lastValue = null;
+    mirror.innerHTML = "";
+    mirror.classList.remove("off");
+    countEl.textContent = "0/0";
+    countEl.classList.remove("empty");
+    countEl.title = "";
+    if (refocus){
+      try { editor.focus({ preventScroll: true }); } catch(_) { editor.focus(); }
+    }
+  }
+
+  input.addEventListener("input", () => {
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(() => refresh({ jump: true }), 60);
+  });
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter"){ e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+    else if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === "F3"){ e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+  });
+  // keep the caret in the field while clicking the bar controls
+  [caseBtn, prevBtn, nextBtn].forEach(btn => btn.addEventListener("mousedown", e => e.preventDefault()));
+  prevBtn.addEventListener("click", () => step(-1));
+  nextBtn.addEventListener("click", () => step(1));
+  caseBtn.addEventListener("click", () => {
+    caseSensitive = !caseSensitive;
+    caseBtn.setAttribute("aria-pressed", String(caseSensitive));
+    caseBtn.classList.toggle("active", caseSensitive);
+    refresh({ jump: true });
+    input.focus({ preventScroll: true });
+  });
+  closeBtn.addEventListener("click", () => close(true));
+  if (findBtn) findBtn.addEventListener("click", () => { if (isOpen) close(true); else open(); });
+
+  /* coalesce the frequent document-side updates (typing, resize, note swap) */
+  function scheduleRefresh(){
+    clearTimeout(docTimer);
+    docTimer = setTimeout(() => { docTimer = null; if (isOpen) refresh({ jump: false }); }, 80);
+  }
+
+  /* parent layout changes (design panel toggle, zoom, split width) do not fire
+     window resize, so watch the field itself */
+  if (ResizeObserverCtor){
+    try { new ResizeObserverCtor(() => { if (isOpen) syncOverlay(); }).observe(editor); } catch(_){}
+  }
+
+  editor.addEventListener("scroll", syncOverlay, { passive: true });
+  editor.addEventListener("input", () => { if (isOpen) scheduleRefresh(); });
+  window.addEventListener("resize", () => {
+    if (!isOpen) return;
+    syncOverlay();
+    scheduleRefresh();
+  });
+  if (document.fonts && document.fonts.ready){
+    document.fonts.ready.then(() => { if (isOpen){ syncOverlay(); scheduleRefresh(); } }).catch(() => {});
+  }
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" || e.key === "Esc"){
+      if (isOpen && !document.querySelector("dialog[open]")){ e.preventDefault(); close(true); }
+      return;
+    }
+    if (e.defaultPrevented) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod || e.altKey || e.shiftKey) return;
+    if (String(e.key).toLowerCase() !== "f") return;
+    if (document.querySelector("dialog[open]")) return;   // let dialogs keep native find
+    const active = document.activeElement;
+    const typing = !!active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" ||
+                                active.tagName === "SELECT" || active.isContentEditable);
+    if (typing && active !== editor && !bar.contains(active)) return;
+    e.preventDefault();
+    open();
+  });
+})();
+
+/* ---------------- outline panel (left) ----------------
+   Lists the headings of the rendered sheet, grouped by the printed page they
+   end up on, so a long sheet can be navigated without hunting through columns.
+   Read-only: it observes #pages (which every render replaces) and never writes
+   into it except for a paint-only flash class on the heading you jump to. */
+(function editorOutline(){
+  const panel = $("#outline-pane"), list = $("#outline-list"), countEl = $("#outline-count");
+  const toggleBtn = $("#btn-outline"), closeBtn = $("#btn-close-outline");
+  const preview = $("#preview-pane"), pagesRoot = $("#pages");
+  if (!panel || !list || !countEl || !preview || !pagesRoot || !toggleBtn) return;
+
+  const LS_KEY = "cheatsheet-studio.outline";
+  const HEADINGS = "h1,h2,h3,h4,h5,h6";
+  const NARROW = "(max-width: 1180px)";
+  const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  let items = [];        // [{ heading, level, text, page, btn }]
+  let signature = "";    // page|level|text per entry — lets a re-render remap instead of rebuild
+  let activeIdx = -1;
+  let buildTimer = null;
+  let lastSnap = "";
+  let pinned = null;     // { idx, until } — keeps a clicked entry current while its jump settles
+  let spyRaf = 0;
+  let flashTimer = null;
+  let flashEl = null;
+
+  const clean = t => (t || "").replace(/\s+/g, " ").trim();
+  const levelOf = h => Math.min(6, Math.max(1, parseInt(String(h.tagName).slice(1), 10) || 1));
+
+  /* ---- jumping into the EDITOR ----
+     The panel lists headings of the *rendered* sheet, but the thing you actually
+     want to edit is the markdown. Scan the editor for its headings (ATX and
+     setext, ignoring fenced code) and pair them with the rendered ones in order,
+     so a click can put you on the exact line instead of just moving the preview. */
+  function sourceHeadings(text){
+    const out = [];
+    const lines = String(text).split("\n");
+    let offset = 0, fence = null;
+    for (let i = 0; i < lines.length; i++){
+      const line = lines[i];
+      if (fence){
+        if (line.trim().startsWith(fence)) fence = null;
+      } else {
+        const f = /^\s{0,3}(```|~~~)/.exec(line);
+        if (f) fence = f[1];
+        else {
+          const atx = /^\s{0,3}(#{1,6})\s+/ .exec(line);
+          if (atx){
+            const text = line.slice(atx[0].length).replace(/\s+#*\s*$/, "").trim();
+            out.push({ level: atx[1].length, text, offset, lineEnd: offset + line.length });
+          } else if (i + 1 < lines.length && line.trim() && !/^\s{0,3}([-*+]|\d+\.)\s/.test(line) &&
+                     /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1])){
+            out.push({ level: lines[i + 1].trim().charAt(0) === "=" ? 1 : 2, text: line.trim(),
+                       offset, lineEnd: offset + line.length });
+          }
+        }
+      }
+      offset += line.length + 1;
+    }
+    return out;
+  }
+  /* Rendering drops far more than emphasis markers — math delimiters become
+     typeset glyphs, links keep only their label — so compare a canonical form:

@@ -286,3 +286,65 @@ status sentences. Nothing lost its accessible name — a gate walks every input,
 restored to 8–15, 3-digit hex expansion removed, the mid-typing guard removed, `--sheet-ink` no longer
 applied) — all four caught. The three existing suites still pass untouched: 48 features, 63 cloud, 49 merge.
 `build_online.py` still reassembles `app.js` byte-identically.
+
+## 11. Uni.note parity inside the reading view
+
+Owner request (three mobile screenshots): make the Read preview feel like Uni.note — edit inside it with
+Uni.note's toolbar, carry Uni.note's preference-panel content, export from there, land on Home every time,
+and remove the jargon.
+
+**Always Home.** The boot sequence no longer reads or writes a stored view preference
+(`cs-studio:homeview:v1` is gone from the file). Opening the URL shows Home; only `#editor` or `#desk`
+in the hash opens the design studio directly. A gate greps the shipped file for `homeview`, so the
+preference cannot quietly come back.
+
+**Home row menu.** `⋯ → Open` reads the note in the reading view (`openNoteInRead`: switch to the note,
+re-render the list, open Read). `⋯ → Full edit` opens the design studio (`openNoteFromHome`), which is the
+only door to the desk besides *Open editor* and the hash.
+
+**Inline editor (`#read-edit`).** Uni.note's toolbar, in its order: undo, redo, **S M L**, align
+left/centre/right, underline (`<u>`), highlight (`<mark>`), `π` (`$…$`), image, YouTube, **Raw Markdown**,
+**Save**. Implementation notes that matter for maintenance:
+
+| Piece | Behaviour |
+|---|---|
+| `reSnapshot` / `reUndo` / `reRedo` | `RE_UNDO` always holds the *current* value on top, so undo pops one entry and restores the new top; typing snapshots after a 700 ms pause, capped at 60 entries |
+| `reWrap` / `reInsert` | operate on `#re-input`, switching back to Raw mode first if the preview is showing |
+| `setRawMode(false)` | renders through the same `readMarkdownToNode` + `postProcess` + `applyMediaDirectives` chain as the page, so YouTube stays a link card and no iframe can appear |
+| image picker | mirrors the desk: `askPersistentStorage` → `fileToDataURL` → `fitImageData` → `extractInlineImages`, so the textarea gets a short `gnote-img:` tag, not megabytes of base64 |
+| YouTube row | rejects anything that is not a YouTube URL (`aria-invalid`), otherwise inserts `[youtube](url) @@center:medium@@` |
+| `readEditSave` | **sets `editor.value` first**, then calls `saveNotesStore()` — the desk's textarea is still the single source, so the multi-tab merge, history stamping and `schedulePush()` all behave as at the desk |
+| Back / `Esc` | close the editor first (re-rendering the page), and only then the reading view |
+
+**Preference panel (`#read-prefs`)** gained: **Zoom level** (70–160 %, clamped, applied as `zoom` on both
+the page and the editor preview), a **storage meter** (`refreshUsageMeter` counts every `cs-studio:*`
+localStorage entry — keys keep their prefix through `nsKey`, so account-scoped keys are included — against
+the 5 MB budget), **Toggle fullscreen**, **Vault export (.json)** (all notes + folders), **This note (.md)**
+and **This note (.json)**, and **Full edit in the design studio**. Font cards now show Uni.note's
+*`Name — The quick brown fox jumps over the lazy dog`* line plus a description of what each face is for.
+`READ_DEFAULTS` gained `zoom:100, align:"left", editSize:"m"` and `normalizeReadPrefs` clamps/validates all
+three, so an older saved preference object still loads.
+
+**Copy removed (owner rule: no jargon in the UI)**
+
+| Was | Now |
+|---|---|
+| `“Continue with Google” is not switched on yet (it needs the one-time step in CLOUD.md §4). Email sign-in works right now.` | paragraph and its JS deleted — the hidden `#cloud-google` button stays, with no explainer |
+| `Google sign-in is not switched on for this project yet — it needs the one-time, free setup in CLOUD.md §4. Email + password works right now.` | `Google sign-in is not available here. Use your email and password.` |
+| `Cloud storage is asleep — open the Supabase dashboard and press Resume` | `Cloud storage is paused — your work stays safe in this browser` |
+| `Cloud storage is asleep or over its free quota.` | `Cloud storage is paused. Your work stays safe in this browser.` |
+| `There is no server of ours — your data lives in your own Supabase project, and the app keeps working…` | `The app keeps working with no connection at all.` (the architecture stays documented here) |
+| `Required library failed to load: marked, DOMPurify, katex. Check that the vendor/ folder is deployed beside index.html.` | `Part of the app did not load. Refresh the page — if it is still missing, the app files are incomplete.` + the same detail via `console.error` |
+| `Cloud library did not load.` | `Cloud sync is unavailable.` |
+
+Google OAuth itself is unchanged and still needs the owner's one-time step in §4; only the sentences that
+explained that to readers were removed.
+
+**Gates:** new `tools/tests/test_uniparity_jsdom.mjs` (**28 checks**). Seven mutants run against the new
+gates — boot preference restored, `editor.value` no longer written on save, zoom clamp removed, Raw-mode
+preview left empty, vault export reduced to the current note, undo made a no-op, and the Google explainer
+sentence restored — **all seven caught**. The four existing jsdom suites still pass: 48 features, 63 cloud,
+49 merge, 24 polish. `test_cloud_schema.mjs` needs live network access to `supabase.co` and could not run in
+the agent sandbox; run it from your own machine. `sw.js` `VERSION` bumped to `"5"` so cached shells refresh,
+and `build_online.py` still reassembles `app.js` byte-identically (the new CSS sits above the
+`/* ===== Preview canvas` split marker).

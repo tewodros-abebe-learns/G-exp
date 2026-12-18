@@ -489,6 +489,37 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .md-media[data-size="full"] img,.md-media[data-size="full"] .yt-card,.md-media[data-size="full"] a{width:100%}
 .read-empty{padding:40px 20px;text-align:center;color:var(--rd-mut);font-size:14px;line-height:1.7}
 
+/* ---------- Uni.note-style inline editor, inside the reading view ---------- */
+.read-edit{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+.re-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:7px 9px;border-bottom:1px solid var(--rd-line);background:var(--rd-card)}
+.re-btn{border:1px solid transparent;background:transparent;color:var(--rd-soft);border-radius:9px;min-width:30px;height:30px;
+  padding:0 9px;font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.re-btn:hover{background:var(--rd-line);color:var(--rd-ink)}
+.re-btn[aria-pressed="true"]{background:var(--rd-accent);border-color:var(--rd-accent);color:#171310}
+.re-btn.primary{background:var(--rd-accent);border-color:var(--rd-accent);color:#171310;margin-left:auto}
+.re-btn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.re-sep{width:1px;height:18px;background:var(--rd-line);margin:0 3px}
+.re-urlrow{display:flex;gap:6px;padding:7px 9px;border-bottom:1px solid var(--rd-line);background:var(--rd-card)}
+.re-urlrow input{flex:1;min-width:0;border:1px solid var(--rd-line);border-radius:9px;background:var(--rd-bg);color:var(--rd-ink);
+  font:inherit;font-size:12.5px;padding:7px 9px;outline:none}
+.re-input{flex:1 1 auto;min-height:0;width:100%;box-sizing:border-box;border:0;outline:none;resize:none;
+  background:var(--rd-bg);color:var(--rd-ink);padding:20px 18px 90px;line-height:1.75;
+  font-family:var(--rd-font,var(--rf-serif));font-size:var(--re-size,18px)}
+.re-preview{flex:1 1 auto;overflow-y:auto}
+.pf-usage{border:1px solid var(--rd-line);border-radius:12px;padding:10px 12px;margin-top:14px;background:var(--rd-bg)}
+.pf-uhead{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;font-weight:800;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--rd-mut)}
+.pf-uval{color:var(--rd-accent);letter-spacing:0;text-transform:none;font-size:11px;font-weight:700}
+.pf-ubar{height:4px;border-radius:99px;background:var(--rd-line);margin-top:8px;overflow:hidden}
+.pf-ubar i{display:block;height:100%;width:0;background:var(--rd-accent)}
+.pf-actions{display:grid;gap:8px;margin-top:12px}
+.pf-btn{border:1px solid var(--rd-line);border-radius:12px;background:var(--rd-bg);color:var(--rd-ink);padding:11px 12px;
+  font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.pf-btn:hover{border-color:var(--rd-accent);color:var(--rd-accent)}
+.pf-btn.primary{background:var(--rd-accent);border-color:var(--rd-accent);color:#171310}
+.pf-btn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
 /* ---------- Folder dialog ---------- */
 dialog#folderdlg::backdrop{background:rgba(43,32,14,.42);backdrop-filter:blur(2px)}
 dialog#folderdlg{border:1px solid var(--line-strong);border-radius:16px;padding:0;background:var(--panel);
@@ -1559,6 +1590,38 @@ $$\vec{F}=m\vec{a}$$
     </button>
   </div>
 
+  <div class="read-edit" id="read-edit" hidden>
+    <div class="re-toolbar" role="toolbar" aria-label="Editing tools">
+      <button class="re-btn icon" id="re-undo" type="button" aria-label="Undo"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="re-btn icon" id="re-redo" type="button" aria-label="Redo"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h3"/></svg></button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn" id="re-s" type="button" aria-label="Small text">S</button>
+      <button class="re-btn" id="re-m" type="button" aria-label="Medium text">M</button>
+      <button class="re-btn" id="re-l" type="button" aria-label="Large text">L</button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn icon" id="re-left" type="button" aria-label="Align left"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button>
+      <button class="re-btn icon" id="re-center" type="button" aria-label="Align center"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
+      <button class="re-btn icon" id="re-right" type="button" aria-label="Align right"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn" id="re-underline" type="button" aria-label="Underline"><span style="text-decoration:underline">U</span></button>
+      <button class="re-btn icon" id="re-highlight" type="button" aria-label="Highlight"><svg class="icon" viewBox="0 0 24 24"><path d="m5 19 3-1 10-10-2-2L6 16z"/><path d="M4 21h6"/></svg></button>
+      <button class="re-btn" id="re-math" type="button" aria-label="Formula">&pi;</button>
+      <button class="re-btn icon" id="re-image" type="button" aria-label="Image"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 18 5-5 3 3 3-3 3 3"/></svg></button>
+      <button class="re-btn icon" id="re-youtube" type="button" aria-label="YouTube"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="m11 9.5 4 2.5-4 2.5z"/></svg></button>
+      <span class="re-sep" aria-hidden="true"></span>
+      <button class="re-btn" id="re-raw" type="button" aria-pressed="true">Raw Markdown</button>
+      <button class="re-btn primary" id="re-save" type="button">Save</button>
+    </div>
+    <div class="re-urlrow" id="re-urlrow" hidden>
+      <input type="url" id="re-url" autocomplete="off" spellcheck="false" aria-label="YouTube link">
+      <button class="re-btn" id="re-url-ok" type="button">Insert</button>
+      <button class="re-btn" id="re-url-cancel" type="button">Cancel</button>
+    </div>
+    <textarea class="re-input" id="re-input" spellcheck="false" aria-label="Note markdown"></textarea>
+    <div class="read-page re-preview" id="re-preview" hidden></div>
+    <input type="file" id="re-file" accept="image/*" hidden aria-label="Choose an image to insert">
+  </div>
+
   <div class="read-prefs" id="read-prefs" hidden>
     <div class="pf-label">Theme</div>
     <div class="pf-cards" id="pf-themes" role="radiogroup" aria-label="Reading theme"></div>
@@ -1579,6 +1642,26 @@ $$\vec{F}=m\vec{a}$$
       <label for="pf-width">Measure</label>
       <input type="range" id="pf-width" min="460" max="1040" step="20">
       <span class="pf-val" id="pf-width-val">720px</span>
+    </div>
+    <div class="pf-slider">
+      <label for="pf-zoom">Zoom level</label>
+      <input type="range" id="pf-zoom" min="70" max="160" step="5">
+      <span class="pf-val" id="pf-zoom-val">100%</span>
+    </div>
+    <div class="pf-usage" aria-label="Storage used on this device">
+      <div class="pf-uhead"><span>Storage on this device</span><span class="pf-uval" id="pf-usage-val">0 KB / 5 MB</span></div>
+      <div class="pf-ubar"><i id="pf-usage-bar"></i></div>
+    </div>
+    <div class="pf-actions">
+      <button class="pf-btn" id="pf-fullscreen" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Toggle fullscreen
+      </button>
+      <button class="pf-btn primary" id="pf-vault" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>Vault export (.json)
+      </button>
+      <button class="pf-btn" id="pf-md" type="button">This note (.md)</button>
+      <button class="pf-btn" id="pf-json" type="button">This note (.json)</button>
+      <button class="pf-btn" id="pf-desk" type="button">Full edit in the design studio</button>
     </div>
   </div>
 
@@ -1627,8 +1710,7 @@ $$\vec{F}=m\vec{a}$$
 
     <div id="cloud-signedout">
       <p class="cloud-lede">Sign in and your notes, images and links follow you to any
-        device. There is no server of ours — your data lives in your own Supabase project,
-        and the app keeps working with no connection at all.</p>
+        device. The app keeps working with no connection at all.</p>
       <label class="cloud-field"><span>Email</span>
         <input id="cloud-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" aria-label="Email address">
       </label>
@@ -1642,7 +1724,6 @@ $$\vec{F}=m\vec{a}$$
         <button type="button" class="btn small primary" id="cloud-signin">Sign in</button>
       </div>
       <button type="button" class="btn small cloud-google" id="cloud-google" hidden>Continue with Google</button>
-      <p class="cloud-lede" id="cloud-google-note" style="margin-top:10px" hidden></p>
     </div>
 
     <div id="cloud-signedin" hidden>
@@ -2273,7 +2354,11 @@ if (!missingLibraries.includes("marked")){
   try { marked.setOptions({ gfm:true, breaks:false, headerIds:false, mangle:false }); }
   catch(e) { dependencyError = "Marked failed to initialise: " + e.message; }
 }
-if (missingLibraries.length) dependencyError = "Required library failed to load: " + missingLibraries.join(", ") + ". Check that the vendor/ folder is deployed beside index.html.";
+if (missingLibraries.length){
+  /* The reader gets plain words; the technical detail stays in the console. */
+  dependencyError = "Part of the app did not load. Refresh the page — if it is still missing, the app files are incomplete.";
+  console.error("Required library failed to load: " + missingLibraries.join(", ") + " — the bundled libraries must sit beside index.html");
+}
 
 /* ---------------- sample (your Unit 4, in paste-ready Markdown) ---------------- */
 const SAMPLE = String.raw`G11, Phy, U4:
@@ -4328,7 +4413,7 @@ let pushing = false, pulling = false, pushTimer = null, pullTimer = null, rtChan
 let cloudBooted = false, imgCloudIds = null, imgCloudCache = null;
 
 function cloudReady(){
-  if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud library did not load."; return false; }
+  if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud sync is unavailable."; return false; }
   if (!CLOUD_CFG.url || !CLOUD_CFG.key) return false;
   if (!SB){
     try {
@@ -4359,7 +4444,7 @@ function setCloudStatus(kind, text){
     idle:  text || ("Synced" + (CLOUD_USER && !cloudNarrow() ? " · " + CLOUD_USER.email : "")),
     queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
     error: text || "Cloud unreachable — your work is safe in this browser",
-    asleep:"Cloud storage is asleep — open the Supabase dashboard and press Resume",
+    asleep:"Cloud storage is paused — your work stays safe in this browser",
   };
   el.textContent = labels[kind] || labels.off;
   el.dataset.state = kind;
@@ -4574,7 +4659,7 @@ function friendlyAuthError(err){
   if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
   if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
   if (/provider is not enabled|unsupported provider/i.test(m))
-    return "Google sign-in is not switched on for this project yet — it needs the one-time, free setup in CLOUD.md §4. Email + password works right now.";
+    return "Google sign-in is not available here. Use your email and password.";
   if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
   if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
   return m;
@@ -5032,7 +5117,7 @@ function handleCloudError(err){
   }
   if (status === 402 || /payment required|restricted/i.test(msg)){
     setCloudStatus("asleep");
-    cloudNote("Cloud storage is asleep or over its free quota.");
+    cloudNote("Cloud storage is paused. Your work stays safe in this browser.");
     return;
   }
   if (status === 413 || /exceeded the maximum allowed size|payload too large|too large/i.test(msg)){
@@ -5103,11 +5188,6 @@ function renderCloudUI(){
   out.hidden = on; inn.hidden = !on;
   const g = $("#cloud-google");
   if (g) g.hidden = !(CLOUD_CFG.google && !on);
-  const gn = $("#cloud-google-note");
-  if (gn){
-    gn.hidden = !(!CLOUD_CFG.google && !on);
-    gn.textContent = "“Continue with Google” is not switched on yet (it needs the one-time step in CLOUD.md §4). Email sign-in works right now.";
-  }
   const btn = $("#btn-cloud");
   if (btn){
     const label = btn.querySelector(".btn-label");
@@ -6281,14 +6361,15 @@ const READ_THEMES = [
   { id:"black", name:"Full Dark", sub:"OLED black" }
 ];
 const READ_FONTS = {
-  "google":         { name:"Google Sans",     sub:"Clean UI sans",   varName:"--rf-google",  serif:false, sample:"Aa" },
-  "source-serif":   { name:"Source Serif",    sub:"Study serif",     varName:"--rf-serif",   serif:true,  sample:"Aa" },
-  "lora":            { name:"Lora",            sub:"Calligraphic",    varName:"--rf-lora",    serif:true,  sample:"Aa" },
-  "lexend":          { name:"Lexend",          sub:"Reading ease",    varName:"--rf-lexend",  serif:false, sample:"Aa" },
-  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Code & notes",    varName:"--rf-mono",    serif:false, sample:"Aa" }
+  "google":         { name:"Google Sans",     sub:"Default · clean and modern for everything", varName:"--rf-google", serif:false, sample:"The quick brown fox jumps over the lazy dog" },
+  "source-serif":   { name:"Source Serif",    sub:"Long reading · geography, philosophy, history", varName:"--rf-serif", serif:true, sample:"The quick brown fox jumps over the lazy dog" },
+  "lora":            { name:"Lora",            sub:"Warm book serif · essays and literature", varName:"--rf-lora", serif:true, sample:"The quick brown fox jumps over the lazy dog" },
+  "lexend":          { name:"Lexend",          sub:"Easy-reading sans · designed to reduce reading strain", varName:"--rf-lexend", serif:false, sample:"The quick brown fox jumps over the lazy dog" },
+  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Monospace · code and technical notes", varName:"--rf-mono", serif:false, sample:"The quick brown fox jumps over the lazy dog" }
 };
 const READ_FONT_ORDER = ["google","source-serif","lora","lexend","jetbrains-mono"];
-const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720 };
+const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720, zoom:100, align:"left", editSize:"m" };
+const READ_EDIT_SIZES = { s:15, m:18, l:22 };
 
 function normalizeReadTheme(t){
   const legacy = { paper:"light", sepia:"light", alabaster:"light", sunset:"light",
@@ -6312,7 +6393,10 @@ function normalizeReadPrefs(raw){
     font:   normalizeReadFont(src.font),
     size:   num(src.size, 14, 34, READ_DEFAULTS.size),
     weight: Math.round(num(src.weight, 300, 700, READ_DEFAULTS.weight) / 50) * 50,
-    width:  num(src.width, 460, 1040, READ_DEFAULTS.width)
+    width:  num(src.width, 460, 1040, READ_DEFAULTS.width),
+    zoom:   num(src.zoom, 70, 160, READ_DEFAULTS.zoom),
+    align:  ["left","center","right"].includes(String(src.align || "").toLowerCase()) ? String(src.align).toLowerCase() : READ_DEFAULTS.align,
+    editSize: READ_EDIT_SIZES[String(src.editSize || "").toLowerCase()] ? String(src.editSize).toLowerCase() : READ_DEFAULTS.editSize
   };
 }
 let READ_PREFS = normalizeReadPrefs(null);
@@ -6507,7 +6591,7 @@ function renderHome(){
         id: n.id, icon: ICO_NOTE, openAct: "open-note", deleteAct: "del-note", deletable: true,
         title: highlight(String(n.title || "Untitled note").slice(0, 90), q),
         meta: escHtml(meta),
-        actions: [{ act:"open-note", label:"Open" }, { act:"read-note", label:"Read" }]
+        actions: [{ act:"open-note", label:"Open" }, { act:"full-edit", label:"Full edit" }]
       });
     }).join("");
   }
@@ -6536,17 +6620,24 @@ function showHome(){
   renderHome();
   v.hidden = false;
   document.documentElement.classList.add("on-home");
-  try { lsSet("cs-studio:homeview:v1", "home"); } catch(_){}
 }
 function showEditor(){
   const v = $("#view-home");
   if (v) v.hidden = true;
   document.documentElement.classList.remove("on-home");
-  try { lsSet("cs-studio:homeview:v1", "editor"); } catch(_){}
 }
 function homeIsOpen(){
   const v = $("#view-home");
   return !!(v && !v.hidden);
+}
+/* Open = the reading experience (Uni.note's default); Full edit = the design studio. */
+function openNoteInRead(id){
+  const n = homeNotes().find(x => x.id === id);
+  if (!n) return false;
+  uniCall("switchToNote", id);
+  uniCall("renderNotesList");
+  openRead();
+  return true;
 }
 function openNoteFromHome(id){
   const n = homeNotes().find(x => x.id === id);
@@ -6669,6 +6760,19 @@ function applyReadPrefs(){
   v.style.setProperty("--rd-size", READ_PREFS.size + "px");
   v.style.setProperty("--rd-weight", String(READ_PREFS.weight));
   v.style.setProperty("--rd-w", READ_PREFS.width + "px");
+  const rpg = $("#read-page");
+  if (rpg){ rpg.style.zoom = (READ_PREFS.zoom / 100); rpg.style.textAlign = READ_PREFS.align; }
+  const rta = $("#re-input");
+  if (rta) rta.style.fontSize = (READ_EDIT_SIZES[READ_PREFS.editSize] || 18) + "px";
+  const rpv = $("#re-preview");
+  if (rpv){ rpv.style.zoom = (READ_PREFS.zoom / 100); rpv.style.textAlign = READ_PREFS.align; }
+  [["re-left","left"],["re-center","center"],["re-right","right"]].forEach(([id, a]) => {
+    const b = $("#" + id); if (b) b.setAttribute("aria-pressed", READ_PREFS.align === a ? "true" : "false");
+  });
+  [["re-s","s"],["re-m","m"],["re-l","l"]].forEach(([id, s]) => {
+    const b = $("#" + id); if (b) b.setAttribute("aria-pressed", READ_PREFS.editSize === s ? "true" : "false");
+  });
+  try { refreshUsageMeter(); } catch(_){}
   const page = $("#read-page");
   if (page) page.classList.toggle("serif", !!def.serif);
 
@@ -6685,8 +6789,7 @@ function applyReadPrefs(){
     fonts.innerHTML = READ_FONT_ORDER.map(id => {
       const f = READ_FONTS[id];
       return `<button class="pf-card" type="button" role="radio" data-font-id="${id}" aria-checked="false">
-        <span class="pf-swatch" style="font-family:var(${f.varName})" aria-hidden="true">${escHtml(f.sample)}</span>
-        <span class="pf-name" style="font-family:var(${f.varName})">${escHtml(f.name)}</span>
+        <span class="pf-name" style="font-family:var(${f.varName})">${escHtml(f.name)} — ${escHtml(f.sample)}</span>
         <span class="pf-sub">${escHtml(f.sub)}</span>
       </button>`;
     }).join("");
@@ -6695,7 +6798,7 @@ function applyReadPrefs(){
     b.setAttribute("aria-checked", b.dataset.themeId === READ_PREFS.theme ? "true" : "false"));
   if (fonts) fonts.querySelectorAll("[data-font-id]").forEach(b =>
     b.setAttribute("aria-checked", b.dataset.fontId === READ_PREFS.font ? "true" : "false"));
-  [["pf-size","size","px"],["pf-weight","weight",""],["pf-width","width","px"]].forEach(([id, key, unit]) => {
+  [["pf-size","size","px"],["pf-weight","weight",""],["pf-width","width","px"],["pf-zoom","zoom","%"]].forEach(([id, key, unit]) => {
     const input = $("#" + id), out = $("#" + id + "-val");
     if (input && document.activeElement !== input) input.value = READ_PREFS[key];
     if (out) out.textContent = READ_PREFS[key] + unit;
@@ -6706,12 +6809,14 @@ function openRead(){
   if (!v) return;
   if (!curNote){ try { toast("Open a note first"); } catch(_){} return; }
   v.hidden = false;
+  closeReadEdit();
   applyReadPrefs();
   renderRead();
   document.documentElement.classList.add("on-read");
   try { $("#btn-read-prefs").focus(); } catch(_){}
 }
 function closeRead(){
+  closeReadEdit();
   const v = $("#view-read");
   if (v) v.hidden = true;
   const p = $("#read-prefs");
@@ -6753,11 +6858,16 @@ function initUniMerge(){
     readBtn.addEventListener("click", () => openRead());
   }
   const backBtn = $("#btn-read-back"), closeBtn = $("#btn-read-close"), editBtn = $("#btn-read-edit");
-  if (backBtn && !backBtn.dataset.wired){ backBtn.dataset.wired = "1"; backBtn.addEventListener("click", () => closeRead()); }
+  if (backBtn && !backBtn.dataset.wired){
+    backBtn.dataset.wired = "1";
+    backBtn.addEventListener("click", () => {
+      if (readEditOpen()){ closeReadEdit(); renderRead(); } else closeRead();
+    });
+  }
   if (closeBtn && !closeBtn.dataset.wired){ closeBtn.dataset.wired = "1"; closeBtn.addEventListener("click", () => closeRead()); }
   if (editBtn && !editBtn.dataset.wired){
     editBtn.dataset.wired = "1";
-    editBtn.addEventListener("click", () => { closeRead(); showEditor(); });
+    editBtn.addEventListener("click", () => openReadEdit());
   }
   const prefsBtn = $("#btn-read-prefs"), prefs = $("#read-prefs");
   if (prefsBtn && !prefsBtn.dataset.wired){
@@ -6825,8 +6935,8 @@ function initUniMerge(){
       const el = act.target.closest("[data-act]");
       if (!el) return;
       const a = el.dataset.act, idv = el.dataset.id;
-      if (a === "open-note"){ openNoteFromHome(idv); }
-      else if (a === "read-note"){ if (openNoteFromHome(idv)) openRead(); }
+      if (a === "open-note" || a === "read-note"){ openNoteInRead(idv); }
+      else if (a === "full-edit"){ openNoteFromHome(idv); }
       else if (a === "del-note"){
         const n = homeNotes().find(x => x.id === idv);
         homeConfirm('Delete "' + ((n && n.title) || "this note") + '"? This cannot be undone.').then(ok => {
@@ -6882,7 +6992,10 @@ function initUniMerge(){
   if (!document.documentElement.dataset.uniKeys){
     document.documentElement.dataset.uniKeys = "1";
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape" && readIsOpen()){ closeRead(); return; }
+      if (e.key === "Escape" && readIsOpen()){
+        if (readEditOpen()){ closeReadEdit(); renderRead(); } else closeRead();
+        return;
+      }
       const tag = (e.target && e.target.tagName || "").toLowerCase();
       const typing = tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable);
       if (e.key === "/" && !typing && homeIsOpen()){
@@ -6901,13 +7014,10 @@ function initUniMerge(){
   }
 
   applyReadPrefs();
-  /* Uni.note lands on Home; honour a deep link (#editor) for people who want the desk */
+  /* Owner's rule: opening the URL always lands on Home. Only an explicit
+     #editor / #desk hash drops you straight at the design studio. */
   const hash = String(location.hash || "").toLowerCase();
-  let prefView = "";
-  try { prefView = lsGet("cs-studio:homeview:v1") || ""; } catch(_){}
-  if (hash === "#editor") showEditor();
-  else if (hash === "#home") showHome();
-  else showHome();
+  if (hash === "#editor" || hash === "#desk") showEditor(); else showHome();
 }
 
 /* Re-render Home after the notes library changes (create/delete/switch/cloud pull). */
@@ -7009,6 +7119,244 @@ function wireColourControls(){
 }
 wireColourControls();
 syncColourControls();
+
+/* =====================================================================================
+   Reading view, part two — Uni.note's editor and preference-modal features
+   -------------------------------------------------------------------------------------
+   Edit opens a Uni.note-style writing surface inside the reading view: undo/redo,
+   S/M/L type sizes, three alignments, underline, highlight, a formula wrapper, an
+   image picker that stores bytes through the same pipeline as the design studio,
+   a YouTube link row, a Raw Markdown / preview toggle and Save. Save writes through
+   the desk's own textarea + saveNotesStore(), so multi-tab merging and the cloud
+   push behave exactly as they do at the desk.
+   The preference panel also gains Uni.note's zoom slider, storage meter, fullscreen
+   toggle and the vault / per-note exports.
+   ===================================================================================== */
+let RE_UNDO = [], RE_REDO = [], RE_DIRTY = false, RE_TYPE_TIMER = null;
+
+function reSnapshot(){
+  const ta = $("#re-input"); if (!ta) return;
+  if (RE_UNDO[RE_UNDO.length - 1] === ta.value) return;
+  RE_UNDO.push(ta.value);
+  if (RE_UNDO.length > 60) RE_UNDO.shift();
+  RE_REDO.length = 0;
+  RE_DIRTY = true;
+}
+/* RE_UNDO always holds the current value on top, so undo steps back one entry. */
+function reUndo(){
+  const ta = $("#re-input"); if (!ta || RE_UNDO.length < 2) return;
+  RE_REDO.push(RE_UNDO.pop());
+  ta.value = RE_UNDO[RE_UNDO.length - 1];
+  RE_DIRTY = true;
+}
+function reRedo(){
+  const ta = $("#re-input"); if (!ta || !RE_REDO.length) return;
+  const v = RE_REDO.pop();
+  RE_UNDO.push(v);
+  ta.value = v;
+  RE_DIRTY = true;
+}
+function reWrap(before, after){
+  const ta = $("#re-input"); if (!ta) return;
+  if (ta.hidden) setRawMode(true);
+  reSnapshot();
+  const s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
+  const sel = ta.value.slice(s, e) || "text";
+  ta.value = ta.value.slice(0, s) + before + sel + after + ta.value.slice(e);
+  ta.selectionStart = s + before.length;
+  ta.selectionEnd = s + before.length + sel.length;
+  ta.focus();
+  RE_DIRTY = true;
+}
+function reInsert(text){
+  const ta = $("#re-input"); if (!ta) return;
+  if (ta.hidden) setRawMode(true);
+  reSnapshot();
+  const s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
+  ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+  ta.selectionStart = ta.selectionEnd = s + text.length;
+  ta.focus();
+  RE_DIRTY = true;
+}
+function readEditOpen(){ const ed = $("#read-edit"); return !!(ed && !ed.hidden); }
+function openReadEdit(){
+  const ed = $("#read-edit"), sc = $("#read-scroll"), ta = $("#re-input");
+  if (!ed || !ta || !curNote) return;
+  ta.value = String(curNote.content || "");
+  RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
+  ed.hidden = false;
+  if (sc) sc.hidden = true;
+  setRawMode(true);
+  applyReadPrefs();
+  ta.focus();
+}
+function closeReadEdit(){
+  const ed = $("#read-edit"), sc = $("#read-scroll");
+  if (ed) ed.hidden = true;
+  if (sc) sc.hidden = false;
+  const row = $("#re-urlrow"); if (row) row.hidden = true;
+}
+function setRawMode(raw){
+  const ta = $("#re-input"), pv = $("#re-preview"), btn = $("#re-raw");
+  if (!ta || !pv) return;
+  if (!raw){
+    pv.innerHTML = "";
+    const src = readMarkdownToNode(ta.value);
+    while (src.firstChild) pv.appendChild(src.firstChild);
+    try { postProcess(pv); } catch(_){}
+    applyMediaDirectives(pv);
+    applyReadPrefs();
+  }
+  ta.hidden = !raw;
+  pv.hidden = raw;
+  if (btn) btn.setAttribute("aria-pressed", raw ? "true" : "false");
+}
+function readEditSave(){
+  const ta = $("#re-input"); if (!ta || !curNote) return false;
+  editor.value = ta.value;          // the desk's textarea stays the single source
+  saveNotesStore();                 // merges other tabs, stamps updated, persists
+  uniCall("schedulePush");
+  uniCall("queueRender");
+  RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
+  renderRead();
+  refreshUsageMeter();
+  try { toast("Saved"); } catch(_){}
+  return true;
+}
+function refreshUsageMeter(){
+  const val = $("#pf-usage-val"), bar = $("#pf-usage-bar");
+  if (!val) return;
+  let bytes = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (!k || k.indexOf("cs-studio:") !== 0) continue;
+      bytes += (k.length + String(localStorage.getItem(k) || "").length) * 2;
+    }
+  } catch(_){}
+  const kb = bytes / 1024;
+  val.textContent = (kb >= 1024 ? (kb / 1024).toFixed(2) + " MB"
+                                : kb.toFixed(kb < 10 ? 2 : 1) + " KB") + " / 5 MB";
+  if (bar) bar.style.width = Math.min(100, (bytes / (5 * 1024 * 1024)) * 100).toFixed(1) + "%";
+}
+function downloadText(text, name, mime){
+  try {
+    const blob = new Blob([text], { type: mime || "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch(_){} }, 4000);
+    return true;
+  } catch(_){ return false; }
+}
+function slugName(s, dflt){
+  const s2 = String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return s2 || dflt;
+}
+function exportVault(){
+  const payload = { app:"G/note.", kind:"vault", exported:new Date().toISOString(),
+    notes:(NOTES_STORE && NOTES_STORE.notes) || [], folders:homeState().folders };
+  return downloadText(JSON.stringify(payload, null, 2), "gnote-vault.json", "application/json");
+}
+function exportNoteMd(){
+  if (!curNote) return false;
+  return downloadText(String(curNote.content || ""), slugName(curNote.title, "note") + ".md", "text/markdown");
+}
+function exportNoteJson(){
+  if (!curNote) return false;
+  return downloadText(JSON.stringify(curNote, null, 2), slugName(curNote.title, "note") + ".json", "application/json");
+}
+function toggleFullscreen(){
+  try {
+    const d = document;
+    if (d.fullscreenElement){ if (d.exitFullscreen) return !!d.exitFullscreen(); }
+    else if (d.documentElement && d.documentElement.requestFullscreen) return !!d.documentElement.requestFullscreen();
+  } catch(_){}
+  return false;
+}
+function wireReadExtras(){
+  [["re-undo", () => reUndo()], ["re-redo", () => reRedo()],
+   ["re-s", () => saveReadPrefs({ editSize:"s" })], ["re-m", () => saveReadPrefs({ editSize:"m" })], ["re-l", () => saveReadPrefs({ editSize:"l" })],
+   ["re-left", () => saveReadPrefs({ align:"left" })], ["re-center", () => saveReadPrefs({ align:"center" })], ["re-right", () => saveReadPrefs({ align:"right" })],
+   ["re-underline", () => reWrap("<u>", "</u>")],
+   ["re-highlight", () => reWrap("<mark>", "</mark>")],
+   ["re-math", () => reWrap("$", "$")],
+   ["re-image", () => { const f = $("#re-file"); if (f) f.click(); }],
+   ["re-youtube", () => { const r = $("#re-urlrow"); if (r){ r.hidden = !r.hidden; if (!r.hidden){ const u = $("#re-url"); if (u) u.focus(); } } }],
+   ["re-raw", () => setRawMode($("#re-input") ? $("#re-input").hidden : true)],
+   ["re-save", () => readEditSave()],
+   ["pf-fullscreen", () => toggleFullscreen()],
+   ["pf-vault", () => exportVault()],
+   ["pf-md", () => exportNoteMd()],
+   ["pf-json", () => exportNoteJson()],
+   ["pf-desk", () => { closeRead(); showEditor(); }]
+  ].forEach(([id, fn]) => {
+    const el = $("#" + id);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  });
+  const ta = $("#re-input");
+  if (ta && !ta.dataset.wired){
+    ta.dataset.wired = "1";
+    ta.addEventListener("input", () => {
+      RE_DIRTY = true;
+      clearTimeout(RE_TYPE_TIMER);
+      RE_TYPE_TIMER = setTimeout(() => reSnapshot(), 700);
+    });
+  }
+  const insertYt = () => {
+    const u = $("#re-url"), row = $("#re-urlrow");
+    const v = u ? String(u.value || "").trim() : "";
+    if (!/youtu\.?be\./.test(v)){ if (u) u.setAttribute("aria-invalid", "true"); return; }
+    if (u) u.removeAttribute("aria-invalid");
+    reInsert("[youtube](" + v + ") @@center:medium@@" + String.fromCharCode(10));
+    if (row) row.hidden = true;
+    if (u) u.value = "";
+  };
+  [["re-url-ok", insertYt],
+   ["re-url-cancel", () => { const r = $("#re-urlrow"); if (r) r.hidden = true; }]
+  ].forEach(([id, fn]) => {
+    const el = $("#" + id);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  });
+  const u2 = $("#re-url");
+  if (u2 && !u2.dataset.wired){
+    u2.dataset.wired = "1";
+    u2.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); insertYt(); } });
+  }
+  const file = $("#re-file");
+  if (file && !file.dataset.wired){
+    file.dataset.wired = "1";
+    file.addEventListener("change", async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      file.value = "";
+      if (!f.type || f.type.indexOf("image/") !== 0){ try { toast("That file is not an image."); } catch(_){} return; }
+      try {
+        try { askPersistentStorage(); } catch(_){}
+        let url = await fileToDataURL(f);
+        if (typeof url !== "string" || url.indexOf("data:") !== 0) throw new Error("no image data");
+        try { url = await fitImageData(url, f.type || ""); } catch(_){}
+        const alt = String(f.name || "image").replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "");
+        await IMG_READY;
+        /* base64 becomes a stored short tag exactly as it does at the desk */
+        let md = String.fromCharCode(10,10) + "![" + alt + "](" + url + ")" + String.fromCharCode(10,10);
+        try { md = await extractInlineImages(md); } catch(_){}
+        reInsert(md);
+        try { toast("Image added"); } catch(_){}
+      } catch(_){
+        try { toast("That image could not be read."); } catch(_){}
+      }
+    });
+  }
+}
+wireReadExtras();
 </script>
 </body>
 </html>

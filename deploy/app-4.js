@@ -1,215 +1,3 @@
-      index = -1;
-      mirror.innerHTML = "";
-      showCount(!!query);
-      return;
-    }
-    if (opts.jump){
-      /* Anchor on the hit we are already on, not on the caret: otherwise every
-         keystroke would re-anchor after the selection and walk the counter
-         forward (typing "force" would land on the 14th hit, not the 1st). */
-      const anchor = typeof opts.anchor === "number" ? opts.anchor
-                   : (previous ? previous.start : editor.selectionStart);
-      let found = -1;
-      for (let i = 0; i < matches.length; i++){
-        if (matches[i].end > anchor){ found = i; break; }
-      }
-      index = found === -1 ? 0 : found;
-    } else if (previous){
-      const same = matches.findIndex(m => m.start === previous.start);
-      index = same !== -1 ? same : Math.min(index, matches.length - 1);
-    } else {
-      index = 0;
-    }
-    if (index < 0 || index >= matches.length) index = 0;
-    showCount(false);
-    paint();
-    if (opts.jump && document.activeElement !== editor){
-      selectHit(matches[index]);
-      ensureVisible();
-    }
-  }
-
-  function step(dir){
-    if (!matches.length) return;
-    index = (index + dir + matches.length) % matches.length;
-    showCount(false);
-    paint();
-    selectHit(matches[index]);
-    ensureVisible();
-    if (document.activeElement !== input) input.focus({ preventScroll: true });
-  }
-
-  function open(){
-    if (isOpen){
-      input.focus({ preventScroll: true });
-      input.select();
-      return;
-    }
-    isOpen = true;
-    bar.classList.add("open");
-    if (findBtn) findBtn.setAttribute("aria-expanded", "true");
-    let seed = "";
-    try {
-      const sel = editor.value.slice(editor.selectionStart, editor.selectionEnd);
-      if (sel && sel.length <= 80 && sel.indexOf("\n") === -1) seed = sel;
-    } catch(_){}
-    if (seed) input.value = seed;
-    syncOverlay();
-    refresh({ jump: true });
-    input.focus({ preventScroll: true });
-    input.select();
-    watchTimer = setInterval(() => {
-      if (isOpen && editor.value !== lastValue) refresh({ jump: false });
-    }, 350);
-  }
-
-  function close(refocus){
-    if (!isOpen) return;
-    isOpen = false;
-    bar.classList.remove("open");
-    if (findBtn) findBtn.setAttribute("aria-expanded", "false");
-    clearTimeout(inputTimer); inputTimer = null;
-    clearTimeout(docTimer); docTimer = null;
-    clearInterval(watchTimer); watchTimer = null;
-    matches = []; index = -1; lastValue = null;
-    mirror.innerHTML = "";
-    mirror.classList.remove("off");
-    countEl.textContent = "0/0";
-    countEl.classList.remove("empty");
-    countEl.title = "";
-    if (refocus){
-      try { editor.focus({ preventScroll: true }); } catch(_) { editor.focus(); }
-    }
-  }
-
-  input.addEventListener("input", () => {
-    clearTimeout(inputTimer);
-    inputTimer = setTimeout(() => refresh({ jump: true }), 60);
-  });
-  input.addEventListener("keydown", e => {
-    if (e.key === "Enter"){ e.preventDefault(); step(e.shiftKey ? -1 : 1); }
-    else if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(true); }
-    else if (e.key === "F3"){ e.preventDefault(); step(e.shiftKey ? -1 : 1); }
-  });
-  // keep the caret in the field while clicking the bar controls
-  [caseBtn, prevBtn, nextBtn].forEach(btn => btn.addEventListener("mousedown", e => e.preventDefault()));
-  prevBtn.addEventListener("click", () => step(-1));
-  nextBtn.addEventListener("click", () => step(1));
-  caseBtn.addEventListener("click", () => {
-    caseSensitive = !caseSensitive;
-    caseBtn.setAttribute("aria-pressed", String(caseSensitive));
-    caseBtn.classList.toggle("active", caseSensitive);
-    refresh({ jump: true });
-    input.focus({ preventScroll: true });
-  });
-  closeBtn.addEventListener("click", () => close(true));
-  if (findBtn) findBtn.addEventListener("click", () => { if (isOpen) close(true); else open(); });
-
-  /* coalesce the frequent document-side updates (typing, resize, note swap) */
-  function scheduleRefresh(){
-    clearTimeout(docTimer);
-    docTimer = setTimeout(() => { docTimer = null; if (isOpen) refresh({ jump: false }); }, 80);
-  }
-
-  /* parent layout changes (design panel toggle, zoom, split width) do not fire
-     window resize, so watch the field itself */
-  if (ResizeObserverCtor){
-    try { new ResizeObserverCtor(() => { if (isOpen) syncOverlay(); }).observe(editor); } catch(_){}
-  }
-
-  editor.addEventListener("scroll", syncOverlay, { passive: true });
-  editor.addEventListener("input", () => { if (isOpen) scheduleRefresh(); });
-  window.addEventListener("resize", () => {
-    if (!isOpen) return;
-    syncOverlay();
-    scheduleRefresh();
-  });
-  if (document.fonts && document.fonts.ready){
-    document.fonts.ready.then(() => { if (isOpen){ syncOverlay(); scheduleRefresh(); } }).catch(() => {});
-  }
-
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape" || e.key === "Esc"){
-      if (isOpen && !document.querySelector("dialog[open]")){ e.preventDefault(); close(true); }
-      return;
-    }
-    if (e.defaultPrevented) return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (!mod || e.altKey || e.shiftKey) return;
-    if (String(e.key).toLowerCase() !== "f") return;
-    if (document.querySelector("dialog[open]")) return;   // let dialogs keep native find
-    const active = document.activeElement;
-    const typing = !!active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" ||
-                                active.tagName === "SELECT" || active.isContentEditable);
-    if (typing && active !== editor && !bar.contains(active)) return;
-    e.preventDefault();
-    open();
-  });
-})();
-
-/* ---------------- outline panel (left) ----------------
-   Lists the headings of the rendered sheet, grouped by the printed page they
-   end up on, so a long sheet can be navigated without hunting through columns.
-   Read-only: it observes #pages (which every render replaces) and never writes
-   into it except for a paint-only flash class on the heading you jump to. */
-(function editorOutline(){
-  const panel = $("#outline-pane"), list = $("#outline-list"), countEl = $("#outline-count");
-  const toggleBtn = $("#btn-outline"), closeBtn = $("#btn-close-outline");
-  const preview = $("#preview-pane"), pagesRoot = $("#pages");
-  if (!panel || !list || !countEl || !preview || !pagesRoot || !toggleBtn) return;
-
-  const LS_KEY = "cheatsheet-studio.outline";
-  const HEADINGS = "h1,h2,h3,h4,h5,h6";
-  const NARROW = "(max-width: 1180px)";
-  const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-
-  let items = [];        // [{ heading, level, text, page, btn }]
-  let signature = "";    // page|level|text per entry — lets a re-render remap instead of rebuild
-  let activeIdx = -1;
-  let buildTimer = null;
-  let lastSnap = "";
-  let pinned = null;     // { idx, until } — keeps a clicked entry current while its jump settles
-  let spyRaf = 0;
-  let flashTimer = null;
-  let flashEl = null;
-
-  const clean = t => (t || "").replace(/\s+/g, " ").trim();
-  const levelOf = h => Math.min(6, Math.max(1, parseInt(String(h.tagName).slice(1), 10) || 1));
-
-  /* ---- jumping into the EDITOR ----
-     The panel lists headings of the *rendered* sheet, but the thing you actually
-     want to edit is the markdown. Scan the editor for its headings (ATX and
-     setext, ignoring fenced code) and pair them with the rendered ones in order,
-     so a click can put you on the exact line instead of just moving the preview. */
-  function sourceHeadings(text){
-    const out = [];
-    const lines = String(text).split("\n");
-    let offset = 0, fence = null;
-    for (let i = 0; i < lines.length; i++){
-      const line = lines[i];
-      if (fence){
-        if (line.trim().startsWith(fence)) fence = null;
-      } else {
-        const f = /^\s{0,3}(```|~~~)/.exec(line);
-        if (f) fence = f[1];
-        else {
-          const atx = /^\s{0,3}(#{1,6})\s+/ .exec(line);
-          if (atx){
-            const text = line.slice(atx[0].length).replace(/\s+#*\s*$/, "").trim();
-            out.push({ level: atx[1].length, text, offset, lineEnd: offset + line.length });
-          } else if (i + 1 < lines.length && line.trim() && !/^\s{0,3}([-*+]|\d+\.)\s/.test(line) &&
-                     /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1])){
-            out.push({ level: lines[i + 1].trim().charAt(0) === "=" ? 1 : 2, text: line.trim(),
-                       offset, lineEnd: offset + line.length });
-          }
-        }
-      }
-      offset += line.length + 1;
-    }
-    return out;
-  }
-  /* Rendering drops far more than emphasis markers — math delimiters become
-     typeset glyphs, links keep only their label — so compare a canonical form:
      letters and digits only. */
   const norm = t => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
   const key = t => norm(t).replace(/[^a-z0-9]+/g, "");
@@ -676,14 +464,15 @@ const READ_THEMES = [
   { id:"black", name:"Full Dark", sub:"OLED black" }
 ];
 const READ_FONTS = {
-  "google":         { name:"Google Sans",     sub:"Clean UI sans",   varName:"--rf-google",  serif:false, sample:"Aa" },
-  "source-serif":   { name:"Source Serif",    sub:"Study serif",     varName:"--rf-serif",   serif:true,  sample:"Aa" },
-  "lora":            { name:"Lora",            sub:"Calligraphic",    varName:"--rf-lora",    serif:true,  sample:"Aa" },
-  "lexend":          { name:"Lexend",          sub:"Reading ease",    varName:"--rf-lexend",  serif:false, sample:"Aa" },
-  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Code & notes",    varName:"--rf-mono",    serif:false, sample:"Aa" }
+  "google":         { name:"Google Sans",     sub:"Default · clean and modern for everything", varName:"--rf-google", serif:false, sample:"The quick brown fox jumps over the lazy dog" },
+  "source-serif":   { name:"Source Serif",    sub:"Long reading · geography, philosophy, history", varName:"--rf-serif", serif:true, sample:"The quick brown fox jumps over the lazy dog" },
+  "lora":            { name:"Lora",            sub:"Warm book serif · essays and literature", varName:"--rf-lora", serif:true, sample:"The quick brown fox jumps over the lazy dog" },
+  "lexend":          { name:"Lexend",          sub:"Easy-reading sans · designed to reduce reading strain", varName:"--rf-lexend", serif:false, sample:"The quick brown fox jumps over the lazy dog" },
+  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Monospace · code and technical notes", varName:"--rf-mono", serif:false, sample:"The quick brown fox jumps over the lazy dog" }
 };
 const READ_FONT_ORDER = ["google","source-serif","lora","lexend","jetbrains-mono"];
-const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720 };
+const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720, zoom:100, align:"left", editSize:"m" };
+const READ_EDIT_SIZES = { s:15, m:18, l:22 };
 
 function normalizeReadTheme(t){
   const legacy = { paper:"light", sepia:"light", alabaster:"light", sunset:"light",
@@ -707,7 +496,10 @@ function normalizeReadPrefs(raw){
     font:   normalizeReadFont(src.font),
     size:   num(src.size, 14, 34, READ_DEFAULTS.size),
     weight: Math.round(num(src.weight, 300, 700, READ_DEFAULTS.weight) / 50) * 50,
-    width:  num(src.width, 460, 1040, READ_DEFAULTS.width)
+    width:  num(src.width, 460, 1040, READ_DEFAULTS.width),
+    zoom:   num(src.zoom, 70, 160, READ_DEFAULTS.zoom),
+    align:  ["left","center","right"].includes(String(src.align || "").toLowerCase()) ? String(src.align).toLowerCase() : READ_DEFAULTS.align,
+    editSize: READ_EDIT_SIZES[String(src.editSize || "").toLowerCase()] ? String(src.editSize).toLowerCase() : READ_DEFAULTS.editSize
   };
 }
 let READ_PREFS = normalizeReadPrefs(null);
@@ -902,7 +694,7 @@ function renderHome(){
         id: n.id, icon: ICO_NOTE, openAct: "open-note", deleteAct: "del-note", deletable: true,
         title: highlight(String(n.title || "Untitled note").slice(0, 90), q),
         meta: escHtml(meta),
-        actions: [{ act:"open-note", label:"Open" }, { act:"read-note", label:"Read" }]
+        actions: [{ act:"open-note", label:"Open" }, { act:"full-edit", label:"Full edit" }]
       });
     }).join("");
   }
@@ -931,17 +723,24 @@ function showHome(){
   renderHome();
   v.hidden = false;
   document.documentElement.classList.add("on-home");
-  try { lsSet("cs-studio:homeview:v1", "home"); } catch(_){}
 }
 function showEditor(){
   const v = $("#view-home");
   if (v) v.hidden = true;
   document.documentElement.classList.remove("on-home");
-  try { lsSet("cs-studio:homeview:v1", "editor"); } catch(_){}
 }
 function homeIsOpen(){
   const v = $("#view-home");
   return !!(v && !v.hidden);
+}
+/* Open = the reading experience (Uni.note's default); Full edit = the design studio. */
+function openNoteInRead(id){
+  const n = homeNotes().find(x => x.id === id);
+  if (!n) return false;
+  uniCall("switchToNote", id);
+  uniCall("renderNotesList");
+  openRead();
+  return true;
 }
 function openNoteFromHome(id){
   const n = homeNotes().find(x => x.id === id);
@@ -1064,6 +863,19 @@ function applyReadPrefs(){
   v.style.setProperty("--rd-size", READ_PREFS.size + "px");
   v.style.setProperty("--rd-weight", String(READ_PREFS.weight));
   v.style.setProperty("--rd-w", READ_PREFS.width + "px");
+  const rpg = $("#read-page");
+  if (rpg){ rpg.style.zoom = (READ_PREFS.zoom / 100); rpg.style.textAlign = READ_PREFS.align; }
+  const rta = $("#re-input");
+  if (rta) rta.style.fontSize = (READ_EDIT_SIZES[READ_PREFS.editSize] || 18) + "px";
+  const rpv = $("#re-preview");
+  if (rpv){ rpv.style.zoom = (READ_PREFS.zoom / 100); rpv.style.textAlign = READ_PREFS.align; }
+  [["re-left","left"],["re-center","center"],["re-right","right"]].forEach(([id, a]) => {
+    const b = $("#" + id); if (b) b.setAttribute("aria-pressed", READ_PREFS.align === a ? "true" : "false");
+  });
+  [["re-s","s"],["re-m","m"],["re-l","l"]].forEach(([id, s]) => {
+    const b = $("#" + id); if (b) b.setAttribute("aria-pressed", READ_PREFS.editSize === s ? "true" : "false");
+  });
+  try { refreshUsageMeter(); } catch(_){}
   const page = $("#read-page");
   if (page) page.classList.toggle("serif", !!def.serif);
 
@@ -1080,8 +892,7 @@ function applyReadPrefs(){
     fonts.innerHTML = READ_FONT_ORDER.map(id => {
       const f = READ_FONTS[id];
       return `<button class="pf-card" type="button" role="radio" data-font-id="${id}" aria-checked="false">
-        <span class="pf-swatch" style="font-family:var(${f.varName})" aria-hidden="true">${escHtml(f.sample)}</span>
-        <span class="pf-name" style="font-family:var(${f.varName})">${escHtml(f.name)}</span>
+        <span class="pf-name" style="font-family:var(${f.varName})">${escHtml(f.name)} — ${escHtml(f.sample)}</span>
         <span class="pf-sub">${escHtml(f.sub)}</span>
       </button>`;
     }).join("");
@@ -1090,7 +901,7 @@ function applyReadPrefs(){
     b.setAttribute("aria-checked", b.dataset.themeId === READ_PREFS.theme ? "true" : "false"));
   if (fonts) fonts.querySelectorAll("[data-font-id]").forEach(b =>
     b.setAttribute("aria-checked", b.dataset.fontId === READ_PREFS.font ? "true" : "false"));
-  [["pf-size","size","px"],["pf-weight","weight",""],["pf-width","width","px"]].forEach(([id, key, unit]) => {
+  [["pf-size","size","px"],["pf-weight","weight",""],["pf-width","width","px"],["pf-zoom","zoom","%"]].forEach(([id, key, unit]) => {
     const input = $("#" + id), out = $("#" + id + "-val");
     if (input && document.activeElement !== input) input.value = READ_PREFS[key];
     if (out) out.textContent = READ_PREFS[key] + unit;
@@ -1101,12 +912,14 @@ function openRead(){
   if (!v) return;
   if (!curNote){ try { toast("Open a note first"); } catch(_){} return; }
   v.hidden = false;
+  closeReadEdit();
   applyReadPrefs();
   renderRead();
   document.documentElement.classList.add("on-read");
   try { $("#btn-read-prefs").focus(); } catch(_){}
 }
 function closeRead(){
+  closeReadEdit();
   const v = $("#view-read");
   if (v) v.hidden = true;
   const p = $("#read-prefs");
@@ -1148,11 +961,16 @@ function initUniMerge(){
     readBtn.addEventListener("click", () => openRead());
   }
   const backBtn = $("#btn-read-back"), closeBtn = $("#btn-read-close"), editBtn = $("#btn-read-edit");
-  if (backBtn && !backBtn.dataset.wired){ backBtn.dataset.wired = "1"; backBtn.addEventListener("click", () => closeRead()); }
+  if (backBtn && !backBtn.dataset.wired){
+    backBtn.dataset.wired = "1";
+    backBtn.addEventListener("click", () => {
+      if (readEditOpen()){ closeReadEdit(); renderRead(); } else closeRead();
+    });
+  }
   if (closeBtn && !closeBtn.dataset.wired){ closeBtn.dataset.wired = "1"; closeBtn.addEventListener("click", () => closeRead()); }
   if (editBtn && !editBtn.dataset.wired){
     editBtn.dataset.wired = "1";
-    editBtn.addEventListener("click", () => { closeRead(); showEditor(); });
+    editBtn.addEventListener("click", () => openReadEdit());
   }
   const prefsBtn = $("#btn-read-prefs"), prefs = $("#read-prefs");
   if (prefsBtn && !prefsBtn.dataset.wired){
@@ -1220,8 +1038,8 @@ function initUniMerge(){
       const el = act.target.closest("[data-act]");
       if (!el) return;
       const a = el.dataset.act, idv = el.dataset.id;
-      if (a === "open-note"){ openNoteFromHome(idv); }
-      else if (a === "read-note"){ if (openNoteFromHome(idv)) openRead(); }
+      if (a === "open-note" || a === "read-note"){ openNoteInRead(idv); }
+      else if (a === "full-edit"){ openNoteFromHome(idv); }
       else if (a === "del-note"){
         const n = homeNotes().find(x => x.id === idv);
         homeConfirm('Delete "' + ((n && n.title) || "this note") + '"? This cannot be undone.').then(ok => {
@@ -1277,7 +1095,10 @@ function initUniMerge(){
   if (!document.documentElement.dataset.uniKeys){
     document.documentElement.dataset.uniKeys = "1";
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape" && readIsOpen()){ closeRead(); return; }
+      if (e.key === "Escape" && readIsOpen()){
+        if (readEditOpen()){ closeReadEdit(); renderRead(); } else closeRead();
+        return;
+      }
       const tag = (e.target && e.target.tagName || "").toLowerCase();
       const typing = tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable);
       if (e.key === "/" && !typing && homeIsOpen()){
@@ -1296,13 +1117,10 @@ function initUniMerge(){
   }
 
   applyReadPrefs();
-  /* Uni.note lands on Home; honour a deep link (#editor) for people who want the desk */
+  /* Owner's rule: opening the URL always lands on Home. Only an explicit
+     #editor / #desk hash drops you straight at the design studio. */
   const hash = String(location.hash || "").toLowerCase();
-  let prefView = "";
-  try { prefView = lsGet("cs-studio:homeview:v1") || ""; } catch(_){}
-  if (hash === "#editor") showEditor();
-  else if (hash === "#home") showHome();
-  else showHome();
+  if (hash === "#editor" || hash === "#desk") showEditor(); else showHome();
 }
 
 /* Re-render Home after the notes library changes (create/delete/switch/cloud pull). */
@@ -1404,3 +1222,241 @@ function wireColourControls(){
 }
 wireColourControls();
 syncColourControls();
+
+/* =====================================================================================
+   Reading view, part two — Uni.note's editor and preference-modal features
+   -------------------------------------------------------------------------------------
+   Edit opens a Uni.note-style writing surface inside the reading view: undo/redo,
+   S/M/L type sizes, three alignments, underline, highlight, a formula wrapper, an
+   image picker that stores bytes through the same pipeline as the design studio,
+   a YouTube link row, a Raw Markdown / preview toggle and Save. Save writes through
+   the desk's own textarea + saveNotesStore(), so multi-tab merging and the cloud
+   push behave exactly as they do at the desk.
+   The preference panel also gains Uni.note's zoom slider, storage meter, fullscreen
+   toggle and the vault / per-note exports.
+   ===================================================================================== */
+let RE_UNDO = [], RE_REDO = [], RE_DIRTY = false, RE_TYPE_TIMER = null;
+
+function reSnapshot(){
+  const ta = $("#re-input"); if (!ta) return;
+  if (RE_UNDO[RE_UNDO.length - 1] === ta.value) return;
+  RE_UNDO.push(ta.value);
+  if (RE_UNDO.length > 60) RE_UNDO.shift();
+  RE_REDO.length = 0;
+  RE_DIRTY = true;
+}
+/* RE_UNDO always holds the current value on top, so undo steps back one entry. */
+function reUndo(){
+  const ta = $("#re-input"); if (!ta || RE_UNDO.length < 2) return;
+  RE_REDO.push(RE_UNDO.pop());
+  ta.value = RE_UNDO[RE_UNDO.length - 1];
+  RE_DIRTY = true;
+}
+function reRedo(){
+  const ta = $("#re-input"); if (!ta || !RE_REDO.length) return;
+  const v = RE_REDO.pop();
+  RE_UNDO.push(v);
+  ta.value = v;
+  RE_DIRTY = true;
+}
+function reWrap(before, after){
+  const ta = $("#re-input"); if (!ta) return;
+  if (ta.hidden) setRawMode(true);
+  reSnapshot();
+  const s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
+  const sel = ta.value.slice(s, e) || "text";
+  ta.value = ta.value.slice(0, s) + before + sel + after + ta.value.slice(e);
+  ta.selectionStart = s + before.length;
+  ta.selectionEnd = s + before.length + sel.length;
+  ta.focus();
+  RE_DIRTY = true;
+}
+function reInsert(text){
+  const ta = $("#re-input"); if (!ta) return;
+  if (ta.hidden) setRawMode(true);
+  reSnapshot();
+  const s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
+  ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+  ta.selectionStart = ta.selectionEnd = s + text.length;
+  ta.focus();
+  RE_DIRTY = true;
+}
+function readEditOpen(){ const ed = $("#read-edit"); return !!(ed && !ed.hidden); }
+function openReadEdit(){
+  const ed = $("#read-edit"), sc = $("#read-scroll"), ta = $("#re-input");
+  if (!ed || !ta || !curNote) return;
+  ta.value = String(curNote.content || "");
+  RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
+  ed.hidden = false;
+  if (sc) sc.hidden = true;
+  setRawMode(true);
+  applyReadPrefs();
+  ta.focus();
+}
+function closeReadEdit(){
+  const ed = $("#read-edit"), sc = $("#read-scroll");
+  if (ed) ed.hidden = true;
+  if (sc) sc.hidden = false;
+  const row = $("#re-urlrow"); if (row) row.hidden = true;
+}
+function setRawMode(raw){
+  const ta = $("#re-input"), pv = $("#re-preview"), btn = $("#re-raw");
+  if (!ta || !pv) return;
+  if (!raw){
+    pv.innerHTML = "";
+    const src = readMarkdownToNode(ta.value);
+    while (src.firstChild) pv.appendChild(src.firstChild);
+    try { postProcess(pv); } catch(_){}
+    applyMediaDirectives(pv);
+    applyReadPrefs();
+  }
+  ta.hidden = !raw;
+  pv.hidden = raw;
+  if (btn) btn.setAttribute("aria-pressed", raw ? "true" : "false");
+}
+function readEditSave(){
+  const ta = $("#re-input"); if (!ta || !curNote) return false;
+  editor.value = ta.value;          // the desk's textarea stays the single source
+  saveNotesStore();                 // merges other tabs, stamps updated, persists
+  uniCall("schedulePush");
+  uniCall("queueRender");
+  RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
+  renderRead();
+  refreshUsageMeter();
+  try { toast("Saved"); } catch(_){}
+  return true;
+}
+function refreshUsageMeter(){
+  const val = $("#pf-usage-val"), bar = $("#pf-usage-bar");
+  if (!val) return;
+  let bytes = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (!k || k.indexOf("cs-studio:") !== 0) continue;
+      bytes += (k.length + String(localStorage.getItem(k) || "").length) * 2;
+    }
+  } catch(_){}
+  const kb = bytes / 1024;
+  val.textContent = (kb >= 1024 ? (kb / 1024).toFixed(2) + " MB"
+                                : kb.toFixed(kb < 10 ? 2 : 1) + " KB") + " / 5 MB";
+  if (bar) bar.style.width = Math.min(100, (bytes / (5 * 1024 * 1024)) * 100).toFixed(1) + "%";
+}
+function downloadText(text, name, mime){
+  try {
+    const blob = new Blob([text], { type: mime || "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch(_){} }, 4000);
+    return true;
+  } catch(_){ return false; }
+}
+function slugName(s, dflt){
+  const s2 = String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return s2 || dflt;
+}
+function exportVault(){
+  const payload = { app:"G/note.", kind:"vault", exported:new Date().toISOString(),
+    notes:(NOTES_STORE && NOTES_STORE.notes) || [], folders:homeState().folders };
+  return downloadText(JSON.stringify(payload, null, 2), "gnote-vault.json", "application/json");
+}
+function exportNoteMd(){
+  if (!curNote) return false;
+  return downloadText(String(curNote.content || ""), slugName(curNote.title, "note") + ".md", "text/markdown");
+}
+function exportNoteJson(){
+  if (!curNote) return false;
+  return downloadText(JSON.stringify(curNote, null, 2), slugName(curNote.title, "note") + ".json", "application/json");
+}
+function toggleFullscreen(){
+  try {
+    const d = document;
+    if (d.fullscreenElement){ if (d.exitFullscreen) return !!d.exitFullscreen(); }
+    else if (d.documentElement && d.documentElement.requestFullscreen) return !!d.documentElement.requestFullscreen();
+  } catch(_){}
+  return false;
+}
+function wireReadExtras(){
+  [["re-undo", () => reUndo()], ["re-redo", () => reRedo()],
+   ["re-s", () => saveReadPrefs({ editSize:"s" })], ["re-m", () => saveReadPrefs({ editSize:"m" })], ["re-l", () => saveReadPrefs({ editSize:"l" })],
+   ["re-left", () => saveReadPrefs({ align:"left" })], ["re-center", () => saveReadPrefs({ align:"center" })], ["re-right", () => saveReadPrefs({ align:"right" })],
+   ["re-underline", () => reWrap("<u>", "</u>")],
+   ["re-highlight", () => reWrap("<mark>", "</mark>")],
+   ["re-math", () => reWrap("$", "$")],
+   ["re-image", () => { const f = $("#re-file"); if (f) f.click(); }],
+   ["re-youtube", () => { const r = $("#re-urlrow"); if (r){ r.hidden = !r.hidden; if (!r.hidden){ const u = $("#re-url"); if (u) u.focus(); } } }],
+   ["re-raw", () => setRawMode($("#re-input") ? $("#re-input").hidden : true)],
+   ["re-save", () => readEditSave()],
+   ["pf-fullscreen", () => toggleFullscreen()],
+   ["pf-vault", () => exportVault()],
+   ["pf-md", () => exportNoteMd()],
+   ["pf-json", () => exportNoteJson()],
+   ["pf-desk", () => { closeRead(); showEditor(); }]
+  ].forEach(([id, fn]) => {
+    const el = $("#" + id);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  });
+  const ta = $("#re-input");
+  if (ta && !ta.dataset.wired){
+    ta.dataset.wired = "1";
+    ta.addEventListener("input", () => {
+      RE_DIRTY = true;
+      clearTimeout(RE_TYPE_TIMER);
+      RE_TYPE_TIMER = setTimeout(() => reSnapshot(), 700);
+    });
+  }
+  const insertYt = () => {
+    const u = $("#re-url"), row = $("#re-urlrow");
+    const v = u ? String(u.value || "").trim() : "";
+    if (!/youtu\.?be\./.test(v)){ if (u) u.setAttribute("aria-invalid", "true"); return; }
+    if (u) u.removeAttribute("aria-invalid");
+    reInsert("[youtube](" + v + ") @@center:medium@@" + String.fromCharCode(10));
+    if (row) row.hidden = true;
+    if (u) u.value = "";
+  };
+  [["re-url-ok", insertYt],
+   ["re-url-cancel", () => { const r = $("#re-urlrow"); if (r) r.hidden = true; }]
+  ].forEach(([id, fn]) => {
+    const el = $("#" + id);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  });
+  const u2 = $("#re-url");
+  if (u2 && !u2.dataset.wired){
+    u2.dataset.wired = "1";
+    u2.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); insertYt(); } });
+  }
+  const file = $("#re-file");
+  if (file && !file.dataset.wired){
+    file.dataset.wired = "1";
+    file.addEventListener("change", async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      file.value = "";
+      if (!f.type || f.type.indexOf("image/") !== 0){ try { toast("That file is not an image."); } catch(_){} return; }
+      try {
+        try { askPersistentStorage(); } catch(_){}
+        let url = await fileToDataURL(f);
+        if (typeof url !== "string" || url.indexOf("data:") !== 0) throw new Error("no image data");
+        try { url = await fitImageData(url, f.type || ""); } catch(_){}
+        const alt = String(f.name || "image").replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "");
+        await IMG_READY;
+        /* base64 becomes a stored short tag exactly as it does at the desk */
+        let md = String.fromCharCode(10,10) + "![" + alt + "](" + url + ")" + String.fromCharCode(10,10);
+        try { md = await extractInlineImages(md); } catch(_){}
+        reInsert(md);
+        try { toast("Image added"); } catch(_){}
+      } catch(_){
+        try { toast("That image could not be read."); } catch(_){}
+      }
+    });
+  }
+}
+wireReadExtras();

@@ -1,55 +1,3 @@
-function groupTopics(blocks, auto){
-  const isStarter = n => n.tagName === "H2" || n.tagName === "H3" || (n.tagName === "H1" && n.classList.contains("sectionlike"));
-  const out = [];
-  let cur = null, keep = false;
-  const close = () => { if (cur){ out.push(cur); cur = null; } };
-  const open = marked => { cur = document.createElement("div"); cur.className = "topic-group"; if (marked) cur.dataset.keep = "1"; };
-  for (const n of blocks){
-    if (n.dataset && n.dataset.break === "topic"){ keep = true; continue; }
-    if (n.dataset && (n.dataset.break === "column" || n.dataset.break === "page")){ close(); out.push(n); continue; }
-    if (isStarter(n) && (auto || keep)){ close(); open(keep); keep = false; cur.appendChild(n); }
-    else if (cur){ cur.appendChild(n); }
-    else if (keep){ open(true); keep = false; cur.appendChild(n); close(); }
-    else out.push(n);
-  }
-  close();
-  return out;
-}
-
-function paginate(contentRoot){
-  // Measure at true print scale. Chromium's rect geometry under CSS `zoom`
-  // is not a reliable basis for pagination. The preview is transform-scaled and
-  // clientHeight is not scaled, so the transform is switched off while packing;
-  // applyZoomScale() puts the scale back when the pack is done.
-  pagesEl.style.transform = "none";
-  pagesEl.innerHTML = "";
-  let pageNo = 1;
-  let cols = newPage(pagesEl, pageNo), ci = 0;
-  const col = () => cols[ci];
-  const advance = (forcePage) => {
-    if (forcePage || ci >= cols.length - 1){ pageNo++; cols = newPage(pagesEl, pageNo); ci = 0; }
-    else ci++;
-  };
-  const blocks = [...contentRoot.childNodes].filter(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
-  // normalise stray text nodes into <p>
-  let norm = blocks.map(n => {
-    if (n.nodeType === 3){ const p = document.createElement("p"); p.textContent = n.textContent.trim(); return p; }
-    return n;
-  });
-  // "Keep topics intact" mode (or explicit <!-- keep-topic --> tags): wrap each
-  // section in a .topic-group so the packer can move it to a fresh column
-  // whole, instead of letting it start at the foot of the current one.
-  if (S.topicFit || norm.some(n => n.nodeType === 1 && n.dataset && n.dataset.break === "topic")){
-    norm = groupTopics(norm, S.topicFit);
-  }
-
-  let placedBlocks = 0;
-  for (let bi = 0; bi < norm.length; bi++){
-    let node = norm[bi];
-    // A break before any content must not manufacture a blank first column/page.
-    // Later consecutive breaks are left alone (an intentional blank column/page).
-    if (node.dataset && node.dataset.break === "column"){ if (placedBlocks) advance(false); continue; }
-    if (node.dataset && node.dataset.break === "page"){ if (placedBlocks) advance(true); continue; }
     // keep headings with (at least the start of) what follows
     place(node, norm[bi+1]);
     placedBlocks++;
@@ -1312,3 +1260,110 @@ $("#btn-share").addEventListener("click", async () => {
     btn.disabled = false;
     if (label) label.textContent = "Share";
   }
+});
+/* Idle work, done once the sheet is on screen: warm the PDF engine so Share
+   starts instantly, pull the sheet fonts in so a slow connection never swaps
+   them under a finished layout, and register the offline shell. */
+try {
+  const warm = () => {
+    loadPdfLibs().catch(() => {});
+    ensureSheetFontReady();
+    registerOfflineShell();
+  };
+  if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 4000 });
+  else setTimeout(warm, 2500);
+} catch(_){}
+/* The app is fully static, so a tiny service worker makes it work with no
+   connection after the first visit. It never pins an old build: navigations are
+   network-first, so online visitors always get the newest index.html. */
+function registerOfflineShell(){
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  } catch(_){}
+}
+
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* ===================== cloud sync (Supabase) =====================
+   The browser stores stay the live copy: typing, undo, rendering, Export and
+   offline editing all work exactly as they did before this existed, and nothing
+   here can block them. The cloud is a mirror that is pushed after a short idle
+   debounce and pulled on sign-in, on boot, when the connection returns and when
+   another device changes something (Realtime).
+
+   Three rules keep it safe:
+     1. Signed out, offline, or with the cloud unreachable, the app is the old
+        app. Every entry point below starts by checking and then returns.
+     2. A write carries the server revision it was based on (`rev`). If the
+        server has moved on, the write affects 0 rows and we reconcile instead of
+        clobbering — the losing version is kept as a separate note, never lost.
+     3. Deletes are tombstones. Without one, the other device would simply
+        re-upload its copy and the note would come back.
+
+   Per-account isolation lives in the profile namespacing above: each account has
+   its own local namespace, so switching accounts on one browser cannot show or
+   upload the previous person's notes. */
+const CLOUD_CFG = {
+  url: "https://sqknldphrozmkimneioh.supabase.co",
+  /* The publishable key is public by design — it ships in this file. It grants
+     nothing on its own: Row Level Security limits every request to the signed-in
+     account's own rows. Never put a secret key here. */
+  key: "sb_publishable_OlLqCIbS5Jt7NGY-uN23Kg_5IFyf_nk",
+  bucket: "gnote-images",
+  /* Flipped to true once the owner has finished CLOUD.md §4 (Google OAuth client
+     pasted into the Supabase dashboard). Until then the button stays hidden and
+     email + password sign-in works with no further setup. */
+  google: false,
+};
+const LS_PENDING = "cs-studio:pending:v1";   // unsent changes, so a reload cannot lose them
+const LS_IMGCACHE = "cs-studio:cloudimg:v1"; // image ids known to exist in the bucket
+const ADOPT_FLAG = "cs-studio:local-adopted"; // which account claimed the pre-account notes
+try { ACCOUNT_SCOPED.add(LS_PENDING); ACCOUNT_SCOPED.add(LS_IMGCACHE); } catch(_){}
+
+let SB = null;
+let CLOUD_ON = false;
+let CLOUD_USER = null;
+let CLOUD_NOTE = "";                 // why we are not syncing, in plain words
+const DIRTY = new Set();             // note ids with local edits not yet pushed
+const DEAD = new Set();              // note ids deleted locally, tombstone not yet pushed
+const REV = new Map();               // note id -> last server revision we saw
+let pushing = false, pulling = false, pushTimer = null, pullTimer = null, rtChannel = null;
+let cloudBooted = false, imgCloudIds = null, imgCloudCache = null;
+
+function cloudReady(){
+  if (typeof supabase === "undefined") { CLOUD_NOTE = CLOUD_NOTE || "Cloud sync is unavailable."; return false; }
+  if (!CLOUD_CFG.url || !CLOUD_CFG.key) return false;
+  if (!SB){
+    try {
+      SB = supabase.createClient(CLOUD_CFG.url, CLOUD_CFG.key, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
+                storageKey: "gnote.cloud.auth" },
+        realtime: { params: { eventsPerSecond: 2 } },
+      });
+    } catch(e){ CLOUD_NOTE = "Cloud client failed to start."; return false; }
+  }
+  return !!SB;
+}
+function cloudStatus(){ return CLOUD_ON ? "on" : "off"; }
+/* On a phone the footer is one tight line, so the signed-in pill drops the
+   (long) email there; the account panel and the button tooltip still show it. */
+const CLOUD_NARROW = (typeof matchMedia === "function") ? matchMedia("(max-width: 760px)") : null;
+function cloudNarrow(){ return !!(CLOUD_NARROW && CLOUD_NARROW.matches); }
+
+/* ---------------- status line ----------------
+   A separate element from #save-state on purpose: that one reports the truth
+   about local storage and must never be overwritten by cloud chatter. */
+function setCloudStatus(kind, text){
+  const el = document.getElementById("cloud-state");
+  if (!el) return;
+  const labels = {
+    off:   text || (CLOUD_NOTE ? "Cloud: " + CLOUD_NOTE : "Not signed in — saved in this browser only"),
+    sync:  "Syncing…",
+    idle:  text || ("Synced" + (CLOUD_USER && !cloudNarrow() ? " · " + CLOUD_USER.email : "")),
+    queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
+    error: text || "Cloud unreachable — your work is safe in this browser",
