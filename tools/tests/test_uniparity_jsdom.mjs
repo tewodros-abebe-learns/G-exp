@@ -20,7 +20,8 @@ const { JSDOM, VirtualConsole } = await loadJsdom();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
 const FILE = process.argv[2] || path.join(ROOT, "index.html");
-const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/, /document\.fonts/];
+const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/, /document\.fonts/,
+               /Could not load iframe|youtube-nocookie/];
 const errors = [];
 const vc = new VirtualConsole();
 const rec = (k) => (...a) => {
@@ -321,8 +322,8 @@ ev("per-note exports produce .md and .json", () => W(`(() => {
   URL.createObjectURL = orig;
   return a === true && b === true && window.__names[0].endsWith('.md') && window.__names[1].endsWith('.json');
 })()`));
-ev("the preference panel offers fullscreen, vault, both note exports and the studio door", () => W(`(() => {
-  return ['pf-fullscreen','pf-vault','pf-md','pf-json','pf-desk'].every(id => !!document.getElementById(id));
+ev("the preference panel offers fullscreen, one export door, an import door and the studio door", () => W(`(() => {
+  return ['pf-fullscreen','pf-export','pf-import','pf-desk'].every(id => !!document.getElementById(id));
 })()`));
 ev("Full edit in the preference panel returns to the design studio", () => W(`(() => {
   openRead();

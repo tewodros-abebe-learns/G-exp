@@ -29,8 +29,8 @@ const NOISE = [
   /Could not parse CSS/,
   /Not implemented: window\.scroll/,
   /imagesReady|paginate|renderNow/,        // the render path needs real layout
-  /document\.fonts/,
-];
+  /document\.fonts/,,
+               /Could not load iframe|youtube-nocookie/];
 const isNoise = m => NOISE.some(re => re.test(m));
 
 const errors = [], noise = [];

@@ -20,7 +20,8 @@ async function loadJsdom(){
 const { JSDOM, VirtualConsole } = await loadJsdom();
 
 const FILE = process.argv[2] || "/home/user/G-exp/index.html";
-const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/, /document\.fonts/];
+const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/, /document\.fonts/,
+               /Could not load iframe|youtube-nocookie/];
 const errors = [];
 const vc = new VirtualConsole();
 const rec = (k) => (...a) => {

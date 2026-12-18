@@ -652,6 +652,39 @@ dialog.pop::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-bl
 .pop-empty{font-size:12.5px;color:var(--text-dim);line-height:1.6;padding:6px 2px}
 
 /* ---------- Uni.note-style inline editor, inside the reading view ---------- */
+/* Section switcher + outline: the reading view's own navigation chrome. Every
+   colour comes from the same --rd-* tokens as the rest of the view, so both
+   light and dark modes stay legible without a single literal. */
+.rd-section{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0}
+.rd-section-label{font-size:9.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--rd-mut)}
+.rd-section-select{max-width:min(30ch,32vw);padding:6px 8px;border-radius:10px;border:1px solid var(--rd-line);
+  background:var(--rd-bg);color:var(--rd-ink);font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
+.rd-section-select:hover{border-color:var(--rd-accent)}
+.rd-section-select:focus-visible{outline:2px solid var(--rd-accent);outline-offset:1px}
+.rd-pos{flex:0 0 auto;font-size:10.5px;font-weight:700;color:var(--rd-mut);font-variant-numeric:tabular-nums;
+  padding:5px 8px;border:1px solid var(--rd-line);border-radius:999px;background:var(--rd-bg)}
+.read-outline{flex:0 0 auto;max-height:46vh;overflow-y:auto;border-bottom:1px solid var(--rd-line);
+  background:var(--rd-card)}
+.rd-out-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--rd-line);
+  position:sticky;top:0;background:var(--rd-card);z-index:2}
+.rd-out-head span{flex:1;font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--rd-mut)}
+.rd-out-list{padding:6px 8px 10px;display:flex;flex-direction:column;gap:1px}
+.rd-out-btn{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--rd-soft);
+  font-family:inherit;font-size:12px;line-height:1.4;padding:6px 9px;border-radius:9px;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-out-btn:hover{background:var(--rd-bg);color:var(--rd-ink)}
+.rd-out-btn[aria-current="true"]{color:var(--rd-accent);font-weight:700;background:var(--rd-bg)}
+.rd-out-btn[data-lv="1"]{font-weight:800;color:var(--rd-ink)}
+.rd-out-btn[data-lv="2"]{padding-left:20px}
+.rd-out-btn[data-lv="3"]{padding-left:32px;font-size:11.5px}
+.rd-out-btn[data-lv="4"],.rd-out-btn[data-lv="5"],.rd-out-btn[data-lv="6"]{padding-left:44px;font-size:11px}
+.rd-out-empty{padding:10px 12px;font-size:11.5px;color:var(--rd-mut)}
+.read-page .rd-flash{background:var(--rd-card);transition:background .5s ease-out}
+@media (max-width:720px){
+  .rd-section-label{display:none}
+  .rd-section-select{max-width:34vw}
+}
+@media print{.read-outline,.rd-section,.rd-pos{display:none !important}}
 .read-edit{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
 .re-toolbar{
   display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:9px 12px;
@@ -1340,7 +1373,7 @@ $$\vec{F}=m\vec{a}$$
 
   </div>
 
-  <input type="file" id="file-md" aria-label="Choose a Markdown file" accept=".md,.markdown,.txt,text/plain" hidden>
+  <input type="file" id="file-md" aria-label="Choose a Markdown, JSON or HTML file to import" accept=".md,.markdown,.txt,.json,.html,.htm,text/plain,application/json,text/html" hidden>
   <input type="file" id="file-img" aria-label="Choose images to insert" accept="image/*" hidden>
 </header>
 
@@ -1386,7 +1419,7 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
           <span class="btn-label">Sample</span>
         </button>
-        <button class="btn small ghost" id="btn-import" title="Import a Markdown or text file">
+        <button class="btn small ghost" id="btn-import" title="Import a .md, .json or .html file">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7 9 5-5 5 5"/><path d="M4 19h16"/></svg>
           <span class="btn-label">Import</span>
         </button>
@@ -1775,6 +1808,15 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <div class="read-title" id="read-title">Reading</div>
+    <label class="rd-section" id="rd-section-wrap" title="This note is split into sections at its top headings">
+      <span class="rd-section-label" id="rd-section-label">Section</span>
+      <select class="rd-section-select" id="rd-section" aria-label="Jump to a section"></select>
+    </label>
+    <span class="rd-pos" id="rd-pos" aria-live="off">1 / 1</span>
+    <button class="rbtn icon" id="btn-read-outline" type="button" aria-label="Outline" aria-expanded="false"
+            title="Outline - every heading in this note">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+    </button>
     <button class="rbtn" id="btn-read-edit" type="button" title="Edit this note">
       <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
       <span>Edit</span>
@@ -1786,6 +1828,16 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </div>
+
+  <nav class="read-outline" id="read-outline" hidden aria-label="Outline">
+    <div class="rd-out-head">
+      <span id="rd-out-count">No headings yet</span>
+      <button class="rbtn icon" id="btn-read-outline-close" type="button" aria-label="Close the outline">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="rd-out-list" id="rd-out-list"></div>
+  </nav>
 
   <div class="read-edit" id="read-edit" hidden>
     <div class="re-toolbar" role="toolbar" aria-label="Editing tools">
@@ -1843,11 +1895,14 @@ $$\vec{F}=m\vec{a}$$
       <button class="pf-btn" id="pf-fullscreen" type="button">
         <svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Toggle fullscreen
       </button>
-      <button class="pf-btn primary" id="pf-vault" type="button">
-        <svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>Vault export (.json)
+      <button class="pf-btn primary" id="pf-export" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 19h16"/></svg>
+        Export this note or one section
       </button>
-      <button class="pf-btn" id="pf-md" type="button">This note (.md)</button>
-      <button class="pf-btn" id="pf-json" type="button">This note (.json)</button>
+      <button class="pf-btn" id="pf-import" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 19h16"/></svg>
+        Import a .md, .json or .html file
+      </button>
       <button class="pf-btn" id="pf-desk" type="button">Full edit in the design studio</button>
     </div>
   </div>
@@ -1860,6 +1915,34 @@ $$\vec{F}=m\vec{a}$$
 <!-- ========== Pop-ups: the editor's secondary controls (Uni.note's modal language) ==========
      Nothing here is a new surface: these are the size, alignment, colour, video and
      photo controls that used to crowd the toolbar, moved behind one tap each. -->
+
+<dialog id="export-pop" class="pop" aria-labelledby="export-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="export-title">Export</h2>
+      <p class="pop-sub">Take one section, the whole note, or everything with you.</p></div>
+    <button class="pop-x" type="button" data-pop-close="export-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body">
+    <div class="pop-label">What to export</div>
+    <div class="pop-grid" id="ex-scope" role="radiogroup" aria-label="What to export">
+      <button class="pop-card" type="button" role="radio" data-ex-scope="section" aria-checked="false"><b>This section</b><span id="ex-scope-name">No sections yet</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-scope="note" aria-checked="true"><b>The whole note</b><span>Every section, in order</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-scope="vault" aria-checked="false"><b>Everything</b><span>All notes and folders</span></button>
+    </div>
+    <div class="pop-label">Format</div>
+    <div class="pop-grid" id="ex-format" role="radiogroup" aria-label="Export format">
+      <button class="pop-card" type="button" role="radio" data-ex-format="md" aria-checked="true"><b>Markdown</b><span>.md - plain text, editable anywhere</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-format="json" aria-checked="false"><b>JSON</b><span>.json - imports back exactly</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-format="html" aria-checked="false"><b>Web page</b><span>.html - opens in any browser, plays videos</span></button>
+    </div>
+    <p class="pop-hint" id="ex-hint" role="status">Choose a scope and a format.</p>
+  </div>
+  <div class="pop-foot">
+    <button class="btn ghost" type="button" data-pop-close="export-pop">Cancel</button>
+    <button class="btn primary" type="button" id="ex-go">Export</button>
+  </div>
+</dialog>
+
 <dialog id="re-insert-pop" class="pop" aria-labelledby="re-insert-title">
   <div class="pop-head">
     <div><h2 class="pop-title" id="re-insert-title">Insert</h2>
@@ -2922,6 +3005,10 @@ $$P = \frac{W}{t} \qquad \text{or} \qquad P = \frac{E}{t}$$
    reading preferences own it (see applyReadPrefs); this is only the copy the
    early boot code is allowed to read. */
 let APP_THEME = "dark";
+/* Which note the reading view is showing, and the source offset it should land on
+   after the next render. Declared here (not near renderRead) because boot() can
+   reach the reading view long before that region of the script is evaluated. */
+var READ_NAV = { note: null, keep: null };
 const defaultSettings = {
   cols:1, paper:"a4", margin:20, columnGap:0,
   font:11, lineHeight:1.7, density:"1.7",
@@ -3454,6 +3541,9 @@ function postProcess(root, srcMd){
     try { stampMediaLines(root, srcMd); } catch(_){}
   }
   applySentenceSpacing(root);
+  /* a reading surface learns which span of the source produced each block, so
+     moving between reading, editing and previewing lands on the same segment */
+  if (liveMedia && srcMd != null){ try { stampBlocks(root, srcMd); } catch(_){} }
 }
 
 /* ---------------- pagination: blocks → columns → pages ---------------- */
@@ -4258,10 +4348,13 @@ function isTextLikeFile(file){
   if (!file) return false;
   return (file.type && file.type.startsWith("text/")) || /\.(md|markdown|txt|text)$/i.test(file.name || "");
 }
+/* A text file dropped on the desk still lands in the editor; anything else goes
+   through the importer, which understands .json and .html as well. */
 async function handleMdFile(file){
   if (!file) return;
   if (!isTextLikeFile(file)){
-    toast("Unsupported file: import a .md, .markdown or .txt file, or an image.");
+    if (/\.(json|html?|htm)$/i.test(String(file.name || ""))){ await handleImportFile(file); return; }
+    toast("Unsupported file: import a .md, .markdown, .txt, .json or .html file, or an image.");
     return;
   }
     try {
@@ -4285,6 +4378,7 @@ async function handleMdFile(file){
 async function handleFiles(files){
   for (const file of [...(files || [])]){
     if (file.type && file.type.startsWith("image/")) await handleImageFile(file);
+    else if (/\.(json|html?|htm)$/i.test(String(file.name || ""))) await handleImportFile(file);
     else await handleMdFile(file);
   }
 }
@@ -4321,7 +4415,10 @@ $("#btn-clear").addEventListener("click", async () => {
   saveContent(); renderNow().catch(reportRenderError);
 });
 $("#btn-import").addEventListener("click", () => $("#file-md").click());
-$("#file-md").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) handleMdFile(f); });
+$("#file-md").addEventListener("change", e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = "";
+  if (f) handleImportFile(f);
+});
 $("#btn-image").addEventListener("click", () => $("#file-img").click());
 $("#file-img").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) handleImageFile(f); });
 
@@ -6897,7 +6994,17 @@ function saveReadPrefs(patch){
   READ_PREFS = normalizeReadPrefs({ ...READ_PREFS, ...(patch || {}) });
   READ_UPDATED = Date.now();
   try { lsSet(READ_KEY, JSON.stringify(READ_PREFS)); } catch(_){}
+  /* a new size, font or zoom reflows the page: hold the reader on the same block
+     instead of letting the reflow slide them somewhere else */
+  const sc = $("#read-scroll"), page = $("#read-page");
+  const off = (sc && !sc.hidden) ? anchorOffsetOf(sc, page) : null;
   applyReadPrefs();
+  if (off != null){
+    const restore = () => { try { scrollToOffset(sc, page, off); } catch(_){} };
+    restore();
+    try { requestAnimationFrame(restore); } catch(_){}
+    try { setTimeout(restore, 220); } catch(_){}
+  }
   try { scheduleStatePush(); } catch(_){}
 }
 
@@ -7466,6 +7573,19 @@ function extractYouTubeId(input){
     if (seg[0] === "watch") videoId = u.searchParams.get("v") || "";
     else if (seg[0] === "embed" || seg[0] === "shorts" || seg[0] === "live" || seg[0] === "v") videoId = seg[1] || "";
     start = ytParseStart(u.searchParams.get("t") || u.searchParams.get("start"));
+    /* A shared link sometimes carries a second question mark - watch?v=ID?t=90s -
+       which any URL parser reads as part of the value, so the id fails its shape
+       check and a video the reader can plainly see is refused. Split it back
+       apart instead. */
+    const q = String(videoId).indexOf("?");
+    if (q >= 0){
+      const tail = String(videoId).slice(q + 1);
+      videoId = String(videoId).slice(0, q);
+      if (!start){
+        const m = /(?:^|&)(?:t|start)=([^&]*)/.exec(tail);
+        if (m) start = ytParseStart(m[1]);
+      }
+    }
   }
   videoId = String(videoId || "").trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
@@ -7646,7 +7766,7 @@ function setSurfaceText(s, text){
     try { const ed = $("#editor"); if (ed) ed.value = text; } catch(_){}
     try { saveNotesStore(); } catch(_){}
     try { renderNotesList(); } catch(_){}
-    try { renderRead(); } catch(_){}
+    try { renderReadKeeping(); } catch(_){}
     return;
   }
   const ta = s.el;
@@ -7950,6 +8070,479 @@ function applyMediaDirectives(root){
   });
   return applied;
 }
+
+/* =================================================================== *
+ * Segment anchors: reading, editing and previewing stay in one place
+ * ---------------------------------------------------------------------
+ * The reading view, its inline editor and the editor's preview all show the same
+ * markdown. Switching between them used to throw the reader back to the top of the
+ * note, so every rendered block now learns which span of the source produced it, and
+ * each surface hands the next one an offset to land on. The mapping is derived from
+ * the markdown (blank-line blocks, fence- and LaTeX-aware) rather than stored, so it
+ * can never disagree with the note.
+ * =================================================================== */
+function mdBlocks(md){
+  const src = String(md == null ? "" : md);
+  const lines = [];
+  let p = 0;
+  src.split("\n").forEach(text => { lines.push({ text, start: p, end: p + text.length }); p += text.length + 1; });
+  const out = [];
+  let cur = null, fence = null, latexClose = null, envs = 0;
+  const flush = () => { if (cur){ out.push(cur); cur = null; } };
+  lines.forEach((ln, i) => {
+    const t = ln.text.trim();
+    const fm = /^(`{3,}|~{3,})/.exec(t);
+    if (fm && !fence){                       // a fence always starts its own block
+      flush();
+      cur = { start: ln.start, end: ln.end, line: i, text: ln.text };
+      fence = fm[1];
+      return;
+    }
+    if (fence){
+      cur.end = ln.end; cur.text = src.slice(cur.start, ln.end);
+      if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length){ fence = null; flush(); }
+      return;
+    }
+    const inside = envs > 0 || !!latexClose;
+    if (!inside && t === ""){ flush(); return; }
+    if (!inside && !cur){
+      if (t.startsWith("$$") && !(t.length > 2 && t.endsWith("$$"))) latexClose = "$$";
+      else if (t.startsWith("\\[") && !t.endsWith("\\]")) latexClose = "\\]";
+    }
+    for (const m of ln.text.matchAll(/\\(begin|end)\{([^}]+)\}/g)){
+      if (m[1] === "begin") envs++; else if (envs > 0) envs--;
+    }
+    if (latexClose === "$$" && (t === "$$" || (t.length > 2 && t.endsWith("$$")))) latexClose = null;
+    else if (latexClose === "\\]" && t.endsWith("\\]")) latexClose = null;
+    if (!cur) cur = { start: ln.start, end: ln.end, line: i, text: ln.text };
+    else { cur.end = ln.end; cur.text = src.slice(cur.start, ln.end); }
+  });
+  flush();
+  return out;
+}
+/* Which block holds a character offset? Pure, so it can be tested without layout. */
+function blockAtOffset(blocks, offset){
+  const list = Array.isArray(blocks) ? blocks : [];
+  const at = Number(offset) || 0;
+  for (let i = 0; i < list.length; i++){
+    const b = list[i];
+    if (at >= (b.start || 0) && at <= (b.end || 0)) return b;
+    if ((b.start || 0) > at) return list[Math.max(0, i - 1)];
+  }
+  return list.length ? list[list.length - 1] : null;
+}
+/* Stamp every top-level rendered block with the source span it came from. */
+function stampBlocks(root, md){
+  if (!root || !root.children) return 0;
+  const blocks = mdBlocks(md);
+  if (!blocks.length) return 0;
+  const norm = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  const kids = Array.from(root.children);
+  let bi = 0, done = 0;
+  kids.forEach(el => {
+    if (bi >= blocks.length) return;
+    const b = blocks[bi];
+    /* a media wrapper's text is the print card's, not the source's, so its own
+       line stamp decides; everything else is matched on its first words and falls
+       back to document order */
+    const lineStamp = el.getAttribute && el.getAttribute("data-src-line");
+    let hit = b;
+    if (lineStamp != null){
+      const byLine = blocks.find(x => x.line === Number(lineStamp));
+      if (byLine) hit = byLine;
+    } else {
+      const want = norm(el.textContent).slice(0, 28);
+      if (want && norm(hit.text).indexOf(want) !== 0 && !el.querySelector("img,iframe,svg")){
+        const ahead = blocks.slice(bi, bi + 4).findIndex(x => norm(x.text).indexOf(want) === 0);
+        if (ahead > 0){ bi += ahead; hit = blocks[bi]; }
+      }
+    }
+    el.setAttribute("data-blk-start", String(hit.start));
+    el.setAttribute("data-blk-end", String(hit.end));
+    el.setAttribute("data-blk-line", String(hit.line));
+    if (hit !== b) bi = blocks.indexOf(hit);
+    bi++; done++;
+  });
+  return done;
+}
+/* Geometry of the stamped blocks inside one scroller, in document order. */
+function anchorItems(scroller, root){
+  if (!scroller || !root || !root.children) return [];
+  let base = 0;
+  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
+  const top = scroller.scrollTop || 0;
+  return Array.from(root.children)
+    .filter(el => el.getAttribute && el.getAttribute("data-blk-start") != null)
+    .map(el => {
+      let r = { top: 0, height: 0 };
+      try { r = el.getBoundingClientRect(); } catch(_){}
+      return { top: (r.top || 0) - base + top, height: r.height || 0,
+               start: Number(el.getAttribute("data-blk-start")),
+               end: Number(el.getAttribute("data-blk-end")) };
+    })
+    .filter(it => Number.isFinite(it.start));
+}
+/* The first block still on screen. Pure so it can be tested without a browser. */
+function pickAnchor(items, viewportTop){
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return null;
+  const at = Number(viewportTop) || 0, tol = 6;
+  for (const it of list) if ((it.top || 0) + (it.height || 0) > at + tol) return it;
+  return list[list.length - 1];
+}
+function anchorOffsetOf(scroller, root){
+  const items = anchorItems(scroller, root);
+  if (!items.length) return null;
+  const hit = pickAnchor(items, scroller ? scroller.scrollTop || 0 : 0);
+  return hit ? hit.start : null;
+}
+/* Land a scroller on a source offset. Never moves when the offset cannot be
+   mapped, so a failed lookup keeps the reader where they were. */
+function scrollToOffset(scroller, root, offset){
+  if (!scroller || !root || offset == null) return false;
+  const kids = Array.from(root.children || []);
+  const el = kids.find(e => Number(e.getAttribute("data-blk-start")) === Number(offset))
+    || kids.find(e => {
+         const s = Number(e.getAttribute("data-blk-start")), x = Number(e.getAttribute("data-blk-end"));
+         return Number.isFinite(s) && s <= Number(offset) && Number(offset) <= x;
+       });
+  if (!el) return false;
+  let base = 0, top = 0;
+  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
+  try { top = el.getBoundingClientRect().top || 0; } catch(_){}
+  const y = Math.max(0, top - base + (scroller.scrollTop || 0) - 6);
+  try { scroller.scrollTop = y; } catch(_){ return false; }
+  return true;
+}
+/* Where a character offset sits inside a wrapping textarea, measured with a mirror
+   (a textarea has no line-index to pixel mapping of its own). */
+function caretPixelTop(ta, offset){
+  if (!ta) return 0;
+  let mirror = document.getElementById("re-mirror");
+  if (!mirror){
+    mirror = document.createElement("div");
+    mirror.id = "re-mirror";
+    mirror.setAttribute("aria-hidden", "true");
+    mirror.style.cssText = "position:absolute;top:-9999px;left:-9999px;visibility:hidden;white-space:pre-wrap;word-break:break-word;pointer-events:none";
+    document.body.appendChild(mirror);
+  }
+  try {
+    const cs = window.getComputedStyle(ta);
+    ["fontFamily","fontSize","fontWeight","fontStyle","lineHeight","letterSpacing","paddingTop","paddingRight","paddingBottom","paddingLeft","borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth","tabSize"].forEach(k => {
+      try { mirror.style[k] = cs[k]; } catch(_){}
+    });
+    mirror.style.width = (ta.clientWidth || 600) + "px";
+    const value = String(ta.value || "");
+    const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
+    mirror.textContent = value.slice(0, at);
+    const mark = document.createElement("span");
+    mark.textContent = value.slice(at) || ".";
+    mirror.appendChild(mark);
+    return Math.max(0, mark.offsetTop || 0);
+  } catch(_){ return 0; }
+}
+/* Put the caret on a source offset and bring it to the top of the textarea. */
+function placeCaretAt(ta, offset){
+  if (!ta) return false;
+  const value = String(ta.value || "");
+  const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
+  try { ta.setSelectionRange(at, at); } catch(_){}
+  const y = caretPixelTop(ta, at);
+  if (y > 0){ try { ta.scrollTop = Math.max(0, y - 8); } catch(_){} }
+  return true;
+}
+/* ===================================================================
+ * Sections: one note, split at the heading level it actually uses
+ * ---------------------------------------------------------------------
+ * Uni.note treats a note as a set of sections - "one page, as long as you
+ * want". Here the note stays ONE markdown string, because the desk, the PDF
+ * export, the cloud sync, undo and the multi-tab merge all work on that string
+ * and none of them need to know about sections. The sections are DERIVED from
+ * the headings every time they are asked for: H1 splits the note when the note
+ * uses H1s, otherwise H2 splits it, and a note with neither is a single
+ * section. Nothing is stored, so nothing can disagree with the note.
+ * =================================================================== */
+var READ_SECTIONS = [];      // [{index,level,text,line,start,end,blockStart,headings[]}]
+var SECTION_INDEX = 0;       // the section the reader is on
+var SECTION_LEVEL = 0;       // 0 = the note has no split headings at all
+var READ_OUTLINE_OPEN = false;
+
+/* Every heading in the source, with its character offset. Fence-aware, and it
+   understands setext headings too, so a heading inside a code block never
+   becomes a section. */
+function mdHeadings(md){
+  const src = String(md == null ? "" : md);
+  const lines = src.split("\n");
+  const out = [];
+  let offset = 0, fence = null;
+  for (let i = 0; i < lines.length; i++){
+    const line = lines[i];
+    if (fence){ if (line.trim().startsWith(fence)) fence = null; }
+    else {
+      const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) fence = f[1];
+      else {
+        const atx = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
+        if (atx){
+          out.push({ level: atx[1].length,
+                     text: atx[2].replace(/\s+#*\s*$/, "").trim(),
+                     line: i, offset });
+        } else if (i + 1 < lines.length && line.trim()
+                   && !/^\s{0,3}([-*+]|\d+\.)\s/.test(line)
+                   && /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1])){
+          out.push({ level: lines[i + 1].trim().charAt(0) === "=" ? 1 : 2,
+                     text: line.trim(), line: i, offset });
+        }
+      }
+    }
+    offset += line.length + 1;
+  }
+  return out;
+}
+/* Derive the section list. Pure: same markdown in, same sections out. */
+function parseSections(md, fallbackTitle){
+  const src = String(md == null ? "" : md);
+  const hs = mdHeadings(src);
+  const level = hs.some(h => h.level === 1) ? 1 : (hs.some(h => h.level === 2) ? 2 : 0);
+  const blocks = mdBlocks(src);
+  const cuts = level ? hs.filter(h => h.level === level) : [];
+  const secs = [];
+  if (!cuts.length){
+    secs.push({ index: 0, level: 0, text: String(fallbackTitle || "").trim() || "Whole note",
+                line: 0, start: 0, end: src.length, blockStart: 0, headings: hs.slice() });
+    return secs;
+  }
+  cuts.forEach((h, i) => {
+    const start = h.offset;
+    const end = i + 1 < cuts.length ? cuts[i + 1].offset : src.length;
+    const blk = blockAtOffset(blocks, start);
+    secs.push({ index: i, level: h.level, text: h.text || ("Section " + (i + 1)),
+                line: h.line, start, end, blockStart: blk ? blk.start : start, headings: [] });
+  });
+  /* markdown before the first cut heading is its own section, so nothing is
+     hidden by the switcher */
+  if (secs[0].start > 0){
+    const blk = blockAtOffset(blocks, 0);
+    secs.unshift({ index: 0, level: level, text: String(fallbackTitle || "").trim() || "Introduction",
+                   line: 0, start: 0, end: secs[0].start, blockStart: blk ? blk.start : 0, headings: [] });
+  }
+  hs.forEach(h => {
+    const at = secs.findIndex(sec => h.offset >= sec.start && h.offset < sec.end);
+    if (at >= 0) secs[at].headings.push(h);
+  });
+  return secs.map((sec, i) => Object.assign({}, sec, { index: i }));
+}
+function sectionOfOffset(offset){
+  const at = Number(offset) || 0;
+  for (let i = READ_SECTIONS.length - 1; i >= 0; i--) if (at >= READ_SECTIONS[i].start) return READ_SECTIONS[i];
+  return READ_SECTIONS.length ? READ_SECTIONS[0] : null;
+}
+function sectionIndexOfOffset(offset){
+  const sec = sectionOfOffset(offset);
+  return sec ? sec.index : 0;
+}
+/* The markdown of one section, as its own document. */
+function sectionMarkdown(i){
+  const sec = READ_SECTIONS[i] || READ_SECTIONS[SECTION_INDEX];
+  if (!sec) return "";
+  const src = curNote ? String(curNote.content || "") : "";
+  return src.slice(sec.start, sec.end).replace(/^\n+/, "").replace(/\s+$/, "");
+}
+function currentSection(){ return READ_SECTIONS[SECTION_INDEX] || READ_SECTIONS[0] || null; }
+
+/* ---- the chrome: section switcher, position badge, outline ---- */
+function paintSectionChrome(){
+  const sel = $("#rd-section"), pos = $("#rd-pos"), wrap = $("#rd-section-wrap");
+  const many = READ_SECTIONS.length > 1;
+  if (wrap) wrap.hidden = !many;
+  if (pos) pos.hidden = !many;
+  if (!sel) return;
+  if (SECTION_INDEX >= READ_SECTIONS.length) SECTION_INDEX = Math.max(0, READ_SECTIONS.length - 1);
+  if (many){
+    /* rebuild only when the option set actually changed: the select can be the
+       element the reader is interacting with */
+    const sig = READ_SECTIONS.map(sec => sec.level + "|" + sec.text).join("\u0001");
+    if (sel.dataset.sig !== sig){
+      sel.dataset.sig = sig;
+      sel.innerHTML = READ_SECTIONS.map(sec =>
+        '<option value="' + sec.index + '">' + escHtml(sec.text.slice(0, 60)) + "</option>").join("");
+    }
+    sel.value = String(SECTION_INDEX);
+  }
+  if (pos) pos.textContent = (SECTION_INDEX + 1) + " / " + Math.max(1, READ_SECTIONS.length);
+}
+/* The outline marks the deepest heading at or above what is on screen. */
+function paintOutlineCurrent(off){
+  const list = $("#rd-out-list");
+  if (!list) return;
+  let at = Number(off);
+  if (!Number.isFinite(at)){
+    const sc = $("#read-scroll"), page = $("#read-page");
+    const seen = (sc && page && !sc.hidden) ? anchorOffsetOf(sc, page) : null;
+    const sec = currentSection();
+    at = seen != null ? seen : (sec ? sec.start : 0);
+  }
+  const btns = Array.from(list.querySelectorAll(".rd-out-btn"));
+  let cur = null;
+  btns.forEach(b => { if (Number(b.dataset.off) <= at) cur = b; });
+  btns.forEach(b => b.setAttribute("aria-current", b === cur ? "true" : "false"));
+}
+function renderReadSections(){
+  const n = curNote;
+  READ_SECTIONS = n ? parseSections(String(n.content || ""), n.title) : [];
+  SECTION_LEVEL = READ_SECTIONS.length ? READ_SECTIONS[0].level : 0;
+  if (SECTION_INDEX >= READ_SECTIONS.length) SECTION_INDEX = 0;
+  paintSectionChrome();
+  const list = $("#rd-out-list"), countEl = $("#rd-out-count");
+  const hs = [];
+  READ_SECTIONS.forEach(sec => sec.headings.forEach(h => hs.push(h)));
+  hs.sort((a, b) => a.offset - b.offset);
+  if (countEl) countEl.textContent = hs.length
+    ? hs.length + (hs.length === 1 ? " heading" : " headings")
+    : "No headings yet";
+  if (list){
+    list.innerHTML = hs.length ? hs.map(h =>
+      '<button class="rd-out-btn" type="button" data-lv="' + h.level + '" data-off="' + h.offset + '"' +
+      ' data-line="' + h.line + '" title="' + escHtml(h.text) + '">' + escHtml(h.text || "(untitled)") + "</button>"
+    ).join("") : '<div class="rd-out-empty">Add a heading with # or ## and the outline fills in.</div>';
+  }
+  paintOutlineCurrent();
+  const out = $("#read-outline"), btn = $("#btn-read-outline");
+  if (out) out.hidden = !READ_OUTLINE_OPEN;
+  if (btn) btn.setAttribute("aria-expanded", READ_OUTLINE_OPEN ? "true" : "false");
+}
+function setReadOutline(open){
+  READ_OUTLINE_OPEN = !!open;
+  const out = $("#read-outline"), btn = $("#btn-read-outline");
+  if (out) out.hidden = !READ_OUTLINE_OPEN;
+  if (btn) btn.setAttribute("aria-expanded", READ_OUTLINE_OPEN ? "true" : "false");
+  try { lsSet("cs-studio:readoutline:v1", READ_OUTLINE_OPEN ? "1" : "0"); } catch(_){}
+}
+/* Jump to a section: the reader lands on its heading, and the switcher, the
+   badge and the outline all follow. */
+function selectSection(i, opts){
+  const want = Math.max(0, Math.min(READ_SECTIONS.length - 1, Number(i) || 0));
+  const moved = want !== SECTION_INDEX;
+  SECTION_INDEX = want;
+  paintSectionChrome();
+  paintOutlineCurrent();
+  const sec = READ_SECTIONS[want];
+  if (!sec) return moved;
+  /* jumping is the point of the switcher, so it happens unless a caller
+     explicitly asks for a silent selection */
+  if (!opts || opts.jump !== false){
+    const sc = $("#read-scroll"), page = $("#read-page");
+    READ_NAV.keep = sec.blockStart;
+    if (sc && page && !sc.hidden) scrollToOffset(sc, page, sec.blockStart);
+  }
+  return moved;
+}
+/* Jump to one heading, in either surface: reading scrolls to it and flashes it,
+   editing puts the caret on its line. */
+function jumpToHeading(offset, line){
+  const ed = $("#read-edit");
+  if (ed && !ed.hidden){
+    const ta = $("#re-input");
+    if (ta) placeCaretAt(ta, offset);
+    SECTION_INDEX = sectionIndexOfOffset(offset);
+    paintSectionChrome(); paintOutlineCurrent();
+    return true;
+  }
+  const sc = $("#read-scroll"), page = $("#read-page");
+  if (!sc || !page) return false;
+  READ_NAV.keep = offset;
+  scrollToOffset(sc, page, offset);
+  SECTION_INDEX = sectionIndexOfOffset(offset);
+  paintSectionChrome();
+  const kids = Array.from(page.children);
+  const el = kids.find(e => Number(e.getAttribute("data-blk-start")) === Number(offset));
+  if (el){
+    el.classList.remove("rd-flash");
+    void el.offsetWidth;
+    el.classList.add("rd-flash");
+    setTimeout(() => { try { el.classList.remove("rd-flash"); } catch(_){} }, 1800);
+  }
+  paintOutlineCurrent();
+  return true;
+}
+/* Keep the switcher honest while the reader scrolls. */
+function readScrollSpy(){
+  if (!READ_SECTIONS.length) return;
+  const sc = $("#read-scroll"), page = $("#read-page");
+  if (!sc || !page || sc.hidden) return;
+  const off = anchorOffsetOf(sc, page);
+  if (off == null) return;
+  const i = sectionIndexOfOffset(off);
+  if (i !== SECTION_INDEX){ SECTION_INDEX = i; paintSectionChrome(); }
+  paintOutlineCurrent();
+}
+function wireReadNav(){
+  const sc = $("#read-scroll");
+  if (sc && !sc.dataset.navWired){
+    sc.dataset.navWired = "1";
+    let raf = 0;
+    sc.addEventListener("scroll", () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; try { readScrollSpy(); } catch(_){} });
+    }, { passive: true });
+  }
+  const sel = $("#rd-section");
+  if (sel && !sel.dataset.navWired){
+    sel.dataset.navWired = "1";
+    sel.addEventListener("change", () => { try { selectSection(sel.value); } catch(_){} });
+  }
+  const ob = $("#btn-read-outline"), cb = $("#btn-read-outline-close");
+  if (ob && !ob.dataset.navWired){
+    ob.dataset.navWired = "1";
+    ob.addEventListener("click", () => { try { setReadOutline(!READ_OUTLINE_OPEN); } catch(_){} });
+  }
+  if (cb && !cb.dataset.navWired){
+    cb.dataset.navWired = "1";
+    cb.addEventListener("click", () => { try { setReadOutline(false); } catch(_){} });
+  }
+  const list = $("#rd-out-list");
+  if (list && !list.dataset.navWired){
+    list.dataset.navWired = "1";
+    list.addEventListener("click", ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest(".rd-out-btn") : null;
+      if (!b) return;
+      try { jumpToHeading(Number(b.dataset.off), Number(b.dataset.line)); } catch(_){}
+    });
+  }
+  /* Alt+ArrowUp/Down steps section to section while editing, as in Uni.note */
+  const ta = $("#re-input");
+  if (ta && !ta.dataset.navWired){
+    ta.dataset.navWired = "1";
+    ta.addEventListener("keydown", ev => {
+      if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+      if (!READ_SECTIONS.length) return;
+      ev.preventDefault();
+      const secs = parseSections(String(ta.value || ""), curNote && curNote.title);
+      const caret = ta.selectionStart || 0;
+      /* the section the caret is IN is the last one that starts at or before it */
+      let at = 0;
+      for (let k = secs.length - 1; k >= 0; k--) if (caret >= secs[k].start){ at = k; break; }
+      const next = ev.key === "ArrowDown" ? Math.min(secs.length - 1, at + 1) : Math.max(0, at - 1);
+      placeCaretAt(ta, secs[next].start);
+      READ_SECTIONS = secs;
+      SECTION_INDEX = next;
+      paintSectionChrome(); paintOutlineCurrent();
+    });
+  }
+}
+try {
+  const savedOutline = String(localStorage.getItem("cs-studio:readoutline:v1") || "");
+  READ_OUTLINE_OPEN = savedOutline === "1";
+} catch(_){}
+
+/* Re-render the reading view and land back on the same block. */
+function renderReadKeeping(){
+  const sc = $("#read-scroll"), page = $("#read-page");
+  const off = anchorOffsetOf(sc, page);
+  if (off != null) READ_NAV.keep = off;
+  try { renderRead(); } catch(_){ return false; }
+  return true;
+}
 function renderRead(){
   const page = $("#read-page"), titleEl = $("#read-title");
   if (!page) return;
@@ -7958,6 +8551,8 @@ function renderRead(){
   page.innerHTML = "";
   if (!n){
     page.innerHTML = '<div class="read-empty">No note is open.<br>Go back and pick a note first.</div>';
+    READ_SECTIONS = []; SECTION_INDEX = 0;
+    try { paintSectionChrome(); renderReadSections(); } catch(_){}
     return;
   }
   const src = readMarkdownToNode(String(n.content || ""));
@@ -7966,8 +8561,16 @@ function renderRead(){
      only a reading surface gets (postProcess now runs the directive pass too) */
   try { postProcess(page, String(n.content || "")); } catch(_){}
   applyReadPrefs();
+  /* sections and the outline are derived from the same string, so they are
+     rebuilt with the view rather than kept beside it */
+  try { wireReadNav(); renderReadSections(); } catch(_){}
   const sc = $("#read-scroll");
-  if (sc) sc.scrollTop = 0;
+  if (sc){
+    /* a different note starts at the top; the same note keeps the reader exactly
+       where they were, across a save, a preference change or a media resize */
+    if (READ_NAV.note !== (n && n.id)){ sc.scrollTop = 0; READ_NAV.note = n && n.id; READ_NAV.keep = null; }
+    else if (READ_NAV.keep != null){ scrollToOffset(sc, page, READ_NAV.keep); READ_NAV.keep = null; }
+  }
 }
 function applyReadPrefs(){
   const v = $("#view-read");
@@ -8672,22 +9275,41 @@ function wirePopControls(){
 }
 try { wirePopControls(); } catch(_){}
 
+let RE_ANCHOR = 0;
 function readEditOpen(){ const ed = $("#read-edit"); return !!(ed && !ed.hidden); }
 function openReadEdit(){
   const ed = $("#read-edit"), sc = $("#read-scroll"), ta = $("#re-input");
   if (!ed || !ta || !curNote) return;
+  /* where the reader was looking is where the editor opens */
+  const off = anchorOffsetOf(sc, $("#read-page"));
+  RE_ANCHOR = off == null ? 0 : off;
+  /* opening the editor on a segment also selects that segment's section */
+  try {
+    SECTION_INDEX = sectionIndexOfOffset(RE_ANCHOR);
+    paintSectionChrome(); paintOutlineCurrent();
+  } catch(_){}
   ta.value = String(curNote.content || "");
   RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
   ed.hidden = false;
   if (sc) sc.hidden = true;
   setRawMode(true);
   applyReadPrefs();
-  ta.focus();
+  placeCaretAt(ta, RE_ANCHOR);
+  try { ta.focus({ preventScroll: true }); } catch(_){ try { ta.focus(); } catch(__){} }
 }
 function closeReadEdit(){
-  const ed = $("#read-edit"), sc = $("#read-scroll");
+  const ed = $("#read-edit"), sc = $("#read-scroll"), ta = $("#re-input");
   if (ed) ed.hidden = true;
   if (sc) sc.hidden = false;
+  /* leaving the editor returns to the segment that was being edited, not the top */
+  if (sc && !sc.hidden && ta && typeof ta.selectionStart === "number"){
+    const blocks = mdBlocks(ta.value);
+    const hit = blockAtOffset(blocks, ta.selectionStart);
+    if (hit){
+      READ_NAV.keep = hit.start;
+      try { SECTION_INDEX = sectionIndexOfOffset(hit.start); paintSectionChrome(); paintOutlineCurrent(); } catch(_){}
+    }
+  }
   ["re-insert-pop", "re-format-pop", "re-color-pop", "re-youtube-pop", "media-pop"].forEach(popClose);
   selectMedia(null);
 }
@@ -8695,11 +9317,20 @@ function setRawMode(raw){
   const ta = $("#re-input"), pv = $("#re-preview"), btn = $("#re-raw");
   if (!ta || !pv) return;
   if (!raw){
+    /* the caret's block is the block the preview lands on */
+    const hit = blockAtOffset(mdBlocks(ta.value), ta.selectionStart || 0);
     pv.innerHTML = "";
     const src = readMarkdownToNode(ta.value);
     while (src.firstChild) pv.appendChild(src.firstChild);
     try { postProcess(pv, ta.value); } catch(_){}
     applyReadPrefs();
+    ta.hidden = true; pv.hidden = false;
+    if (hit) scrollToOffset(pv, pv, hit.start);
+  } else {
+    /* and coming back to raw returns to the block that was on screen */
+    const off = anchorOffsetOf(pv, pv);
+    ta.hidden = false; pv.hidden = true;
+    if (off != null) placeCaretAt(ta, off);
   }
   ta.hidden = !raw;
   pv.hidden = raw;
@@ -8715,6 +9346,15 @@ function readEditSave(){
   uniCall("schedulePush");
   uniCall("queueRender");
   RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
+  const hit = blockAtOffset(mdBlocks(ta.value), ta.selectionStart || 0);
+  if (hit) READ_NAV.keep = hit.start;
+  /* the section list is stale the moment the text changes, so re-derive it
+     before the view repaints and let the switcher follow the caret */
+  try {
+    READ_SECTIONS = parseSections(ta.value, curNote && curNote.title);
+    SECTION_LEVEL = READ_SECTIONS.length ? READ_SECTIONS[0].level : 0;
+    SECTION_INDEX = sectionIndexOfOffset(hit ? hit.start : 0);
+  } catch(_){}
   renderRead();
   refreshUsageMeter();
   try { toast("Saved"); } catch(_){}
@@ -8766,6 +9406,690 @@ function exportNoteJson(){
   if (!curNote) return false;
   return downloadText(JSON.stringify(curNote, null, 2), slugName(curNote.title, "note") + ".json", "application/json");
 }
+/* ===================================================================
+ * Export: one section, one note, or everything - as .md, .json or .html
+ * ---------------------------------------------------------------------
+ * Markdown and JSON carry the note's own source, so they come back exactly.
+ * The web page carries the rendered note AND its source in a data block, so it
+ * reads in any browser, plays its videos, and still imports without a loss.
+ * Stored images are expanded to data URLs on the way out (an exported file must
+ * never point at something only this device has) and stored again on the way in.
+ * =================================================================== */
+var EXPORT_SCOPE = "note";
+var EXPORT_FORMAT = "md";
+var IMPORT_LIMITS = { notes: 2000, folders: 500, depth: 50, bytes: 50 * 1024 * 1024 };
+var EXPORT_BYTES_GUARD = 50 * 1024 * 1024;
+
+function safeFileName(s, dflt){
+  const cleaned = String(s == null ? "" : s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-")
+    .replace(/\s+/g, " ").trim().slice(0, 80);
+  return cleaned || dflt || "export";
+}
+function expandForExport(md){
+  let out = String(md == null ? "" : md);
+  try { out = expandRefs(out); } catch(_){}
+  return out;
+}
+function storeAllNotes(){ return (NOTES_STORE && NOTES_STORE.notes) || []; }
+/* The markdown of whatever is being exported, images included. */
+function exportScopeText(scope){
+  if (scope === "vault") return null;
+  if (!curNote) return "";
+  if (scope === "section" && READ_SECTIONS.length > 1){
+    const sec = currentSection();
+    if (sec) return expandForExport(sectionMarkdown(sec.index));
+  }
+  return expandForExport(curNote.content);
+}
+function exportLabel(scope){
+  if (scope === "vault") return "Everything";
+  if (!curNote) return "Untitled note";
+  const base = String(curNote.title || "").trim() || "Untitled note";
+  if (scope === "section" && READ_SECTIONS.length > 1){
+    const sec = currentSection();
+    if (sec && sec.text) return base + " - " + sec.text;
+  }
+  return base;
+}
+function exportWordCount(scope){
+  const text = scope === "vault"
+    ? storeAllNotes().reduce((sum, n) => sum + String(n.content || "").length, 0)
+    : String(exportScopeText(scope) || "").length;
+  const words = String(scope === "vault"
+      ? storeAllNotes().map(n => n.content || "").join(" ")
+      : (exportScopeText(scope) || "")).trim().split(/\s+/).filter(Boolean).length;
+  return { words, chars: text };
+}
+/* Every note as one readable Markdown file. The marker at the top is what makes
+   it importable again as the same set of notes. */
+function vaultMarkdown(){
+  const notes = storeAllNotes();
+  const parts = notes.map(n => {
+    const title = String(n.title || "").trim() || "Untitled note";
+    const body = expandForExport(n.content).replace(/\s+$/, "");
+    return (/^\s{0,3}#\s+/.test(body) ? body : "# " + title + "\n\n" + body);
+  });
+  return "<!-- gnote-vault 1 -->\n\n" + parts.join("\n\n---\n\n") + "\n";
+}
+function noteJsonPayload(scope){
+  const text = exportScopeText(scope);
+  const exported = new Date().toISOString();
+  if (scope === "section" && READ_SECTIONS.length > 1){
+    const sec = currentSection();
+    return { app: "G/note.", kind: "note-section", version: 1, exported,
+             title: exportLabel(scope), noteTitle: String(curNote.title || ""),
+             section: sec ? sec.text : "", sectionIndex: sec ? sec.index : 0,
+             folderId: noteFolder(curNote.id) || null, content: text };
+  }
+  const base = curNote ? Object.assign({}, curNote) : { title: "Untitled note", content: "" };
+  base.app = "G/note."; base.kind = "note"; base.version = 1; base.exported = exported;
+  base.content = text;
+  base.folderId = (curNote && noteFolder(curNote.id)) || base.folderId || null;
+  return base;
+}
+function vaultJsonPayload(){
+  return { app: "G/note.", kind: "vault", version: 1, exported: new Date().toISOString(),
+           notes: storeAllNotes().map(n => Object.assign({}, n, { content: expandForExport(n.content) })),
+           folders: homeState().folders };
+}
+
+/* ---- the standalone web page ---- */
+function exportTokenBlock(){
+  /* the exported page is themed from the tokens in force right now, so it looks
+     like the note the reader is looking at, and the generator itself carries no
+     hard-coded colours */
+  const cs = window.getComputedStyle ? window.getComputedStyle(document.documentElement) : null;
+  const want = ["--bg-main", "--bg-surface", "--bg-hover", "--text-main", "--text-muted", "--text-dim",
+                "--border-subtle", "--accent", "--on-accent", "--radius-card",
+                "--rf-serif", "--rf-sans", "--rf-mono"];
+  const lines = [];
+  want.forEach(k => {
+    let v = "";
+    try { v = (cs.getPropertyValue(k) || "").trim(); } catch(_){}
+    if (v) lines.push("  " + k + ":" + v + ";");
+  });
+  return lines.join("\n");
+}
+var EXPORT_PAGE_CSS = [
+  "*{box-sizing:border-box}",
+  "html{background:var(--bg-main)}",
+  "body{margin:0;padding:0 20px 80px;background:var(--bg-main);color:var(--text-main);",
+  "  font-family:var(--rf-serif,Georgia,serif);font-size:19px;line-height:1.7;-webkit-text-size-adjust:100%}",
+  "main,.doc-head,.doc-foot{max-width:760px;margin-left:auto;margin-right:auto}",
+  ".doc-head{padding:30px 0 16px;border-bottom:1px solid var(--border-subtle);font-family:var(--rf-sans,system-ui,sans-serif)}",
+  ".doc-head h1{margin:0;font-size:25px;line-height:1.25;color:var(--text-main)}",
+  ".doc-head p{margin:7px 0 0;font-size:12.5px;color:var(--text-dim)}",
+  ".doc-body{padding-top:24px}",
+  ".doc-body>:first-child{margin-top:0}",
+  "h1,h2,h3,h4,h5,h6{font-family:var(--rf-sans,system-ui,sans-serif);line-height:1.28;margin:1.5em 0 .55em;color:var(--text-main)}",
+  "h1{font-size:1.62em}h2{font-size:1.36em}h3{font-size:1.17em}h4{font-size:1.05em}",
+  "p{margin:0 0 1.05em}",
+  "a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}",
+  "strong{font-weight:700}",
+  "blockquote{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid var(--accent);color:var(--text-muted)}",
+  "ul,ol{margin:0 0 1.05em;padding-left:1.5em}li{margin:.34em 0}",
+  "code{font-family:var(--rf-mono,ui-monospace,monospace);font-size:.86em;background:var(--bg-surface);",
+  "  border:1px solid var(--border-subtle);border-radius:5px;padding:.12em .38em}",
+  "pre{background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:12px;padding:13px;",
+  "  overflow-x:auto;margin:1.2em 0}pre code{background:transparent;border:0;padding:0;font-size:1em}",
+  "hr{border:0;border-top:1px solid var(--border-subtle);margin:2.4em 0}",
+  "table{border-collapse:collapse;width:100%;margin:1.3em 0;font-size:.9em;display:block;overflow-x:auto}",
+  "th,td{border:1px solid var(--border-subtle);padding:7px 9px;text-align:left}",
+  "th{background:var(--bg-surface);font-weight:700}",
+  "img{max-width:100%;height:auto;border-radius:10px;border:1px solid var(--border-subtle)}",
+  "figure{margin:1.3em 0}figcaption{font-size:.82em;color:var(--text-dim);margin-top:6px;",
+  "  font-family:var(--rf-sans,system-ui,sans-serif)}",
+  ".katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0;margin:1.2em 0}",
+  ".media-embed-wrapper{position:relative;margin:22px 0;max-width:100%}",
+  '.media-embed-wrapper[data-align="center"]{margin-left:auto;margin-right:auto}',
+  '.media-embed-wrapper[data-align="right"]{margin-left:auto;margin-right:0}',
+  '.media-embed-wrapper[data-align="left"]{margin-left:0;margin-right:auto}',
+  '.media-embed-wrapper[data-size="small"]{width:35%}',
+  '.media-embed-wrapper[data-size="medium"]{width:65%}',
+  '.media-embed-wrapper[data-size="large"]{width:85%}',
+  '.media-embed-wrapper[data-size="full"]{width:100%}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="small"]{min-width:min(280px,100%)}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="medium"]{min-width:min(360px,100%)}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="large"]{min-width:min(480px,100%)}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="full"]{min-width:100%}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="small"]{min-width:min(200px,100%)}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="medium"]{min-width:min(300px,100%)}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="large"]{min-width:min(400px,100%)}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="full"]{min-width:100%}',
+  ".youtube-embed-wrapper{aspect-ratio:16/9;border-radius:1rem;overflow:hidden;background:var(--bg-surface);",
+  "  border:1px solid var(--border-subtle)}",
+  ".youtube-embed-wrapper iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}",
+  ".image-embed-wrapper img{display:block;width:100%;height:auto;border-radius:var(--radius-card,12px)}",
+  ".yt-print-card{display:none}",
+  ".doc-foot{padding:26px 0 0;margin-top:34px;border-top:1px solid var(--border-subtle);",
+  "  font-size:11.5px;color:var(--text-dim);font-family:var(--rf-sans,system-ui,sans-serif)}",
+  "@media print{body{padding:0;font-size:11.5pt}.doc-head,.doc-foot{border:0}",
+  "  .youtube-embed-wrapper{display:none}.yt-print-card{display:block;font-size:9.5pt;color:var(--text-main)}",
+  "  .yt-print-card b{display:block;font-size:10pt;margin-bottom:2px}",
+  "  .yt-print-card .yt-print-url{word-break:break-all;color:var(--text-muted)}",
+  "  .yt-print-card .yt-print-note{display:block;margin-top:3px;color:var(--text-dim);font-size:8.5pt}}",
+].join("\n");
+
+/* Render markdown the way the reading view does, then lift the HTML out. The
+   stage lives inside .read-view so it is treated as a reading surface and gets
+   real players; everything interactive is stripped before it is serialised. */
+function renderForExport(markdown){
+  const host = $("#view-read") || document.body;
+  const stage = document.createElement("div");
+  stage.className = "read-page export-stage";
+  stage.setAttribute("hidden", "");
+  host.appendChild(stage);
+  let html = "";
+  try {
+    const node = readMarkdownToNode(String(markdown == null ? "" : markdown));
+    while (node.firstChild) stage.appendChild(node.firstChild);
+    try { postProcess(stage, String(markdown || "")); } catch(_){}
+    stage.querySelectorAll(".media-adjust-trigger,[data-pop-for],button,.active-media-selected").forEach(el => {
+      try { el.remove(); } catch(_){}
+    });
+    stage.querySelectorAll("*").forEach(el => {
+      ["data-blk-start", "data-blk-end", "data-blk-line", "data-src-line", "data-src-ref"].forEach(a => {
+        try { el.removeAttribute(a); } catch(_){}
+      });
+      el.classList.remove("rd-flash");
+    });
+    stage.removeAttribute("hidden");
+    html = stage.innerHTML;
+  } finally { try { stage.remove(); } catch(_){} }
+  return html;
+}
+async function katexCssForExport(){
+  try {
+    const res = await fetch("vendor/katex.min.css", { cache: "force-cache" });
+    if (!res || !res.ok) return null;
+    const css = await res.text();
+    /* the vendored sheet points at fonts beside it; an exported page has no
+       vendor folder, so the faces come from the same release on a CDN */
+    return css.replace(/url\(fonts\//g, "url(https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/fonts/");
+  } catch(_){ return null; }
+}
+async function htmlExportDocument(opts){
+  const o = opts || {};
+  const exported = o.exported || new Date().toISOString();
+  const title = String(o.title || "Untitled note");
+  const katex = await katexCssForExport();
+  const mathCss = katex ? "<style>\n" + katex + "\n</style>"
+    : '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
+  const bodyHtml = o.bodyHtml != null ? o.bodyHtml : renderForExport(o.markdown);
+  const source = JSON.stringify({
+    app: "G/note.", kind: o.kind || "note-html", version: 1, exported,
+    title, noteId: o.noteId || null, scope: o.scope || "note",
+    markdown: o.markdown != null ? o.markdown : null,
+    notes: o.notes || null, folders: o.folders || null,
+  }).replace(/</g, "\\u003c");
+  const when = exported.replace("T", " ").slice(0, 16) + " UTC";
+  return "<!doctype html>\n" +
+    '<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
+    '<meta name="generator" content="G/note.">\n' +
+    "<title>" + escHtml(title) + "</title>\n" +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' +
+    "style-src 'unsafe-inline' https://cdn.jsdelivr.net; " +
+    "img-src data: blob: https:; media-src https: blob:; " +
+    'frame-src https://www.youtube-nocookie.com; font-src https://cdn.jsdelivr.net; ' +
+    "connect-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
+    "<style>\n:root{\n" + exportTokenBlock() + "\n}\n" + EXPORT_PAGE_CSS + "\n</style>\n" +
+    mathCss + "\n</head>\n<body>\n" +
+    '<header class="doc-head"><h1>' + escHtml(title) + "</h1>" +
+    "<p>Exported from G/note. on " + escHtml(when) + " &middot; " + escHtml(String(o.scopeLabel || "whole note")) + "</p></header>\n" +
+    '<main class="doc-body">\n' + bodyHtml + "\n</main>\n" +
+    '<footer class="doc-foot">This page keeps the note\'s own source in the data block below, so it can be ' +
+    "imported straight back into G/note. without losing anything.</footer>\n" +
+    '<script type="application/json" id="gnote-source">' + source + "<" + "/script>\n" +
+    "</body>\n</html>\n";
+}
+/* One entry point: scope x format -> { name, mime, text } or { error }. */
+async function buildExport(scope, format){
+  const sc = ["section", "note", "vault"].indexOf(scope) >= 0 ? scope : "note";
+  const fmt = ["md", "json", "html"].indexOf(format) >= 0 ? format : "md";
+  if (sc !== "vault" && !curNote) return { error: "Open a note first." };
+  if (sc === "vault" && !storeAllNotes().length) return { error: "There is nothing to export yet." };
+  if (sc === "section" && READ_SECTIONS.length < 2){
+    /* a note with no split headings has one section: exporting it is exporting
+       the note, and the reader is told so instead of getting an empty file */
+    return { error: "This note has no sections yet. Add a heading with # to split it." };
+  }
+  const exported = new Date().toISOString();
+  const label = exportLabel(sc);
+  if (sc === "vault"){
+    if (fmt === "md"){
+      const text = vaultMarkdown();
+      return { name: "gnote-vault.md", mime: "text/markdown", text, scope: sc, format: fmt, label: "Everything" };
+    }
+    if (fmt === "json"){
+      const payload = vaultJsonPayload();
+      return { name: "gnote-vault.json", mime: "application/json",
+               text: JSON.stringify(payload, null, 2), scope: sc, format: fmt, label: "Everything" };
+    }
+    const notes = storeAllNotes();
+    const combined = notes.map(n => {
+      const t = String(n.title || "").trim() || "Untitled note";
+      const body = expandForExport(n.content);
+      return (/^\s{0,3}#\s+/.test(body) ? body : "# " + t + "\n\n" + body);
+    }).join("\n\n---\n\n");
+    const html = await htmlExportDocument({
+      title: "G/note. library", kind: "vault-html", scope: "vault", scopeLabel: notes.length + " notes",
+      exported, markdown: combined,
+      notes: notes.map(n => Object.assign({}, n, { content: expandForExport(n.content) })),
+      folders: homeState().folders,
+    });
+    return { name: "gnote-vault.html", mime: "text/html", text: html, scope: sc, format: fmt, label: "Everything" };
+  }
+  const text = exportScopeText(sc);
+  const base = safeFileName(label, sc === "section" ? "section" : "note");
+  if (fmt === "md") return { name: base + ".md", mime: "text/markdown", text, scope: sc, format: fmt, label };
+  if (fmt === "json"){
+    const payload = noteJsonPayload(sc);
+    return { name: base + ".json", mime: "application/json",
+             text: JSON.stringify(payload, null, 2), scope: sc, format: fmt, label };
+  }
+  const html = await htmlExportDocument({
+    title: label, kind: sc === "section" ? "section-html" : "note-html", scope: sc,
+    scopeLabel: sc === "section" ? "one section" : "whole note",
+    exported, markdown: text, noteId: curNote ? curNote.id : null,
+  });
+  return { name: base + ".html", mime: "text/html", text: html, scope: sc, format: fmt, label };
+}
+async function runExport(scope, format){
+  const built = await buildExport(scope, format);
+  if (built.error){ try { toast(built.error); } catch(_){} return false; }
+  if (built.text.length > EXPORT_BYTES_GUARD){
+    try { toast("That export is over 50 MB, so images stay as internal references."); } catch(_){}
+  }
+  const ok = downloadText(built.text, built.name, built.mime);
+  if (ok){
+    const wc = exportWordCount(scope);
+    try { toast("Exported " + built.label + " as " + built.name + " (" + wc.words.toLocaleString() + " words)"); } catch(_){}
+  } else { try { toast("The browser blocked that download."); } catch(_){} }
+  return ok;
+}
+/* the three shortcuts that existed before the dialog keep working */
+function exportVault(){ return downloadText(JSON.stringify(vaultJsonPayload(), null, 2), "gnote-vault.json", "application/json"); }
+function exportNoteMd(){
+  if (!curNote) return false;
+  return downloadText(expandForExport(curNote.content), safeFileName(curNote.title, "note") + ".md", "text/markdown");
+}
+function exportNoteJson(){
+  if (!curNote) return false;
+  return downloadText(JSON.stringify(noteJsonPayload("note"), null, 2),
+                      safeFileName(curNote.title, "note") + ".json", "application/json");
+}
+function paintExportPop(){
+  const hint = $("#ex-hint"), nm = $("#ex-scope-name");
+  const secBtn = document.querySelector('#ex-scope [data-ex-scope="section"]');
+  if (nm) nm.textContent = READ_SECTIONS.length > 1
+    ? (currentSection() ? currentSection().text.slice(0, 34) : "This section")
+    : "No sections yet";
+  if (secBtn) secBtn.disabled = READ_SECTIONS.length < 2;
+  if (EXPORT_SCOPE === "section" && READ_SECTIONS.length < 2) EXPORT_SCOPE = "note";
+  document.querySelectorAll("#ex-scope [data-ex-scope]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.exScope === EXPORT_SCOPE ? "true" : "false"));
+  document.querySelectorAll("#ex-format [data-ex-format]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.exFormat === EXPORT_FORMAT ? "true" : "false"));
+  if (!hint) return;
+  const wc = exportWordCount(EXPORT_SCOPE);
+  const ext = EXPORT_FORMAT === "md" ? ".md" : EXPORT_FORMAT === "json" ? ".json" : ".html";
+  const nNotes = storeAllNotes().length, nFolders = homeState().folders.length;
+  const what = EXPORT_SCOPE === "vault"
+    ? nNotes + (nNotes === 1 ? " note" : " notes") + " and " +
+      nFolders + (nFolders === 1 ? " folder" : " folders")
+    : exportLabel(EXPORT_SCOPE);
+  hint.textContent = what + " - " + wc.words.toLocaleString() + " words, about " +
+    Math.max(1, Math.round(wc.chars / 1024)) + " KB - written as " +
+    safeFileName(EXPORT_SCOPE === "vault" ? "gnote-vault" : what, "export") + ext;
+}
+function wireExportPop(){
+  const scope = $("#ex-scope"), fmt = $("#ex-format"), go = $("#ex-go");
+  if (scope && !scope.dataset.popWired){
+    scope.dataset.popWired = "1";
+    scope.addEventListener("click", ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest("[data-ex-scope]") : null;
+      if (!b || b.disabled) return;
+      EXPORT_SCOPE = b.dataset.exScope; paintExportPop();
+    });
+  }
+  if (fmt && !fmt.dataset.popWired){
+    fmt.dataset.popWired = "1";
+    fmt.addEventListener("click", ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest("[data-ex-format]") : null;
+      if (!b) return;
+      EXPORT_FORMAT = b.dataset.exFormat; paintExportPop();
+    });
+  }
+  if (go && !go.dataset.popWired){
+    go.dataset.popWired = "1";
+    go.addEventListener("click", async () => {
+      const sc = EXPORT_SCOPE, fm = EXPORT_FORMAT;
+      try { popClose("export-pop"); } catch(_){}
+      await runExport(sc, fm);
+    });
+  }
+}
+
+/* ===================================================================
+ * Import: .md, .json and .html all come back as working notes
+ * ---------------------------------------------------------------------
+ * Nothing is written until the whole file has been planned: it is parsed,
+ * checked against the limits, and its ids are remapped, so a bad or hostile file
+ * cannot half-land in the library. Uni.note's own vault (notes made of stored
+ * sections) folds back into the single markdown string this app keeps.
+ * =================================================================== */
+function uidFor(prefix){
+  return String(prefix) + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+function sectionsToMarkdown(note){
+  const secs = Array.isArray(note && note.sections)
+    ? note.sections.filter(x => x && typeof x === "object") : [];
+  if (!secs.length) return String(note && note.content != null ? note.content
+                                : (note && note.markdown != null ? note.markdown : ""));
+  return secs.map(sec => {
+    const title = String(sec.title || "").trim();
+    const body = String(sec.content == null ? "" : sec.content).replace(/^\s+|\s+$/g, "");
+    return (title ? "## " + title + "\n\n" : "") + body;
+  }).join("\n\n").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+}
+/* A web page we did not export ourselves: keep the structure that carries
+   meaning and drop the rest. The result is ordinary editable markdown. */
+function htmlInlineMarkdown(node){
+  const out = [];
+  Array.from(node.childNodes).forEach(kid => {
+    if (kid.nodeType === 3){ out.push(kid.nodeValue.replace(/\s+/g, " ")); return; }
+    if (kid.nodeType !== 1) return;
+    const tag = kid.tagName.toLowerCase();
+    if (tag === "br"){ out.push("  \n"); return; }
+    if (tag === "script" || tag === "style" || tag === "noscript") return;
+    const inner = htmlInlineMarkdown(kid);
+    if (tag === "strong" || tag === "b") out.push(inner.trim() ? "**" + inner.trim() + "**" : inner);
+    else if (tag === "em" || tag === "i") out.push(inner.trim() ? "*" + inner.trim() + "*" : inner);
+    else if (tag === "code") out.push("`" + inner.replace(/\s+/g, " ").trim() + "`");
+    else if (tag === "del" || tag === "s") out.push("~~" + inner.trim() + "~~");
+    else if (tag === "u") out.push("<u>" + inner + "</u>");
+    else if (tag === "a"){
+      const href = kid.getAttribute("href") || "";
+      out.push(href && !href.startsWith("#") ? "[" + (inner.trim() || href) + "](" + href + ")" : inner);
+    } else if (tag === "img"){
+      const src = kid.getAttribute("src") || "";
+      if (src) out.push("![" + (kid.getAttribute("alt") || "") + "](" + src + ")");
+    } else if (tag === "iframe"){
+      const src = kid.getAttribute("src") || "";
+      const id = /\/embed\/([\w-]{11})/.exec(src);
+      const st = /[?&]start=(\d+)/.exec(src);
+      /* a player becomes the link form this app writes, start time included */
+      if (id) out.push("[youtube](https://www.youtube.com/watch?v=" + id[1] +
+                       (st ? "?t=" + st[1] + "s" : "") + ")");
+      else if (src) out.push("[" + src + "](" + src + ")");
+    } else out.push(inner);
+  });
+  return out.join("");
+}
+function htmlToMarkdown(root){
+  if (!root) return "";
+  const blocks = [];
+  const walk = node => {
+    Array.from(node.children).forEach(el => {
+      const tag = el.tagName.toLowerCase();
+      if (/^h[1-6]$/.test(tag)){
+        blocks.push("#".repeat(Number(tag.slice(1))) + " " + htmlInlineMarkdown(el).trim());
+      } else if (tag === "p"){
+        const text = htmlInlineMarkdown(el).trim();
+        if (text) blocks.push(text);
+      } else if (tag === "ul" || tag === "ol"){
+        Array.from(el.children).forEach((li, i) => {
+          if (li.tagName.toLowerCase() !== "li") return;
+          blocks.push((tag === "ol" ? (i + 1) + ". " : "- ") + htmlInlineMarkdown(li).trim());
+        });
+      } else if (tag === "pre"){
+        blocks.push("```\n" + el.textContent.replace(/\n+$/, "") + "\n```");
+      } else if (tag === "blockquote"){
+        blocks.push(htmlToMarkdown(el).split("\n").map(l => "> " + l).join("\n"));
+      } else if (tag === "hr"){ blocks.push("---");
+      } else if (tag === "table"){
+        const rows = Array.from(el.querySelectorAll("tr"));
+        rows.forEach((tr, r) => {
+          const cells = Array.from(tr.querySelectorAll("th,td")).map(c => htmlInlineMarkdown(c).trim());
+          blocks.push("| " + cells.join(" | ") + " |");
+          if (r === 0) blocks.push("|" + cells.map(() => " --- |").join(""));
+        });
+      } else if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template"){
+        return;                                  // a foreign page's code is not content
+      } else if (tag === "iframe"){
+        /* a player on someone else's page becomes the link form this app writes,
+           so it plays again once it is back here */
+        const src = el.getAttribute("src") || "";
+        const id = /\/embed\/([\w-]{11})/.exec(src);
+        const st = /[?&](?:t|start)=(\d+)/.exec(src);
+        if (id) blocks.push("[youtube](https://www.youtube.com/watch?v=" + id[1] + (st ? "?t=" + st[1] + "s" : "") + ")");
+        else if (src) blocks.push("[" + src + "](" + src + ")");
+      } else if (tag === "img"){
+        const src = el.getAttribute("src") || "";
+        if (src) blocks.push("![" + (el.getAttribute("alt") || "") + "](" + src + ")");
+      } else if (tag === "figure" || tag === "div" || tag === "section" || tag === "article" || tag === "main"){
+        const own = Array.from(el.children);
+        if (own.length) walk(el);
+        else { const t = htmlInlineMarkdown(el).trim(); if (t) blocks.push(t); }
+      } else {
+        const t = htmlInlineMarkdown(el).trim();
+        if (t) blocks.push(t);
+      }
+    });
+  };
+  walk(root);
+  return blocks.join("\n\n").replace(/\n{3,}/g, "\n\n");
+}
+function importTitleFrom(text, fallback){
+  const h = /^\s{0,3}#\s+(.+)$/m.exec(String(text || ""));
+  const t = (h ? h[1] : "").replace(/\s+#*\s*$/, "").trim();
+  return (t || String(fallback || "")).slice(0, 120) || "Imported note";
+}
+function planImport(text, fileName){
+  const plan = { ok: false, kind: "", notes: [], folders: [], errors: [], warnings: [] };
+  const raw = String(text == null ? "" : text);
+  const stem = String(fileName || "").replace(/\.[^.]+$/, "").trim() || "Imported note";
+  const ext = ((/\.([a-z0-9]+)$/i.exec(String(fileName || "")) || [, ""])[1] || "").toLowerCase();
+  if (!raw.trim()){ plan.errors.push("That file is empty."); return plan; }
+  if (raw.length > IMPORT_LIMITS.bytes){
+    plan.errors.push("That file is bigger than 50 MB."); return plan;
+  }
+
+  /* ---- a web page ---- */
+  if (ext === "html" || ext === "htm" || /^\s*<!doctype html/i.test(raw) || /^\s*<html[\s>]/i.test(raw)){
+    let doc = null;
+    try { doc = new DOMParser().parseFromString(raw, "text/html"); } catch(e){ doc = null; }
+    if (!doc){ plan.errors.push("That HTML could not be read."); return plan; }
+    const block = doc.getElementById("gnote-source");
+    if (block){
+      let payload = null;
+      try { payload = JSON.parse(String(block.textContent || "").replace(/\\u003c/g, "<")); } catch(e){ payload = null; }
+      if (payload) return planFromPayload(payload, plan, stem);
+      plan.warnings.push("Its embedded source could not be read, so the page was converted instead.");
+    }
+    plan.kind = "html";
+    const t = doc.querySelector("title");
+    const main = doc.querySelector(".doc-body") || doc.body;
+    const content = htmlToMarkdown(main);
+    if (!content.trim()){ plan.errors.push("That page has no text in it."); return plan; }
+    plan.notes.push({ title: importTitleFrom(content, (t && t.textContent || stem).trim() || stem), content });
+    plan.ok = true;
+    return plan;
+  }
+
+  /* ---- JSON ---- */
+  if (ext === "json" || /^\s*[[{]/.test(raw)){
+    let payload = null;
+    try { payload = JSON.parse(raw); } catch(e){
+      if (ext === "json"){ plan.errors.push("That is not valid JSON."); return plan; }
+      payload = null;   // a markdown file is allowed to start with a brace
+    }
+    if (payload != null) return planFromPayload(payload, plan, stem);
+  }
+
+  /* ---- markdown or plain text ---- */
+  plan.kind = "markdown";
+  if (/^\s*<!--\s*gnote-vault\s+1\s*-->/.test(raw)){
+    plan.kind = "vault";
+    const body = raw.replace(/^\s*<!--\s*gnote-vault\s+1\s*-->\s*/, "");
+    body.split(/\n\s*---\s*\n/).forEach(part => {
+      const text = part.replace(/^\s+|\s+$/g, "");
+      if (!text) return;
+      const h = /^\s{0,3}#\s+(.+)$/m.exec(text);
+      const title = h ? h[1].replace(/\s+#*\s*$/, "").trim() : stem;
+      const content = h ? (text.slice(0, h.index) + text.slice(h.index + h[0].length)).replace(/^\s+/, "") : text;
+      plan.notes.push({ title: (title || stem).slice(0, 120), content: content.replace(/\s+$/, "") });
+    });
+    if (!plan.notes.length) plan.errors.push("That vault file has no notes in it.");
+    plan.ok = plan.notes.length > 0;
+    return plan;
+  }
+  plan.notes.push({ title: importTitleFrom(raw, stem), content: raw.replace(/\s+$/, "") });
+  plan.ok = true;
+  return plan;
+}
+function planFromPayload(payload, plan, stem){
+  const p = payload && typeof payload === "object" ? payload : null;
+  if (!p){ plan.errors.push("That file does not contain a note."); return plan; }
+  const list = Array.isArray(p) ? p
+    : Array.isArray(p.notes) ? p.notes
+    : (p.note && typeof p.note === "object") ? [p.note]
+    : (p.title != null || p.content != null || p.sections != null || p.markdown != null) ? [p]
+    : null;
+  if (!list){ plan.errors.push("No notes were found in that file."); return plan; }
+  if (!list.length){ plan.errors.push("That file has no notes in it."); return plan; }
+  if (list.length > IMPORT_LIMITS.notes){
+    plan.errors.push("That file has more than " + IMPORT_LIMITS.notes + " notes."); return plan;
+  }
+  const rawFolders = Array.isArray(p.folders) ? p.folders.filter(f => f && typeof f === "object") : [];
+  if (rawFolders.length > IMPORT_LIMITS.folders){
+    plan.errors.push("That file has more than " + IMPORT_LIMITS.folders + " folders."); return plan;
+  }
+  plan.kind = (rawFolders.length || list.length > 1) ? "vault" : "note";
+
+  /* folders first: new ids, and a depth/cycle guard so a folder can never end
+     up inside itself */
+  const bySource = Object.create(null);
+  rawFolders.forEach(f => {
+    const sid = f.id != null ? String(f.id) : "";
+    if (!sid || bySource[sid]){ if (sid) plan.warnings.push("A duplicate folder id was skipped."); return; }
+    bySource[sid] = { id: uidFor("fld"), name: String(f.name || "Folder").trim().slice(0, 80) || "Folder",
+                      parentId: null, sourceId: sid,
+                      sourceParent: f.parentId == null ? null : String(f.parentId) };
+  });
+  Object.keys(bySource).forEach(sid => {
+    const f = bySource[sid];
+    if (f.sourceParent == null || !bySource[f.sourceParent]){ return; }
+    /* walk up: a cycle or a chain deeper than the limit is cut at the root */
+    let cur = f.sourceParent, depth = 1, seen = Object.create(null);
+    seen[sid] = true;
+    while (cur != null && bySource[cur]){
+      if (seen[cur] || depth > IMPORT_LIMITS.depth){
+        f.sourceParent = null;
+        plan.warnings.push("A folder loop was cut, so some folders landed at the top level.");
+        return;
+      }
+      seen[cur] = true;
+      cur = bySource[cur].sourceParent;
+      depth++;
+    }
+    f.parentId = f.sourceParent != null && bySource[f.sourceParent] ? bySource[f.sourceParent].id : null;
+  });
+  plan.folders = Object.keys(bySource).map(k => bySource[k]);
+
+  list.forEach(n => {
+    if (!n || typeof n !== "object") return;
+    let content = "";
+    if (typeof n.markdown === "string") content = n.markdown;
+    else if (Array.isArray(n.sections)) content = sectionsToMarkdown(n);
+    else content = String(n.content == null ? "" : n.content);
+    if (typeof content !== "string") content = "";
+    const title = String(n.title || "").trim().slice(0, 120) || importTitleFrom(content, stem);
+    const srcFolder = n.folderId != null ? String(n.folderId) : null;
+    const folder = srcFolder && bySource[srcFolder] ? bySource[srcFolder].id : null;
+    plan.notes.push({ id: uidFor("note"), title, content: content.replace(/\s+$/, ""),
+                      folderId: folder, isImported: true });
+  });
+  if (!plan.notes.length) plan.errors.push("No notes were found in that file.");
+  plan.ok = plan.notes.length > 0;
+  return plan;
+}
+/* Commit a plan. Notes are added to the library, folders to Home, and the first
+   note opens in the editor so the reader sees what arrived. */
+async function applyImport(plan){
+  if (!plan || !plan.ok || !plan.notes.length) return false;
+  if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+  /* stored images: an imported data URL becomes a stored tag, exactly as a paste
+     does, so the file stays inside the storage budget */
+  for (const n of plan.notes){
+    try { n.content = await extractInlineImages(String(n.content || "")); } catch(_){}
+  }
+  const st = homeState();
+  const addedFolders = (plan.folders || []).map(f => ({ id: f.id, name: f.name, parentId: f.parentId || null,
+    order: (st.folders.length ? Math.max.apply(null, st.folders.map(x => x.order || 0)) + 1 : 0) }));
+  if (addedFolders.length) saveHome({ folders: st.folders.concat(addedFolders) });
+  const now = Date.now();
+  const made = plan.notes.map((n, i) => ({
+    id: n.id, title: n.title, content: n.content,
+    created: now + i, updated: now + i, isImported: true,
+  }));
+  NOTES_STORE.notes = NOTES_STORE.notes.concat(made);
+  const folderOf = Object.assign({}, homeState().folderOf);
+  plan.notes.forEach(n => { if (n.folderId) folderOf[n.id] = n.folderId; });
+  saveHome({ folderOf });
+  saveNotesStore();
+  const first = made[0];
+  if (first){
+    try { switchToNote(first.id); } catch(_){}
+  }
+  try { uniCall("schedulePush"); } catch(_){}
+  try { if (homeIsOpen()) renderHome(); } catch(_){}
+  try {
+    const bits = [];
+    bits.push(made.length + (made.length === 1 ? " note" : " notes"));
+    if (addedFolders.length) bits.push(addedFolders.length + (addedFolders.length === 1 ? " folder" : " folders"));
+    let msg = "Imported " + bits.join(" and ") + ".";
+    if (plan.warnings && plan.warnings.length) msg += " " + plan.warnings[0];
+    toast(msg);
+  } catch(_){}
+  return true;
+}
+async function handleImportFile(file){
+  if (!file) return false;
+  let text = "";
+  try { text = await file.text(); } catch(e){
+    try { toast("Could not read that file."); } catch(_){}
+    return false;
+  }
+  const plan = planImport(text, file.name || "");
+  if (!plan.ok){
+    try { toast(plan.errors[0] || "That file could not be imported."); } catch(_){}
+    return false;
+  }
+  /* one plain markdown file keeps the old behaviour: it lands in the editor,
+     because that is what "open this file" has always meant here */
+  if (plan.kind === "markdown" && plan.notes.length === 1){
+    const body = plan.notes[0].content;
+    const replaced = !(editor.value || "").trim() || await askConfirm(
+      "Replace what is in the editor with this file? Choose Cancel to insert it at the cursor instead.",
+      { title: "Replace the editor?", okLabel: "Replace" });
+    if (replaced){
+      const stored = await extractInlineImages(body).catch(() => body);
+      applyContentEdit(() => { editor.value = stored; });
+      saveContent(); queueRender();
+      if (curNote && curNote.title === "Untitled note"){
+        const t = plan.notes[0].title;
+        if (t){ curNote.title = t.slice(0, 120); const el = $("#note-title"); if (el) el.value = curNote.title; saveNotesStore(); }
+      }
+      try { toast("Loaded " + (file.name || "file")); } catch(_){}
+      return true;
+    }
+    insertAtCursor("\n\n" + body);
+    return true;
+  }
+  return applyImport(plan);
+}
 function toggleFullscreen(){
   try {
     const d = document;
@@ -8784,9 +10108,8 @@ function wireReadExtras(){
    ["re-raw", () => setRawMode($("#re-input") ? $("#re-input").hidden : true)],
    ["re-save", () => readEditSave()],
    ["pf-fullscreen", () => toggleFullscreen()],
-   ["pf-vault", () => exportVault()],
-   ["pf-md", () => exportNoteMd()],
-   ["pf-json", () => exportNoteJson()],
+   ["pf-export", () => { try { wireExportPop(); paintExportPop(); popOpen("export-pop"); } catch(_){} }],
+   ["pf-import", () => { const f = $("#file-md"); if (f) { try { f.click(); } catch(_){} } }],
    ["pf-desk", () => { closeRead(); showEditor(); }]
   ].forEach(([id, fn]) => {
     const el = $("#" + id);

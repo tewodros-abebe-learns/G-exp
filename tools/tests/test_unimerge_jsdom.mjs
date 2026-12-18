@@ -26,7 +26,8 @@ const { JSDOM, VirtualConsole } = await loadJsdom();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
 const FILE = process.argv[2] || path.join(ROOT, "index.html");
-const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/, /document\.fonts/];
+const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/, /document\.fonts/,
+               /Could not load iframe|youtube-nocookie/];
 const errors = [];
 const vc = new VirtualConsole();
 const rec = (k) => (...a) => {

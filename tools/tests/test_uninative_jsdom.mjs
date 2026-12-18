@@ -23,7 +23,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
 const FILE = process.argv[2] || path.join(ROOT, "index.html");
 const NOISE = [/getClientRects/, /Not implemented/, /Could not parse CSS/, /imagesReady|paginate|renderNow/,
-               /document\.fonts/, /Autosave unavailable|Browser storage is unavailable|storage has room/];
+               /document\.fonts/, /Autosave unavailable|Browser storage is unavailable|storage has room/,
+               /Could not load iframe|youtube-nocookie/];
 const errors = [];
 const vc = new VirtualConsole();
 const rec = (k) => (...a) => {
@@ -730,6 +731,140 @@ ev("Home tells the reader when a tapped note has gone", () =>
 /* =================================================================== *
  * 9. Nothing regressed in the surfaces this change touched
  * =================================================================== */
+/* =================================================================== *
+ * 9. Reading, editing and previewing stay on the same segment
+ * =================================================================== */
+const NL = "String.fromCharCode(10)";
+/* jsdom has no layout, so the gates stub the rectangles a real browser would give
+   and then assert on the arithmetic the app does with them. */
+const GEO = `(function(){
+  var sc = document.getElementById('read-scroll');
+  sc.getBoundingClientRect = function(){ return { top:0, height:600, bottom:600, left:0, right:800, width:800 }; };
+  Array.from(document.getElementById('read-page').children).forEach(function(el, i){
+    var docTop = i * 200;
+    el.getBoundingClientRect = function(){ return { top: docTop - sc.scrollTop, height:180,
+      bottom: docTop - sc.scrollTop + 180, left:0, right:800, width:800 }; };
+  });
+})()`;
+const LONG_NOTE = `showEditor(); createNote();
+  editor.value = ['# One','','alpha','','## Two','','beta','','## Three','','gamma','','## Four','','delta'].join(${NL});
+  saveNotesStore(); openRead();`;
+
+ev("the markdown is cut into the blocks a reader would recognise", () => {
+  const r = J(`
+    const FENCE = String.fromCharCode(96,96,96);
+    const md = ['# Title','','First paragraph','still the first','','$$','E=mc^2','$$','','![cell](gnote-img:abc) @@center:small@@','',FENCE+'js','let a = 1;','','let b = 2;',FENCE,'','Last line'].join(${NL});
+    const bs = mdBlocks(md);
+    const at = blockAtOffset(bs, md.indexOf('Last line') + 2);
+    const items = [{top:0,height:180,start:0},{top:200,height:180,start:20},{top:400,height:180,start:40},{top:600,height:180,start:60}];
+    return { count: bs.length, exact: bs.every(b => md.slice(b.start, b.end) === b.text),
+             fenceIsOne: bs.filter(b => b.text.indexOf('let a') !== -1 && b.text.indexOf('let b') !== -1).length,
+             latexIsOne: bs.filter(b => b.text.indexOf('E=mc^2') !== -1).length,
+             mediaIsOwn: bs.filter(b => b.text.indexOf('![cell]') === 0).length,
+             atText: at && at.text, pastEnd: blockAtOffset(bs, 99999) === bs[bs.length-1],
+             pick: [pickAnchor(items,0), pickAnchor(items,400), pickAnchor(items,9999)].map(x => x && x.start),
+             pickEmpty: pickAnchor([], 10) };`);
+  const ok = r.count === 6 && r.exact && r.fenceIsOne === 1 && r.latexIsOne === 1 && r.mediaIsOwn === 1
+    && r.atText === "Last line" && r.pastEnd && r.pick.join(",") === "0,40,60" && r.pickEmpty === null;
+  return ok || JSON.stringify(r);
+});
+ev("every block in the reading view knows the source span it came from", async () => {
+  W(LONG_NOTE);
+  await settle(500);
+  const r = J(`
+    const page = document.getElementById('read-page');
+    const kids = Array.from(page.children);
+    const bs = mdBlocks(editor.value);
+    return { kids: kids.length, blocks: bs.length,
+             stamped: kids.filter(el => el.getAttribute('data-blk-start') != null).length,
+             starts: kids.map(el => el.getAttribute('data-blk-start')),
+             expected: bs.map(b => String(b.start)),
+             ends: kids.map(el => el.getAttribute('data-blk-end')) };`);
+  const ok = r.stamped === r.kids && r.kids > 0 && r.starts.join(",") === r.expected.join(",");
+  return ok || JSON.stringify(r);
+});
+ev("reading the same note keeps your place, and a different note starts at the top", async () => {
+  W(LONG_NOTE); await settle(450); W(GEO);
+  const r = J(`
+    const sc = document.getElementById('read-scroll');
+    sc.scrollTop = 400;
+    const anchor = anchorOffsetOf(sc, document.getElementById('read-page'));
+    const bs = mdBlocks(editor.value);
+    renderRead();
+    const same = sc.scrollTop;
+    createNote(); editor.value = 'A different note'; saveNotesStore(); openRead();
+    return { anchor, expectedAnchor: bs[2].start, sameNote: same, otherNote: sc.scrollTop,
+             navTracksNote: READ_NAV.note === curNote.id };`);
+  const ok = r.anchor === r.expectedAnchor && r.sameNote === 400 && r.otherNote === 0 && r.navTracksNote;
+  return ok || JSON.stringify(r);
+});
+ev("opening the editor lands the caret on the segment you were reading", async () => {
+  W(LONG_NOTE); await settle(450); W(GEO);
+  const r = J(`
+    const sc = document.getElementById('read-scroll');
+    sc.scrollTop = 400;
+    openReadEdit();
+    const ta = document.getElementById('re-input');
+    const bs = mdBlocks(editor.value);
+    return { caret: ta.selectionStart, anchor: RE_ANCHOR, expected: bs[2].start,
+             atCaret: ta.value.slice(ta.selectionStart, ta.selectionStart + 6),
+             open: !document.getElementById('read-edit').hidden, text: ta.value === editor.value };`);
+  const ok = r.caret === r.expected && r.anchor === r.expected && r.atCaret === "## Two" && r.open && r.text;
+  return ok || JSON.stringify(r);
+});
+ev("leaving the editor returns the page to the segment you were editing", async () => {
+  const r = J(`
+    const ta = document.getElementById('re-input');
+    const bs = mdBlocks(ta.value);
+    ta.setSelectionRange(bs[3].start, bs[3].start);
+    closeReadEdit();
+    const keep = READ_NAV.keep;
+    const sc = document.getElementById('read-scroll');
+    renderRead();
+    return { keep, expected: bs[3].start, scrolledTo: sc.scrollTop, consumed: READ_NAV.keep === null,
+             pageVisible: !sc.hidden, editorHidden: document.getElementById('read-edit').hidden };`);
+  const ok = r.keep === r.expected && r.scrolledTo === 394 && r.consumed && r.pageVisible && r.editorHidden;
+  return ok || JSON.stringify(r);
+});
+ev("raw markdown and its preview hold the same segment in both directions", async () => {
+  W(LONG_NOTE); await settle(400);
+  W(`openReadEdit()`);
+  const r = J(`
+    const ta = document.getElementById('re-input'), pv = document.getElementById('re-preview');
+    const bs = mdBlocks(ta.value);
+    ta.setSelectionRange(bs[3].start, bs[3].start);
+    setRawMode(false);
+    /* the nodes exist now, so give them the geometry a browser would report and
+       land the preview on the caret's block the way the app does */
+    pv.getBoundingClientRect = function(){ return { top:0, height:600, bottom:600, left:0, right:800, width:800 }; };
+    Array.from(pv.children).forEach(function(el, i){
+      var docTop = i * 200;
+      el.getBoundingClientRect = function(){ return { top: docTop - pv.scrollTop, height:180,
+        bottom: docTop - pv.scrollTop + 180, left:0, right:800, width:800 }; };
+    });
+    const stamped = Array.from(pv.children).filter(el => el.getAttribute('data-blk-start') != null).length;
+    const landed = scrollToOffset(pv, pv, bs[3].start);
+    const previewScroll = pv.scrollTop;
+    const shownPreview = !pv.hidden && ta.hidden;
+    setRawMode(true);
+    return { stamped, landed, previewScroll, shownPreview, caretBack: ta.selectionStart,
+             expected: bs[3].start, shownRaw: !ta.hidden && pv.hidden };`);
+  const ok = r.stamped > 0 && r.landed && r.previewScroll === 594 && r.shownPreview
+    && r.caretBack === r.expected && r.shownRaw;
+  return ok || JSON.stringify(r);
+});
+ev("changing a reading preference does not slide the reader somewhere else", async () => {
+  W(LONG_NOTE); await settle(450); W(GEO);
+  const r = J(`
+    const sc = document.getElementById('read-scroll');
+    sc.scrollTop = 400;
+    const before = anchorOffsetOf(sc, document.getElementById('read-page'));
+    saveReadPrefs({ size: 26 });
+    return { before, after: anchorOffsetOf(sc, document.getElementById('read-page')),
+             stillOnPage: !sc.hidden, size: READ_PREFS.size };`);
+  const ok = r.before === r.after && r.stillOnPage && r.size === 26;
+  return ok || JSON.stringify(r);
+});
 ev("the desk still boots, saves and re-renders after all of this", async () => {
   W(`showEditor(); createNote()`);
   W(`editor.value = '# After' + String.fromCharCode(10,10) + 'Everything still works.';
@@ -754,6 +889,458 @@ ev("the reading view still renders a note with a photo, a video and math", () =>
              sized: p.querySelectorAll('.media-embed-wrapper[data-size="small"][data-align="right"]').length,
              gears: p.querySelectorAll('.media-adjust-trigger').length };`);
   const ok = r.img === 1 && r.frames === 1 && r.math && r.markers === 0 && r.sized === 1 && r.gears === 2;
+  return ok || JSON.stringify(r);
+});
+
+/* =================================================================== *
+ * 8. Sections: derived from the headings, never stored beside them
+ * =================================================================== */
+const JA = async c => JSON.parse(await W(`(async function(){ ${c} })().then(r => JSON.stringify(r))`));
+const SECMD = `(function(){
+  var N = String.fromCharCode(10);
+  return ['Preamble before any heading.', '', '# Alpha', '', 'Body of alpha.', '', '## Inside alpha', '',
+          'Deeper text.', '', '# Beta', '', String.fromCharCode(96,96,96) + 'js', '# not a heading',
+          'const x = 1;', String.fromCharCode(96,96,96), '', 'Tail of beta.', ''].join(N);
+})()`;
+
+ev("sections come from the headings: H1 when the note has H1s, H2 when it does not", () => {
+  const r = J(`
+    const md = ${SECMD};
+    const h1 = parseSections(md, 'Untitled');
+    const noH1 = parseSections(md.split(String.fromCharCode(10)).filter(l => !/^#\\s/.test(l)).join(String.fromCharCode(10)), 'Untitled');
+    const flat = parseSections('just text' + String.fromCharCode(10,10) + 'more', 'My Note');
+    return { level: h1[0].level, count: h1.length, titles: h1.map(s => s.text),
+             spans: h1.map(s => s.start + '-' + s.end),
+             headingsPerSection: h1.map(s => s.headings.map(h => h.text)),
+             noH1Level: noH1[0].level, noH1Count: noH1.length, noH1Titles: noH1.map(s => s.text),
+             flatLevel: flat[0].level, flatCount: flat.length, flatTitle: flat[0].text,
+             flatSpan: flat[0].start + '-' + flat[0].end };`);
+  const ok = r.level === 1 && r.count === 3 && r.titles.join('|') === 'Untitled|Alpha|Beta'
+    && r.spans[0] === '0-30' && Number(r.spans[2].split('-')[1]) > Number(r.spans[1].split('-')[1])
+    && r.headingsPerSection[0].length === 0
+    && r.headingsPerSection[1].join(',') === 'Alpha,Inside alpha'
+    && r.headingsPerSection[2].join(',') === 'Beta'
+    && r.noH1Level === 2 && r.noH1Count === 2 && r.noH1Titles.join('|') === 'Untitled|Inside alpha'
+    && r.flatLevel === 0 && r.flatCount === 1 && r.flatTitle === 'My Note' && r.flatSpan === '0-15';
+  return ok || JSON.stringify(r);
+});
+
+ev("a heading inside a code fence never splits a section", () => {
+  const r = J(`
+    const md = ${SECMD};
+    const hs = mdHeadings(md);
+    const secs = parseSections(md, 'Untitled');
+    return { headings: hs.map(h => h.level + ':' + h.text), sections: secs.length,
+             fenceInsideBeta: secs[2].end - secs[2].start };`);
+  const ok = r.headings.join('|') === '1:Alpha|2:Inside alpha|1:Beta' && r.sections === 3 && r.fenceInsideBeta > 40;
+  return ok || JSON.stringify(r);
+});
+
+ev("the section spans slice the note back together without losing a character", () => {
+  const r = J(`
+    const md = ${SECMD};
+    const secs = parseSections(md, 'Untitled');
+    const joined = secs.map(s => md.slice(s.start, s.end)).join('');
+    return { exact: joined === md, contiguous: secs.every((s, i) => i === 0 || s.start === secs[i - 1].end),
+             coversAll: secs[0].start === 0 && secs[secs.length - 1].end === md.length };`);
+  const ok = r.exact && r.contiguous && r.coversAll;
+  return ok || JSON.stringify(r);
+});
+
+ev("the reading view offers a section switcher, a position badge and an outline", () => {
+  const r = J(`
+    createNote(); curNote.title = 'Sectioned';
+    document.getElementById('editor').value = ${SECMD};
+    saveNotesStore(); openRead();
+    const sel = document.getElementById('rd-section'), pos = document.getElementById('rd-pos');
+    const wrap = document.getElementById('rd-section-wrap'), out = document.getElementById('read-outline');
+    return { options: Array.from(sel.options).map(o => o.textContent),
+             badge: pos.textContent, wrapShown: !wrap.hidden, badgeShown: !pos.hidden,
+             outClosed: out.hidden === true, expanded: document.getElementById('btn-read-outline').getAttribute('aria-expanded'),
+             outCount: document.getElementById('rd-out-count').textContent,
+             outBtns: Array.from(document.querySelectorAll('.rd-out-btn')).map(b => b.dataset.lv + ':' + b.textContent),
+             stored: READ_SECTIONS.length, level: SECTION_LEVEL };`);
+  const ok = r.options.join('|') === 'Sectioned|Alpha|Beta' && r.badge === '1 / 3'
+    && r.wrapShown && r.badgeShown && r.outClosed && r.expanded === 'false'
+    && r.outCount === '3 headings' && r.outBtns.join('|') === '1:Alpha|2:Inside alpha|1:Beta'
+    && r.stored === 3 && r.level === 1;
+  return ok || JSON.stringify(r);
+});
+
+ev("a note with no split headings hides the switcher instead of showing 1 of 1", () => {
+  const r = J(`
+    createNote(); curNote.title = 'Flat note';
+    document.getElementById('editor').value = 'no headings at all';
+    saveNotesStore(); openRead();
+    return { wrapHidden: document.getElementById('rd-section-wrap').hidden,
+             badgeHidden: document.getElementById('rd-pos').hidden,
+             sections: READ_SECTIONS.length,
+             outlineStillThere: document.querySelectorAll('.rd-out-empty').length };`);
+  const ok = r.wrapHidden && r.badgeHidden && r.sections === 1 && r.outlineStillThere === 1;
+  return ok || JSON.stringify(r);
+});
+
+const STUB = `
+  const sc = document.getElementById('read-scroll'), page = document.getElementById('read-page');
+  sc.hidden = false;
+  sc.getBoundingClientRect = function(){ return { top:0, height:600, bottom:600, left:0, right:800, width:800 }; };
+  Array.from(page.children).forEach(function(el, i){
+    const docTop = i * 200;
+    el.getBoundingClientRect = function(){ return { top: docTop - sc.scrollTop, height:180,
+      bottom: docTop - sc.scrollTop + 180, left:0, right:800, width:800 }; };
+  });`;
+
+ev("the outline opens, jumps to the heading and marks it as the one you are on", () => {
+  const r = J(`
+    createNote(); curNote.title = 'Sectioned';
+    document.getElementById('editor').value = ${SECMD};
+    saveNotesStore(); openRead();
+    document.getElementById('btn-read-outline').click();
+    ${STUB}
+    const opened = !document.getElementById('read-outline').hidden
+      && document.getElementById('btn-read-outline').getAttribute('aria-expanded') === 'true';
+    const btns = document.querySelectorAll('.rd-out-btn');
+    btns[2].click();
+    const cur = Array.from(document.querySelectorAll('.rd-out-btn'))
+      .filter(b => b.getAttribute('aria-current') === 'true').map(b => b.textContent);
+    return { opened, scrollTop: sc.scrollTop, index: SECTION_INDEX,
+             badge: document.getElementById('rd-pos').textContent,
+             select: document.getElementById('rd-section').value, current: cur };`);
+  const ok = r.opened && r.scrollTop === 994 && r.index === 2 && r.badge === '3 / 3'
+    && r.select === '2' && r.current.join('|') === 'Beta';
+  return ok || JSON.stringify(r);
+});
+
+ev("the section switcher moves the reader to that section's heading", () => {
+  const r = J(`
+    createNote(); curNote.title = 'Sectioned';
+    document.getElementById('editor').value = ${SECMD};
+    saveNotesStore(); openRead();
+    ${STUB}
+    const sel = document.getElementById('rd-section');
+    sel.value = '2';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const at = sc.scrollTop;
+    sel.value = '0';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    return { index: SECTION_INDEX, downTo: at, backTo: sc.scrollTop,
+             badge: document.getElementById('rd-pos').textContent,
+             blockStart: READ_SECTIONS[2].blockStart };`);
+  const ok = r.downTo === 994 && r.backTo === 0 && r.badge === '1 / 3';
+  return ok || JSON.stringify(r);
+});
+
+ev("the switcher follows the reader as they scroll", () => {
+  const r = J(`
+    createNote(); curNote.title = 'Sectioned';
+    document.getElementById('editor').value = ${SECMD};
+    saveNotesStore(); openRead();
+    ${STUB}
+    sc.scrollTop = 1000; readScrollSpy();
+    const late = { index: SECTION_INDEX, badge: document.getElementById('rd-pos').textContent };
+    sc.scrollTop = 0; readScrollSpy();
+    return { late, early: { index: SECTION_INDEX, badge: document.getElementById('rd-pos').textContent } };`);
+  const ok = r.late.index === 2 && r.late.badge === '3 / 3' && r.early.index === 0 && r.early.badge === '1 / 3';
+  return ok || JSON.stringify(r);
+});
+
+ev("opening the editor on a segment lands in that segment's section", () => {
+  const r = J(`
+    createNote(); curNote.title = 'Sectioned';
+    document.getElementById('editor').value = ${SECMD};
+    saveNotesStore(); openRead();
+    ${STUB}
+    sc.scrollTop = 800;
+    openReadEdit();
+    const ta = document.getElementById('re-input');
+    /* read the state now: an object literal in the return below would be
+       evaluated after the key events have already moved the caret */
+    const opened = { index: SECTION_INDEX, caret: ta.selectionStart, anchor: RE_ANCHOR,
+                     sectionStart: READ_SECTIONS[SECTION_INDEX].start,
+                     badge: document.getElementById('rd-pos').textContent };
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }));
+    const after = { index: SECTION_INDEX, caret: ta.selectionStart };
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true, cancelable: true }));
+    const back = { index: SECTION_INDEX, caret: ta.selectionStart };
+    closeReadEdit();
+    return { opened, after, back, kept: READ_NAV.keep };`);
+  const ok = r.opened.anchor === 72 && r.opened.index === 1 && r.opened.caret === 72
+    && r.opened.sectionStart === 30 && r.opened.badge === '2 / 3'
+    && r.after.index === 2 && r.after.caret === 86
+    && r.back.index === 1 && r.back.caret === 30 && r.kept === 30;
+  return ok || JSON.stringify(r);
+});
+
+/* =================================================================== *
+ * 9. Export: one section, one note or everything, in three formats
+ * =================================================================== */
+const EXNOTE = `(function(){
+  createNote(); curNote.title = 'Export me';
+  var N = String.fromCharCode(10);
+  var md = ['# Alpha', '', 'A paragraph with **bold**.', '', '![tiny](${TINY}) @@center:large@@', '',
+            '## Inner', '', '- one', '- two', '',
+            '$$', 'x = 1', '$$', '', '[youtube](https://youtu.be/dQw4w9WgXcQ?t=125) @@center:medium@@', '',
+            '# Beta', '', String.fromCharCode(96,96,96) + 'js', 'const a = 1;', String.fromCharCode(96,96,96), '',
+            'Tail.', ''].join(N);
+  document.getElementById('editor').value = md;
+  saveNotesStore(); openRead();
+  return md;
+})()`;
+
+ev("one section exports as markdown on its own, and says so when there are none", async () => {
+  const r = await JA(`
+    const md = ${EXNOTE};
+    selectSection(1, { jump: false });   // the note opens on its H1, so 1 is Beta
+    const sec = await buildExport('section', 'md');
+    const whole = await buildExport('note', 'md');
+    createNote(); curNote.title = 'Flat';
+    document.getElementById('editor').value = 'no headings';
+    saveNotesStore(); openRead();
+    const refused = await buildExport('section', 'md');
+    return { name: sec.name, text: sec.text, label: sec.label,
+             wholeLen: whole.text.length, secShorter: sec.text.length < whole.text.length,
+             wholeIsSource: whole.text === expandForExport(md).replace(/\\s+$/, '') || whole.text.length > sec.text.length,
+             refused: refused.error || null };`);
+  const ok = r.name === 'Export me - Beta.md' && r.text.indexOf('# Beta') === 0
+    && r.text.indexOf('# Alpha') === -1 && r.text.indexOf('## Inner') === -1
+    && r.text.indexOf('Tail.') !== -1 && r.secShorter && /no sections yet/i.test(r.refused || '');
+  return ok || JSON.stringify(r);
+});
+
+ev("the vault exports as markdown, json and a web page, each importable again", async () => {
+  const r = await JA(`
+    ${EXNOTE}
+    const m = await buildExport('vault', 'md');
+    const j = await buildExport('vault', 'json');
+    const h = await buildExport('vault', 'html');
+    const before = NOTES_STORE.notes.length;
+    const pm = planImport(m.text, 'gnote-vault.md');
+    const pj = planImport(j.text, 'gnote-vault.json');
+    const ph = planImport(h.text, 'gnote-vault.html');
+    return { mdName: m.name, marker: m.text.slice(0, 22), mdOk: pm.ok, mdNotes: pm.notes.length,
+             jsonName: j.name, jsonKind: JSON.parse(j.text).kind, jsonOk: pj.ok, jsonNotes: pj.notes.length,
+             htmlName: h.name, htmlOk: ph.ok, htmlNotes: ph.notes.length, before };`);
+  const ok = r.mdName === 'gnote-vault.md' && r.marker === '<!-- gnote-vault 1 -->'
+    && r.mdOk && r.mdNotes === r.before && r.jsonName === 'gnote-vault.json' && r.jsonKind === 'vault'
+    && r.jsonOk && r.jsonNotes === r.before && r.htmlName === 'gnote-vault.html'
+    && r.htmlOk && r.htmlNotes === r.before;
+  return ok || JSON.stringify(r);
+});
+
+ev("the exported web page is script-free, plays its video and keeps its images", async () => {
+  const r = await JA(`
+    ${EXNOTE}
+    const b = await buildExport('note', 'html');
+    const t = b.text;
+    const doc = new DOMParser().parseFromString(t, 'text/html');
+    const scripts = Array.from(doc.querySelectorAll('script'));
+    return { name: b.name, mime: b.mime, doctype: t.slice(0, 15),
+             csp: /frame-src https:\\/\\/www\\.youtube-nocookie\\.com/.test(t),
+             scriptSrcNone: /script-src 'none'/.test(t),
+             scripts: scripts.map(x => x.getAttribute('type')),
+             players: doc.querySelectorAll('.youtube-embed-wrapper iframe').length,
+             nocookie: (t.match(/youtube-nocookie\\.com\\/embed/g) || []).length,
+             start: /start=125/.test(t),
+             sized: doc.querySelectorAll('.media-embed-wrapper[data-size="medium"][data-align="center"]').length,
+             images: doc.querySelectorAll('.doc-body img').length,
+             inlineImage: /src="data:image\\//.test(t),
+             math: doc.querySelectorAll('.katex').length > 0,
+             mathCss: /KaTeX_AMS/.test(t) || /katex@0\\.16\\.11/.test(t),
+             gears: doc.querySelectorAll('.media-adjust-trigger').length,
+             stamps: doc.querySelectorAll('[data-blk-start]').length,
+             tokens: /--bg-main:/.test(t),
+             title: (doc.querySelector('title') || {}).textContent };`);
+  const ok = r.name === 'Export me.html' && r.mime === 'text/html' && r.doctype === '<!doctype html>'
+    && r.csp && r.scriptSrcNone && r.scripts.join('|') === 'application/json'
+    && r.players === 1 && r.nocookie === 1 && r.start && r.sized === 1
+    && r.images === 1 && r.inlineImage && r.math && r.mathCss
+    && r.gears === 0 && r.stamps === 0 && r.tokens && r.title === 'Export me';
+  return ok || JSON.stringify(r);
+});
+
+ev("an exported note imports back byte for byte, in all three formats", async () => {
+  const r = await JA(`
+    const md = ${EXNOTE};
+    const source = expandForExport(md).replace(/\\s+$/, '');
+    const out = {};
+    for (const fmt of ['md', 'json', 'html']){
+      const b = await buildExport('note', fmt);
+      const plan = planImport(b.text, b.name);
+      out[fmt] = { ok: plan.ok, kind: plan.kind, title: plan.notes[0] && plan.notes[0].title,
+                   exact: plan.notes[0] ? plan.notes[0].content === source : false,
+                   len: plan.notes[0] ? plan.notes[0].content.length : 0 };
+    }
+    out.sourceLen = source.length;
+    return out;`);
+  const ok = r.sourceLen > 100
+    && r.md.ok && r.md.exact && r.md.title === 'Alpha'
+    && r.json.ok && r.json.exact && r.json.title === 'Export me'
+    && r.html.ok && r.html.exact && r.html.title === 'Export me'
+    && r.md.len === r.sourceLen && r.json.len === r.sourceLen && r.html.len === r.sourceLen;
+  return ok || JSON.stringify(r);
+});
+
+ev("the export dialog is a radiogroup pair and refuses a section that is not there", async () => {
+  const r = await JA(`
+    createNote(); curNote.title = 'Flat';
+    document.getElementById('editor').value = 'no headings';
+    saveNotesStore(); openRead();
+    document.getElementById('pf-export').click();
+    const dlg = document.getElementById('export-pop');
+    const flat = { open: dlg.hasAttribute('open') || !dlg.hidden,
+      sectionDisabled: document.querySelector('#ex-scope [data-ex-scope="section"]').disabled,
+      scope: EXPORT_SCOPE, hint: document.getElementById('ex-hint').textContent };
+    const md = ${EXNOTE};
+    document.getElementById('pf-export').click();
+    const chip = document.querySelector('#ex-scope [data-ex-scope="section"]');
+    chip.click();
+    document.querySelector('#ex-format [data-ex-format="html"]').click();
+    const many = { sectionEnabled: !chip.disabled, scope: EXPORT_SCOPE,
+      checked: chip.getAttribute('aria-checked'),
+      name: document.getElementById('ex-scope-name').textContent,
+      hint: document.getElementById('ex-hint').textContent };
+    popClose('export-pop');
+    return { flat, many, format: EXPORT_FORMAT,
+             closed: !dlg.hasAttribute('open'),
+             groups: document.querySelectorAll('#ex-scope[role="radiogroup"],#ex-format[role="radiogroup"]').length };`);
+  const ok = r.flat.open && r.flat.sectionDisabled && r.flat.scope === 'note'
+    && r.many.sectionEnabled && r.many.scope === 'section' && r.many.checked === 'true'
+    && r.many.name === 'Alpha' && /Alpha/.test(r.many.hint) && /\.html/.test(r.many.hint)
+    && r.format === 'html' && r.closed && r.groups === 2;
+  return ok || JSON.stringify(r);
+});
+
+/* =================================================================== *
+ * 10. Import: .md, .json and .html, planned before anything is written
+ * =================================================================== */
+ev("a Uni.note vault folds its stored sections back into one markdown string", () => {
+  const r = J(`
+    const uni = { format: 'uninote-vault', version: 2,
+      folders: [ { id: 'f1', name: 'Maths', parentId: null },
+                 { id: 'f2', name: 'Algebra', parentId: 'f1' },
+                 { id: 'f2', name: 'a duplicate' } ],
+      notes: [ { id: 'n1', folderId: 'f2', title: 'Quadratics',
+                 sections: [ { id: 's1', title: 'Introduction', content: 'Hello.' },
+                             { id: 's2', title: 'The formula', content: 'x = -b/2a' } ] },
+               { id: 'n2', title: 'Plain', content: 'no sections here' } ] };
+    const plan = planImport(JSON.stringify(uni), 'vault.json');
+    const algebra = plan.folders.find(f => f.name === 'Algebra');
+    const maths = plan.folders.find(f => f.name === 'Maths');
+    return { ok: plan.ok, kind: plan.kind, notes: plan.notes.length, folders: plan.folders.length,
+             dupWarned: plan.warnings.length,
+             content: plan.notes[0].content, title: plan.notes[0].title,
+             secondContent: plan.notes[1].content,
+             remapped: plan.notes[0].id !== 'n1' && algebra.id !== 'f2',
+             nested: algebra.parentId === maths.id,
+             filed: plan.notes[0].folderId === algebra.id,
+             flagged: plan.notes.every(n => n.isImported === true) };`);
+  const ok = r.ok && r.kind === 'vault' && r.notes === 2 && r.folders === 2 && r.dupWarned === 1
+    && r.content === '## Introduction\n\nHello.\n\n## The formula\n\nx = -b/2a'
+    && r.title === 'Quadratics' && r.secondContent === 'no sections here'
+    && r.remapped && r.nested && r.filed && r.flagged;
+  return ok || JSON.stringify(r);
+});
+
+ev("a folder loop in an imported vault is cut instead of written", () => {
+  const r = J(`
+    const loop = { folders: [ { id: 'a', name: 'A', parentId: 'b' }, { id: 'b', name: 'B', parentId: 'a' } ],
+                   notes: [ { title: 'x', content: 'y' } ] };
+    const plan = planImport(JSON.stringify(loop), 'loop.json');
+    /* walk every ancestor chain: none may revisit a folder */
+    const byId = {}; plan.folders.forEach(f => byId[f.id] = f);
+    let safe = true;
+    plan.folders.forEach(f => {
+      let cur = f.parentId, seen = {}, steps = 0;
+      while (cur){ if (seen[cur] || ++steps > 60){ safe = false; break; } seen[cur] = 1; cur = byId[cur] ? byId[cur].parentId : null; }
+    });
+    return { ok: plan.ok, folders: plan.folders.length, warned: plan.warnings.length, acyclic: safe,
+             atRoot: plan.folders.filter(f => !f.parentId).length };`);
+  const ok = r.ok && r.folders === 2 && r.warned >= 1 && r.acyclic && r.atRoot >= 1;
+  return ok || JSON.stringify(r);
+});
+
+ev("a web page from somewhere else becomes an editable note", () => {
+  const r = J(`
+    const foreign = '<!doctype html><html><head><title>Foreign page</title></head><body>'
+      + '<h1>Chapter one</h1><p>Some <strong>bold</strong> text and a <a href="https://x.test">link</a>.</p>'
+      + '<ul><li>alpha</li><li>beta</li></ul><pre>code here</pre>'
+      + '<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=125"></iframe>'
+      + '<blockquote><p>quoted</p></blockquote><script>alert(1)</' + 'script></body></html>';
+    const plan = planImport(foreign, 'page.html');
+    return { ok: plan.ok, kind: plan.kind, title: plan.notes[0].title, content: plan.notes[0].content };`);
+  const ok = r.ok && r.kind === 'html' && r.title === 'Chapter one'
+    && r.content.indexOf('# Chapter one') === 0
+    && r.content.indexOf('**bold**') !== -1 && r.content.indexOf('[link](https://x.test)') !== -1
+    && r.content.indexOf('- alpha') !== -1 && r.content.indexOf('```\ncode here\n```') !== -1
+    && r.content.indexOf('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ?t=125s)') !== -1
+    && r.content.indexOf('> quoted') !== -1 && r.content.indexOf('alert') === -1
+    && r.content.indexOf('<script') === -1;
+  return ok || JSON.stringify(r);
+});
+
+ev("a bad import file is refused before anything is written", () => {
+  const r = J(`
+    const before = NOTES_STORE.notes.length, folders = homeState().folders.length;
+    const bad = [planImport('   ', 'x.md'), planImport('{not json', 'x.json'),
+                 planImport(JSON.stringify({ hello: 1 }), 'x.json'),
+                 planImport(JSON.stringify({ notes: [] }), 'x.json'),
+                 planImport(JSON.stringify({ notes: new Array(2001).fill({ title: 't', content: 'c' }) }), 'x.json'),
+                 planImport(JSON.stringify({ folders: new Array(501).fill({ id: 'f', name: 'n' }), notes: [{ title:'t', content:'c' }] }), 'x.json')];
+    return { allRefused: bad.every(p => p.ok === false), messages: bad.map(p => p.errors[0]),
+             untouched: NOTES_STORE.notes.length === before && homeState().folders.length === folders,
+             braceMarkdown: planImport('{ just a brace' + String.fromCharCode(10) + 'text', 'x.md').ok };`);
+  const ok = r.allRefused && r.untouched && r.braceMarkdown
+    && /empty/i.test(r.messages[0]) && /not valid JSON/i.test(r.messages[1])
+    && /does not contain a note|No notes/i.test(r.messages[2]) && /no notes/i.test(r.messages[3])
+    && /more than 2000 notes/i.test(r.messages[4]) && /more than 500 folders/i.test(r.messages[5]);
+  return ok || JSON.stringify(r);
+});
+
+ev("an accepted import lands in the library, keeps its folder and opens the note", async () => {
+  const r = await JA(`
+    const before = NOTES_STORE.notes.length, foldersBefore = homeState().folders.length;
+    const payload = { notes: [ { id: 'n9', folderId: 'f9', title: 'Imported note',
+                                 content: 'Body text with **emphasis**.' } ],
+                      folders: [ { id: 'f9', name: 'Imported folder', parentId: null } ] };
+    const plan = planImport(JSON.stringify(payload), 'one.json');
+    const ok = await applyImport(plan);
+    const added = NOTES_STORE.notes.slice(before);
+    const n = added[0];
+    return { ok, added: added.length, foldersAdded: homeState().folders.length - foldersBefore,
+             title: n.title, content: n.content, opened: curNote.id === n.id,
+             inEditor: document.getElementById('editor').value === n.content,
+             filed: homeState().folderOf[n.id],
+             folderIsNew: homeState().folders.some(f => f.name === 'Imported folder' && f.id !== 'f9'),
+             onDisk: JSON.parse(lsGet(nsKey(LS_NOTES))).notes.some(x => x.id === n.id) };`);
+  const ok = r.ok && r.added === 1 && r.foldersAdded === 1 && r.title === 'Imported note'
+    && r.content === 'Body text with **emphasis**.' && r.opened && r.inEditor
+    && r.folderIsNew && r.filed && r.filed !== 'f9' && r.onDisk;
+  return ok || JSON.stringify(r);
+});
+
+ev("the import door accepts .md, .json and .html", () => {
+  const r = J(`
+    const input = document.getElementById('file-md');
+    const homeBtn = document.getElementById('btn-import');
+    const readBtn = document.getElementById('pf-import');
+    return { accept: input.getAttribute('accept'), label: input.getAttribute('aria-label'),
+             homeTitle: homeBtn.getAttribute('title'), hasReadDoor: !!readBtn };`);
+  const ok = ['.md', '.json', '.html'].every(ext => r.accept.indexOf(ext) !== -1)
+    && /JSON or HTML/i.test(r.label) && /\.md, \.json or \.html/i.test(r.homeTitle) && r.hasReadDoor;
+  return ok || JSON.stringify(r);
+});
+
+ev("a shared link with a second question mark still becomes a player", () => {
+  const r = J(`
+    const odd = extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ?t=90s');
+    const tidy = extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s');
+    const d = document.createElement('div');
+    d.innerHTML = '<p><a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ?t=90s">youtube</a></p>';
+    embedYouTubePlayers(d, true);
+    return { odd, tidy, frame: d.querySelector('iframe') ? d.querySelector('iframe').getAttribute('src') : null };`);
+  const ok = r.odd && r.odd.videoId === 'dQw4w9WgXcQ' && r.odd.startTime === 90
+    && r.tidy.videoId === 'dQw4w9WgXcQ' && r.tidy.startTime === 90
+    && /youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?start=90/.test(r.frame || '');
   return ok || JSON.stringify(r);
 });
 
