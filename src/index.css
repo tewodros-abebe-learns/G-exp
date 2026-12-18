@@ -759,9 +759,20 @@ h1, h2, h3 {
    the text line they sit on. */
 .katex-display {
   margin: 1.25em 0;
+  /* Horizontal scrolling only for very wide equations; the vertical axis is
+     left alone so nothing can ever be trimmed off a formula. */
   overflow-x: auto;
-  overflow-y: visible;
   padding: 0.15em 0 0.3em;
+}
+
+/* Fractions, radicals and limits are taller than a 1.7 line box, so lines that
+   carry inline maths get a little more leading and stop colliding with the
+   line below. Browsers without :has() simply keep the normal leading. */
+.note-content-container p:has(.katex),
+.note-content-container li:has(.katex),
+.note-content-container td:has(.katex),
+.note-content-container th:has(.katex) {
+  line-height: 1.95;
 }
 
 /* Thin scrollbar */
