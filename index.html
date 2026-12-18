@@ -436,6 +436,32 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
   background:var(--brand-soft);border:1px solid var(--accent-glow);border-radius:999px;padding:3px 9px}
 .home-sec .chip button{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;padding:0 0 0 5px}
 .rows{display:flex;flex-direction:column;gap:8px}
+/* The folder tree: depth becomes an indent, a branch gets a twisty, and the
+   folder you are inside is marked. All colours are tokens, so the tree reads
+   the same in light, dark and full dark. */
+.rows.tree .row{padding-left:calc(12px + var(--row-indent,0px));transition:padding-left .18s ease-out}
+.folder-row.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.folder-row.active .row-title{color:var(--accent)}
+.row-twisty{width:22px;height:22px;flex:0 0 22px;border:0;background:transparent;color:var(--muted);
+  border-radius:7px;display:grid;place-items:center;cursor:pointer;padding:0;margin-left:-4px}
+.row-twisty:hover{color:var(--ink);background:var(--panel-2)}
+.row-twisty .icon{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;
+  stroke-linecap:round;stroke-linejoin:round;transition:transform .18s ease-out}
+.row-twisty[aria-expanded="true"] .icon{transform:rotate(90deg)}
+.row-twisty.none{cursor:default;visibility:hidden}
+.home-crumbs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;letter-spacing:.02em;
+  text-transform:none;font-size:11.5px;font-weight:700}
+.crumb{border:0;background:transparent;color:var(--muted);font:inherit;font-size:11.5px;font-weight:700;
+  cursor:pointer;padding:2px 5px;border-radius:7px}
+.crumb:hover{color:var(--accent);background:var(--panel-2)}
+.crumb.here{color:var(--ink);cursor:default;padding-left:0}
+.crumb-sep{color:var(--muted);opacity:.6;font-size:10px}
+.move-sub{font-size:11.5px;color:var(--muted);margin:5px 0 12px}
+.move-label{display:block;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--muted);margin:0 0 6px}
+#move-target{width:100%;padding:9px 10px;border:1px solid var(--line-strong);border-radius:11px;
+  background:var(--panel-2);color:var(--ink);font:inherit;font-size:13px}
+#move-target:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .row{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;
   background:var(--panel);box-shadow:var(--shadow-sm);transition:border-color .15s}
 .row:hover{border-color:var(--line-strong)}
@@ -1797,8 +1823,8 @@ $$\vec{F}=m\vec{a}$$
     <div class="home-sec" id="home-recent-label">Recent notes</div>
     <div class="rows" id="home-recent"></div>
 
-    <div class="home-sec">Folders</div>
-    <div class="rows" id="home-folders"></div>
+    <div class="home-sec" id="home-folders-label">Folders</div>
+    <div class="rows tree" id="home-folders" role="tree" aria-label="Folders"></div>
   </div>
 </section>
 
@@ -2092,10 +2118,24 @@ $$\vec{F}=m\vec{a}$$
 <dialog id="folderdlg" aria-labelledby="folderdlg-title">
   <form method="dialog" class="folder-card" id="folder-form">
     <h2 id="folderdlg-title">New folder</h2>
+    <p class="move-sub" id="folderdlg-sub"></p>
     <input id="folder-name" type="text" maxlength="80" aria-label="Folder name" autocomplete="off">
     <div class="folder-actions">
       <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
       <button type="submit" value="ok" class="btn small primary" id="folder-ok">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="movedlg" aria-labelledby="movedlg-title">
+  <form method="dialog" class="folder-card" id="move-form">
+    <h2 id="movedlg-title">Move folder</h2>
+    <p class="move-sub" id="move-sub">Choose where this folder belongs.</p>
+    <label class="move-label" for="move-target">Move into</label>
+    <select id="move-target" aria-label="Move into"></select>
+    <div class="folder-actions">
+      <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
+      <button type="submit" value="ok" class="btn small primary" id="move-ok">Move</button>
     </div>
   </form>
 </dialog>
@@ -3009,6 +3049,11 @@ let APP_THEME = "dark";
    after the next render. Declared here (not near renderRead) because boot() can
    reach the reading view long before that region of the script is evaluated. */
 var READ_NAV = { note: null, keep: null };
+/* Folder-tree state, declared early: boot() reaches normalizeHome() and
+   renderHome() before the home region below is evaluated. */
+var FOLDER_MAX_DEPTH = 50;
+var HOME_OPEN = new Set();
+var HOME_TREE_KEY = "cs-studio:hometree:v1";
 const defaultSettings = {
   cols:1, paper:"a4", margin:20, columnGap:0,
   font:11, lineHeight:1.7, density:"1.7",
@@ -7020,9 +7065,30 @@ function normalizeHome(raw){
     if (!id || folders.some(x => x.id === id)) return;
     if (folders.length >= 200) return;
     const nm = String(f.name == null ? "" : f.name).trim().slice(0, 80);
-    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i });
+    const parent = f.parentId == null ? null : String(f.parentId).slice(0, 64);
+    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i,
+                   parentId: parent });
   });
   folders.sort((a, b) => a.order - b.order);
+  /* A folder tree has to survive bad data: an unknown or self parent becomes the
+     top level, a loop is cut at the folder that closes it, and nothing may sit
+     deeper than the limit. All three are fixed here, once, so no caller has to
+     defend itself. */
+  const byId = {};
+  folders.forEach(f => { byId[f.id] = f; });
+  folders.forEach(f => { if (f.parentId && !byId[f.parentId]) f.parentId = null; });
+  folders.forEach(f => {
+    if (!f.parentId) return;
+    let cur = f.parentId, steps = 0;
+    const seen = {};
+    seen[f.id] = true;
+    while (cur){
+      if (seen[cur] || steps >= FOLDER_MAX_DEPTH){ f.parentId = null; return; }
+      seen[cur] = true;
+      cur = byId[cur] ? byId[cur].parentId : null;
+      steps++;
+    }
+  });
   const folderOf = {};
   const map = (src.folderOf && typeof src.folderOf === "object" && !Array.isArray(src.folderOf)) ? src.folderOf : {};
   Object.keys(map).forEach(k => {
@@ -7030,6 +7096,92 @@ function normalizeHome(raw){
     if (v && folders.some(f => f.id === v)) folderOf[String(k).slice(0, 64)] = v;
   });
   return { v:1, folders, folderOf, updated: Number.isFinite(+src.updated) ? +src.updated : 0 };
+}
+/* Folders nest. These are the only functions that walk the tree, so the guards
+   live in one place and every caller sees the same answer. FOLDER_MAX_DEPTH is
+   declared with the other early state, because boot() reaches normalizeHome()
+   long before this line is evaluated. */
+function folderById(fid){
+  if (!fid) return null;
+  return homeState().folders.find(f => f.id === fid) || null;
+}
+function folderChildren(fid){
+  const want = fid || null;
+  return homeState().folders.filter(f => (f.parentId || null) === want);
+}
+function folderParentId(fid){
+  const f = folderById(fid);
+  return f && f.parentId ? f.parentId : null;
+}
+function folderAncestors(fid){
+  /* root first, so the list reads as a breadcrumb trail */
+  const out = [];
+  let cur = folderParentId(fid), steps = 0;
+  const seen = {};
+  while (cur && steps++ < FOLDER_MAX_DEPTH){
+    if (seen[cur]) break;
+    seen[cur] = true;
+    out.unshift(cur);
+    cur = folderParentId(cur);
+  }
+  return out;
+}
+function folderDepth(fid){ return folderAncestors(fid).length; }
+function folderDescendants(fid){
+  const out = [];
+  const walk = id => {
+    folderChildren(id).forEach(c => {
+      if (out.indexOf(c.id) !== -1) return;
+      out.push(c.id); walk(c.id);
+    });
+  };
+  if (fid) walk(fid);
+  return out;
+}
+/* Moving a folder into itself or into one of its own descendants would detach
+   the whole branch, so it is refused; moving to the top level always works. */
+function canMoveFolder(fid, newParentId){
+  const id = String(fid || "");
+  const target = newParentId ? String(newParentId) : null;
+  if (!id || !folderById(id)) return false;
+  if (!target) return true;
+  if (target === id) return false;
+  if (!folderById(target)) return false;
+  if (folderDescendants(id).indexOf(target) !== -1) return false;
+  /* the branch below the folder keeps its own depth, so measure the whole thing */
+  const below = folderDescendants(id).reduce((deep, d) => {
+    let n = 0, cur = d;
+    const seen = {};
+    while (cur && cur !== id && n < FOLDER_MAX_DEPTH){ if (seen[cur]) break; seen[cur] = true; cur = folderParentId(cur); n++; }
+    return Math.max(deep, n);
+  }, 0);
+  return folderAncestors(target).length + 1 + below <= FOLDER_MAX_DEPTH;
+}
+function moveFolder(fid, newParentId){
+  const target = newParentId ? String(newParentId) : null;
+  if (!canMoveFolder(fid, target)) return false;
+  saveHome({ folders: homeState().folders.map(f =>
+    f.id === fid ? Object.assign({}, f, { parentId: target }) : f) });
+  return true;
+}
+function folderNoteCount(fid, deep){
+  const ids = deep ? [fid].concat(folderDescendants(fid)) : [fid];
+  return homeNotes().filter(n => ids.indexOf(noteFolder(n.id)) !== -1).length;
+}
+/* Which folders a search should reveal: a match, or an ancestor of a match. */
+function foldersVisibleToQuery(q){
+  if (!q) return null;
+  const keep = {};
+  homeState().folders.forEach(f => {
+    if (f.name.toLowerCase().indexOf(q) !== -1) keep[f.id] = true;
+  });
+  Object.keys(keep).slice().forEach(id => folderAncestors(id).forEach(a => { keep[a] = true; }));
+  homeNotes().forEach(n => {
+    if (!homeMatches(n, q)) return;
+    const fid = noteFolder(n.id);
+    if (fid) folderAncestors(fid).concat([fid]).forEach(a => { keep[a] = true; });
+  });
+  return keep;
 }
 function homeState(){
   let k = HOME_KEY;
@@ -7055,12 +7207,16 @@ function folderName(fid){
   const f = homeState().folders.find(x => x.id === fid);
   return f ? f.name : "";
 }
-function createFolder(name){
+/* A new folder is created inside whatever folder Home is showing, so building a
+   tree does not mean moving things afterwards. */
+function createFolder(name, parentId){
   const nm = String(name || "").trim().slice(0, 80) || "Untitled folder";
   const st = homeState();
   const id = uid("fld");
   const order = st.folders.length ? Math.max(...st.folders.map(f => f.order)) + 1 : 0;
-  saveHome({ folders: st.folders.concat([{ id, name: nm, order }]) });
+  const parent = parentId && st.folders.some(f => f.id === String(parentId)) ? String(parentId) : null;
+  saveHome({ folders: st.folders.concat([{ id, name: nm, order, parentId: parent }]) });
+  if (parent) HOME_OPEN.add(parent);
   return id;
 }
 function renameFolder(fid, name){
@@ -7073,7 +7229,15 @@ function deleteFolder(fid){
   const st = homeState();
   const folderOf = { ...st.folderOf };
   Object.keys(folderOf).forEach(k => { if (folderOf[k] === fid) delete folderOf[k]; });
-  saveHome({ folders: st.folders.filter(f => f.id !== fid), folderOf });
+  /* its sub-folders move up to where it was rather than falling to the top, so
+     deleting one folder cannot flatten a tree */
+  const gone = st.folders.find(f => f.id === fid);
+  const parent = gone && gone.parentId ? gone.parentId : null;
+  saveHome({
+    folders: st.folders.filter(f => f.id !== fid)
+      .map(f => f.parentId === fid ? Object.assign({}, f, { parentId: parent }) : f),
+    folderOf,
+  });
 }
 function noteFolder(fid){ return fid ? homeState().folderOf[fid] || "" : ""; }
 /* Moving a note is validated before it is written: an unknown note or an
@@ -7136,6 +7300,21 @@ function uniCall(name, ...args){
 /* ---------- Home ---------- */
 let homeQuery = "";
 let homeFolderFilter = "";
+/* Which branches are open. Kept beside the view rather than in the synced home
+   state: it is this reader's own preference, not part of the library. Both the
+   set and its key live with the other early state for the same reason. */
+try {
+  JSON.parse(localStorage.getItem(HOME_TREE_KEY) || "[]").forEach(id => HOME_OPEN.add(String(id)));
+} catch(_){}
+function saveHomeTree(){
+  try { lsSet(HOME_TREE_KEY, JSON.stringify(Array.from(HOME_OPEN).slice(0, 400))); } catch(_){}
+}
+function toggleFolderOpen(fid){
+  const id = String(fid || "");
+  if (!id) return;
+  if (HOME_OPEN.has(id)) HOME_OPEN.delete(id); else HOME_OPEN.add(id);
+  saveHomeTree();
+}
 
 function homeNotes(){
   const list = (NOTES_STORE && Array.isArray(NOTES_STORE.notes)) ? NOTES_STORE.notes.slice() : [];
@@ -7175,12 +7354,65 @@ function rowHtml(opts){
 const ICO_NOTE = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg>';
 const ICO_FOLDER = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 
+/* One folder row of the tree. Depth becomes an indent, a branch that has
+   children gets a twisty, and the count says plainly how many notes are here
+   and how many are further down, so a collapsed branch never looks empty. */
+function folderRowHtml(f, q, depth, keep){
+  const kids = folderChildren(f.id);
+  const own = folderNoteCount(f.id, false);
+  const below = folderNoteCount(f.id, true) - own;
+  const open = HOME_OPEN.has(f.id);
+  if (keep && !keep[f.id]) return "";
+  const twisty = kids.length
+    ? `<button class="row-twisty" type="button" data-act="toggle-folder" data-id="${escHtml(f.id)}"
+        aria-expanded="${open ? "true" : "false"}" aria-label="${open ? "Collapse" : "Expand"} ${escHtml(f.name)}">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>`
+    : '<span class="row-twisty none" aria-hidden="true"></span>';
+  const meta = [own + (own === 1 ? " note" : " notes")]
+    .concat(below ? [below + (below === 1 ? " more below" : " more in sub-folders")] : [])
+    .concat(kids.length ? [kids.length + (kids.length === 1 ? " sub-folder" : " sub-folders")] : [])
+    .join(" · ");
+  const active = homeFolderFilter === f.id;
+  return `<div class="row folder-row${active ? " active" : ""}" data-row="${escHtml(f.id)}" data-depth="${depth}"
+      style="--row-indent:${depth * 16}px" aria-level="${depth + 1}"${kids.length ? ' aria-expanded="' + (open ? "true" : "false") + '"' : ""}>
+    ${twisty}
+    <span class="row-ico" aria-hidden="true">${ICO_FOLDER}</span>
+    <span class="row-main" data-act="open-folder" data-id="${escHtml(f.id)}" role="button" tabindex="0">
+      <span class="row-title">${highlight(f.name, q)}</span>
+      <span class="row-meta">${escHtml(meta)}</span>
+    </span>
+    <span class="row-acts">
+      <button class="btn small ghost" type="button" data-act="open-folder" data-id="${escHtml(f.id)}" title="Show the notes in ${escHtml(f.name)}"><span class="btn-label">Open</span></button>
+      <button class="btn small ghost" type="button" data-act="move-folder" data-id="${escHtml(f.id)}" title="Move this folder into another folder"><span class="btn-label">Move</span></button>
+      <button class="btn small ghost" type="button" data-act="rename-folder" data-id="${escHtml(f.id)}" title="Rename this folder"><span class="btn-label">Rename</span></button>
+      <button class="row-del" type="button" data-act="del-folder" data-id="${escHtml(f.id)}" aria-label="Delete ${escHtml(f.name)}">
+        <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </span>
+  </div>` + (open ? kids.map(c => folderRowHtml(c, q, depth + 1, keep)).join("") : "");
+}
+function homeCrumbsHtml(fid){
+  const trail = folderAncestors(fid).concat([fid]);
+  const parts = ['<button class="crumb" type="button" data-act="clear-folder" title="Show every note">All notes</button>'];
+  trail.forEach((id, i) => {
+    const last = i === trail.length - 1;
+    parts.push('<span class="crumb-sep" aria-hidden="true">/</span>');
+    parts.push(last
+      ? `<span class="crumb here" aria-current="true">${escHtml(folderName(id) || "folder")}</span>`
+      : `<button class="crumb" type="button" data-act="open-folder" data-id="${escHtml(id)}" title="Show the notes in ${escHtml(folderName(id))}">${escHtml(folderName(id) || "folder")}</button>`);
+  });
+  return parts.join("");
+}
 function renderHome(){
   const recent = $("#home-recent"), folders = $("#home-folders");
   if (!recent || !folders) return;
   const q = homeQuery.trim().toLowerCase();
   const st = homeState();
   const all = homeNotes();
+  /* a filter that no longer exists (deleted here or on another device) is dropped
+     rather than showing an empty page with no way back */
+  if (homeFolderFilter && !folderById(homeFolderFilter)) homeFolderFilter = "";
 
   /* recent notes, optionally narrowed to one folder */
   let notes = all.filter(n => homeMatches(n, q));
@@ -7188,7 +7420,7 @@ function renderHome(){
   const label = $("#home-recent-label");
   if (label){
     label.innerHTML = homeFolderFilter
-      ? `Notes in <span class="chip">${escHtml(folderName(homeFolderFilter) || "folder")}<button type="button" data-act="clear-folder" aria-label="Show all notes">✕</button></span>`
+      ? `<span class="home-crumbs">${homeCrumbsHtml(homeFolderFilter)}</span>`
       : "Recent notes";
   }
   if (!notes.length){
@@ -7208,22 +7440,23 @@ function renderHome(){
     }).join("");
   }
 
-  /* folders */
-  const shownFolders = st.folders.filter(f => !q || f.name.toLowerCase().indexOf(q) !== -1);
-  if (!shownFolders.length){
+  /* folders, as a tree: top level first, each branch's children under it */
+  const keep = foldersVisibleToQuery(q);
+  const roots = folderChildren(null).filter(f => !keep || keep[f.id]);
+  if (!roots.length){
     folders.innerHTML = `<div class="home-empty">${
       st.folders.length ? "No folder matches that search." : "No folders yet."
     }</div>`;
   } else {
-    folders.innerHTML = shownFolders.map(f => {
-      const count = all.filter(n => noteFolder(n.id) === f.id).length;
-      return rowHtml({
-        id: f.id, icon: ICO_FOLDER, openAct: "open-folder", deleteAct: "del-folder", deletable: true,
-        title: highlight(f.name, q),
-        meta: escHtml(count + (count === 1 ? " note" : " notes")),
-        actions: [{ act:"open-folder", label:"Open" }, { act:"rename-folder", label:"Rename" }]
-      });
-    }).join("");
+    folders.innerHTML = roots.map(f => folderRowHtml(f, q, 0, keep)).join("")
+      || `<div class="home-empty">No folder matches that search.</div>`;
+  }
+  const secLabel = $("#home-folders-label");
+  if (secLabel){
+    const total = st.folders.length;
+    secLabel.textContent = q ? "Folders matching that search"
+      : total ? "Folders - " + total + (total === 1 ? " folder" : " folders") + ", nested"
+              : "Folders";
   }
 }
 function showHome(){
@@ -8662,12 +8895,18 @@ function openFolderDlg(mode, id){
   if (!dlg) return;
   folderDlgMode = mode; folderDlgId = id || "";
   const title = $("#folderdlg-title"), input = $("#folder-name"), ok = $("#folder-ok");
+  const sub = $("#folderdlg-sub");
   if (mode === "rename"){
     if (title) title.textContent = "Rename folder";
     if (input) input.value = folderName(id) || "";
     if (ok) ok.textContent = "Save";
+    if (sub) sub.textContent = "";
   } else {
-    if (title) title.textContent = "New folder";
+    const inside = folderById(id);
+    if (title) title.textContent = inside ? "New sub-folder" : "New folder";
+    if (sub) sub.textContent = inside
+      ? 'It will be created inside "' + inside.name + '".'
+      : "It will sit at the top level of Home.";
     if (input) input.value = "";
     if (ok) ok.textContent = "Create";
   }
@@ -8675,8 +8914,72 @@ function openFolderDlg(mode, id){
   if (input) setTimeout(() => { try { input.focus(); input.select(); } catch(_){} }, 30);
 }
 
+/* ---------- move a folder ----------
+   The list offers the top level and every folder that is legal: the folder
+   itself and anything below it are left out, because moving a branch inside
+   itself would detach it from the tree. */
+let moveDlgId = "";
+function moveTargets(fid){
+  const out = [{ id: "", name: "Top level (no folder)", depth: 0 }];
+  const blocked = [String(fid)].concat(folderDescendants(fid));
+  const walk = (parentId, depth) => {
+    folderChildren(parentId).forEach(f => {
+      if (blocked.indexOf(f.id) !== -1) return;
+      out.push({ id: f.id, name: f.name, depth });
+      walk(f.id, depth + 1);
+    });
+  };
+  walk(null, 0);
+  return out;
+}
+function openMoveDlg(fid){
+  const dlg = $("#movedlg");
+  if (!dlg || !folderById(fid)) return;
+  moveDlgId = String(fid);
+  const sel = $("#move-target"), sub = $("#move-sub");
+  const targets = moveTargets(fid);
+  const here = folderParentId(fid) || "";
+  if (sel){
+    sel.innerHTML = targets.map(t =>
+      '<option value="' + escHtml(t.id) + '"' + (t.id === here ? " selected" : "") + ">" +
+      escHtml((t.depth ? "\u00a0\u00a0".repeat(t.depth) + "\u21b3 " : "") + t.name) + "</option>").join("");
+  }
+  if (sub){
+    const kids = folderChildren(fid).length;
+    sub.textContent = 'Move "' + folderName(fid) + '"' +
+      (kids ? " and its " + kids + (kids === 1 ? " sub-folder" : " sub-folders") : "") +
+      " (its notes stay with it).";
+  }
+  try { dlg.showModal(); } catch(_){ try { dlg.setAttribute("open", ""); } catch(__){} }
+}
+function wireMoveDlg(){
+  const form = $("#move-form");
+  if (form && !form.dataset.wired){
+    form.dataset.wired = "1";
+    form.addEventListener("submit", e => {
+      const btn = e.submitter || document.activeElement;
+      const val = btn && btn.value ? btn.value : "cancel";
+      if (val !== "ok") return;
+      const sel = $("#move-target");
+      const target = sel ? sel.value : "";
+      if (moveFolder(moveDlgId, target || null)){
+        folderAncestors(moveDlgId).concat([moveDlgId]).forEach(id => HOME_OPEN.add(id));
+        saveHomeTree();
+        if (homeFolderFilter && !folderById(homeFolderFilter)) homeFolderFilter = "";
+        try {
+          toast(target ? 'Moved into "' + folderName(target) + '"' : "Moved to the top level");
+        } catch(_){}
+        renderHome();
+      } else {
+        try { toast("That folder cannot be moved there."); } catch(_){}
+      }
+    });
+  }
+}
+
 /* ---------- wiring ---------- */
 function initUniMerge(){
+  try { wireMoveDlg(); } catch(_){}
   const readBtn = $("#btn-read");
   if (readBtn && !readBtn.dataset.wired){
     readBtn.dataset.wired = "1";
@@ -8744,7 +9047,8 @@ function initUniMerge(){
   const newFolder = $("#btn-home-newfolder");
   if (newFolder && !newFolder.dataset.wired){
     newFolder.dataset.wired = "1";
-    newFolder.addEventListener("click", () => openFolderDlg("create", ""));
+    /* a folder created while you are inside one is created inside it */
+    newFolder.addEventListener("click", () => openFolderDlg("create", homeFolderFilter || ""));
   }
   const trashBtn = $("#btn-home-trash");
   if (trashBtn && !trashBtn.dataset.wired){
@@ -8829,14 +9133,23 @@ function initUniMerge(){
           try { toast("Deleted. Put it back from Recently deleted within 30 days."); } catch(_){}
         });
       }
-      else if (a === "open-folder"){ homeFolderFilter = idv; homeQuery = ""; if (search) search.value = ""; renderHome(); }
+      else if (a === "open-folder"){
+        homeFolderFilter = idv; homeQuery = ""; if (search) search.value = "";
+        /* opening a folder also opens its branch, so its sub-folders are visible */
+        HOME_OPEN.add(idv); saveHomeTree();
+        renderHome();
+      }
+      else if (a === "toggle-folder"){ toggleFolderOpen(idv); renderHome(); }
       else if (a === "clear-folder"){ homeFolderFilter = ""; renderHome(); }
       else if (a === "rename-folder"){ openFolderDlg("rename", idv); }
+      else if (a === "move-folder"){ openMoveDlg(idv); }
       else if (a === "del-folder"){
-        homeConfirm('Delete the folder "' + (folderName(idv) || "") + '"? Its notes are kept.').then(ok => {
+        const kids = folderChildren(idv).length;
+        homeConfirm('Delete the folder "' + (folderName(idv) || "") + '"? Its notes are kept' +
+          (kids ? ", and its " + kids + (kids === 1 ? " sub-folder moves up" : " sub-folders move up") + " to where it was." : ".")).then(ok => {
           if (!ok) return;
           deleteFolder(idv);
-          if (homeFolderFilter === idv) homeFolderFilter = "";
+          if (homeFolderFilter === idv) homeFolderFilter = folderParentId(idv) || "";
           renderHome();
         });
       }
@@ -8863,8 +9176,14 @@ function initUniMerge(){
         renameFolder(folderDlgId, name);
         try { toast("Folder renamed"); } catch(_){}
       } else {
-        createFolder(name);
-        try { toast("Folder created"); } catch(_){}
+        const parent = folderById(folderDlgId) ? folderDlgId : null;
+        if (parent && folderDepth(parent) + 1 >= FOLDER_MAX_DEPTH){
+          try { toast("Folders cannot nest deeper than " + FOLDER_MAX_DEPTH + " levels."); } catch(_){}
+          return;
+        }
+        createFolder(name, parent);
+        if (parent) homeFolderFilter = parent;
+        try { toast(parent ? "Sub-folder created" : "Folder created"); } catch(_){}
       }
       renderHome();
     });

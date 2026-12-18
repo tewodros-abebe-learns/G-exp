@@ -381,18 +381,21 @@ ev("deleting a folder keeps every note", () => W(`(() => {
   return homeNotes().length === before && notes.every(n => noteFolder(n.id) === '')
     && !homeState().folders.some(f => f.id === id);
 })()`));
-ev("opening a folder filters the recent list and a chip clears the filter", () => W(`(() => {
+ev("opening a folder filters the recent list and the breadcrumb clears the filter", () => W(`(() => {
   showHome();
   const id = createFolder('Filtered');
   const n = homeNotes()[0];
   setNoteFolder(n.id, id); renderHome();
   document.querySelector('#home-folders .row [data-act="open-folder"][data-id="' + id + '"]').click();
   const rows = Array.from(document.querySelectorAll('#home-recent .row')).map(r => r.dataset.row);
-  const chip = !!document.querySelector('#home-recent-label .chip');
-  document.querySelector('#home-recent-label .chip button').click();
+  /* the label is now a trail: All notes / Filtered, with the last crumb marked */
+  const crumbs = Array.from(document.querySelectorAll('#home-recent-label .crumb')).map(c => c.textContent);
+  const here = (document.querySelector('#home-recent-label .crumb.here') || {}).textContent;
+  document.querySelector('#home-recent-label .crumb[data-act="clear-folder"]').click();
   const cleared = homeFolderFilter === '' && document.querySelectorAll('#home-recent .row').length > rows.length;
   setNoteFolder(n.id, ''); deleteFolder(id);
-  return rows.join() === n.id && chip && cleared;
+  return rows.join() === n.id && cleared && here === 'Filtered'
+    && crumbs.join('/') === 'All notes/Filtered';
 })()`));
 ev("a note created inside a folder joins that folder", () => W(`(() => {
   showHome();

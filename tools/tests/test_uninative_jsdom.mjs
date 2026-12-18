@@ -1344,6 +1344,235 @@ ev("a shared link with a second question mark still becomes a player", () => {
   return ok || JSON.stringify(r);
 });
 
+/* =================================================================== *
+ * 11. Home: folders nest, and the tree is honest about what is inside
+ * =================================================================== */
+const TREE = `(function(){
+  saveHome({ folders: [], folderOf: {} });
+  HOME_OPEN.clear(); saveHomeTree();
+  const maths = createFolder('Maths');
+  const algebra = createFolder('Algebra', maths);
+  const quad = createFolder('Quadratics', algebra);
+  const physics = createFolder('Physics');
+  const mk = function(title, fid){
+    const n = makeNote(title, 'body of ' + title);
+    NOTES_STORE.notes.push(n); setNoteFolder(n.id, fid); return n.id;
+  };
+  mk('Notes A', maths); mk('Notes B', algebra); mk('Notes C', quad);
+  mk('Notes D', physics); mk('Loose note', '');
+  saveNotesStore();
+  /* creating a sub-folder opens its parent, which is what you want while
+     building a tree; collapse everything so the gates start from a closed tree */
+  HOME_OPEN.clear(); saveHomeTree();
+  homeFolderFilter = ''; homeQuery = '';
+  const search = document.getElementById('home-search'); if (search) search.value = '';
+  showHome();
+  return { maths, algebra, quad, physics };
+})()`;
+const ROWS = `Array.from(document.querySelectorAll('#home-folders .folder-row')).map(function(r){
+    return r.dataset.depth + ':' + r.querySelector('.row-title').textContent + '|' + r.querySelector('.row-meta').textContent;
+  })`;
+
+ev("Home shows folders as a tree: top level first, a branch collapsed until asked", () => {
+  const ids = J(`const t = ${TREE}; return t;`);
+  const r = J(`return { rows: ${ROWS},
+    label: document.getElementById('home-folders-label').textContent,
+    tree: document.getElementById('home-folders').getAttribute('role'),
+    twisties: document.querySelectorAll('#home-folders .row-twisty:not(.none)').length,
+    ours: ['Notes A','Notes B','Notes C','Notes D','Loose note'].filter(function(t){
+      return Array.from(document.querySelectorAll('#home-recent .row-title'))
+        .some(function(el){ return el.textContent === t; }); }).length,
+    maths: ${JSON.stringify(ids.maths)} };`);
+  const ok = r.rows.length === 2 && r.rows[0].indexOf('0:Maths|') === 0
+    && r.rows[0].indexOf('1 note') !== -1 && r.rows[0].indexOf('2 more in sub-folders') !== -1
+    && r.rows[0].indexOf('1 sub-folder') !== -1
+    && r.rows[1].indexOf('0:Physics|1 note') === 0
+    && r.label === 'Folders - 4 folders, nested' && r.tree === 'tree'
+    && r.twisties === 1 && r.ours === 5;
+  return ok || JSON.stringify(r);
+});
+
+ev("a branch opens to show its sub-folders, and Home remembers that", () => {
+  J(`const t = ${TREE}; return t;`);
+  const r = J(`
+    document.querySelector('#home-folders .row-twisty').click();
+    const one = ${ROWS};
+    document.querySelectorAll('#home-folders .row-twisty')[1].click();
+    const two = ${ROWS};
+    document.querySelectorAll('#home-folders .row-twisty')[2].click();
+    const three = ${ROWS};
+    return { one, two, three,
+             expanded: document.querySelector('#home-folders .folder-row').getAttribute('aria-expanded'),
+             stored: JSON.parse(localStorage.getItem(HOME_TREE_KEY) || '[]').length };`);
+  const ok = r.one.length === 3 && r.one[1].indexOf('1:Algebra|') === 0
+    && r.two.length === 4 && r.two[2].indexOf('2:Quadratics|') === 0
+    && r.three.length === 4 && r.expanded === 'true' && r.stored === 2;
+  return ok || JSON.stringify(r);
+});
+
+ev("opening a folder gives a breadcrumb trail that walks back up", () => {
+  const ids = J(`const t = ${TREE}; return t;`);
+  const r = J(`
+    /* the tree starts closed: open Maths, then Algebra, the way a reader would */
+    document.querySelector('[data-row="${ids.maths}"] .row-twisty').click();
+    document.querySelector('[data-row="${ids.algebra}"] .row-twisty').click();
+    document.querySelector('[data-row="${ids.quad}"] [data-act="open-folder"]').click();
+    const crumbs = Array.from(document.querySelectorAll('.home-crumbs .crumb')).map(c => c.textContent);
+    const deep = { filter: homeFolderFilter === ${JSON.stringify(ids.quad)},
+                   notes: Array.from(document.querySelectorAll('#home-recent .row-title')).map(t => t.textContent),
+                   active: !!document.querySelector('.folder-row.active'),
+                   branchOpened: HOME_OPEN.has(${JSON.stringify(ids.quad)}) };
+    document.querySelectorAll('.home-crumbs .crumb')[1].click();
+    const up = { name: folderName(homeFolderFilter),
+                 notes: document.querySelectorAll('#home-recent .row').length };
+    document.querySelector('.home-crumbs .crumb').click();
+    return { crumbs, deep, up,
+             top: { filter: homeFolderFilter,
+                    label: document.getElementById('home-recent-label').textContent,
+                    looseShown: Array.from(document.querySelectorAll('#home-recent .row-title'))
+                      .some(function(el){ return el.textContent === 'Loose note'; }) } };`);
+  const ok = r.crumbs.join('/') === 'All notes/Maths/Algebra/Quadratics'
+    && r.deep.filter && r.deep.notes.join('|') === 'Notes C' && r.deep.active && r.deep.branchOpened
+    && r.up.name === 'Maths' && r.up.notes === 1
+    && r.top.filter === '' && r.top.label === 'Recent notes' && r.top.looseShown === true;
+  return ok || JSON.stringify(r);
+});
+
+ev("a folder cannot be moved into itself or into its own branch", () => {
+  const ids = J(`const t = ${TREE}; return t;`);
+  const r = J(`
+    return { intoChild: canMoveFolder(${JSON.stringify(ids.maths)}, ${JSON.stringify(ids.algebra)}),
+             intoGrandchild: canMoveFolder(${JSON.stringify(ids.maths)}, ${JSON.stringify(ids.quad)}),
+             intoSelf: canMoveFolder(${JSON.stringify(ids.maths)}, ${JSON.stringify(ids.maths)}),
+             intoSibling: canMoveFolder(${JSON.stringify(ids.maths)}, ${JSON.stringify(ids.physics)}),
+             toTop: canMoveFolder(${JSON.stringify(ids.algebra)}, null),
+             unknown: canMoveFolder(${JSON.stringify(ids.maths)}, 'not-a-folder'),
+             nothing: canMoveFolder('', null),
+             moveRefused: moveFolder(${JSON.stringify(ids.maths)}, ${JSON.stringify(ids.quad)}),
+             stillRoot: folderParentId(${JSON.stringify(ids.maths)}) === null };`);
+  const ok = r.intoChild === false && r.intoGrandchild === false && r.intoSelf === false
+    && r.intoSibling === true && r.toTop === true && r.unknown === false && r.nothing === false
+    && r.moveRefused === false && r.stillRoot === true;
+  return ok || JSON.stringify(r);
+});
+
+ev("moving a folder takes its whole branch, and its notes, with it", () => {
+  const ids = J(`const t = ${TREE}; return t;`);
+  const r = J(`
+    const before = folderNoteCount(${JSON.stringify(ids.algebra)}, true);
+    const ok = moveFolder(${JSON.stringify(ids.algebra)}, ${JSON.stringify(ids.physics)});
+    /* read these now: the dialog move below changes them */
+    const physicsDeep = folderNoteCount(${JSON.stringify(ids.physics)}, true);
+    const targets = moveTargets(${JSON.stringify(ids.maths)}).map(t => t.name);
+    openMoveDlg(${JSON.stringify(ids.maths)});
+    const sel = document.getElementById('move-target');
+    const offered = Array.from(sel.options).map(o => o.textContent.trim());
+    sel.value = ${JSON.stringify(ids.physics)};
+    document.getElementById('move-ok').focus();
+    document.getElementById('move-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    return { ok, before, after: folderNoteCount(${JSON.stringify(ids.algebra)}, true),
+             parent: folderParentId(${JSON.stringify(ids.algebra)}) === ${JSON.stringify(ids.physics)},
+             quadStillUnder: folderParentId(${JSON.stringify(ids.quad)}) === ${JSON.stringify(ids.algebra)},
+             physicsDeep, targets, offered,
+             dialogMoved: folderParentId(${JSON.stringify(ids.maths)}) === ${JSON.stringify(ids.physics)},
+             mathsOutOfOwnList: offered.join('|').indexOf('Maths') === -1 };`);
+  const ok = r.ok && r.before === 2 && r.after === 2 && r.parent && r.quadStillUnder
+    && r.physicsDeep === 3 && r.targets.length === 4 && r.targets[0] === 'Top level (no folder)'
+    && r.targets.join('|').indexOf('Maths') === -1
+    && r.offered.length === 4 && r.mathsOutOfOwnList && r.dialogMoved;
+  return ok || JSON.stringify(r);
+});
+
+ev("deleting a folder lifts its sub-folders to where it was and keeps every note", () => {
+  const ids = J(`const t = ${TREE}; return t;`);
+  const r = J(`
+    moveFolder(${JSON.stringify(ids.algebra)}, ${JSON.stringify(ids.physics)});
+    const notesBefore = NOTES_STORE.notes.length;
+    deleteFolder(${JSON.stringify(ids.physics)});
+    return { notesIntact: NOTES_STORE.notes.length === notesBefore,
+             algebraLifted: folderParentId(${JSON.stringify(ids.algebra)}) === null,
+             quadStillUnderAlgebra: folderParentId(${JSON.stringify(ids.quad)}) === ${JSON.stringify(ids.algebra)},
+             itsNotesUnfiled: noteFolder(NOTES_STORE.notes.find(n => n.title === 'Notes D').id) === '',
+             gone: !folderById(${JSON.stringify(ids.physics)}) };`);
+  const ok = r.notesIntact && r.algebraLifted && r.quadStillUnderAlgebra && r.itsNotesUnfiled && r.gone;
+  return ok || JSON.stringify(r);
+});
+
+ev("a folder tree that arrives broken is repaired before it is drawn", () => {
+  const r = J(`
+    lsSet(HOME_KEY, JSON.stringify({ v:1, updated: Date.now(), folderOf: {}, folders: [
+      { id:'a', name:'A', order:0, parentId:'c' }, { id:'b', name:'B', order:1, parentId:'a' },
+      { id:'c', name:'C', order:2, parentId:'b' }, { id:'d', name:'D', order:3, parentId:'nope' },
+      { id:'e', name:'E', order:4, parentId:'e' } ] }));
+    _homeCache = null;
+    const st = homeState();
+    /* read the repaired tree now, before the deep chain replaces it */
+    const loopCut = st.folders.map(f => f.id + '->' + f.parentId).join(' ');
+    const roots = folderChildren(null).map(f => f.name).join(',');
+    const deep = [];
+    for (let i = 0; i < 60; i++) deep.push({ id:'f'+i, name:'Level '+i, order:i, parentId: i ? 'f'+(i-1) : null });
+    lsSet(HOME_KEY, JSON.stringify({ v:1, updated: Date.now(), folderOf: {}, folders: deep }));
+    _homeCache = null;
+    const st2 = homeState();
+    const byId = {}; st2.folders.forEach(f => byId[f.id] = f);
+    let acyclic = true;
+    st2.folders.forEach(f => {
+      let cur = f.parentId, seen = {}, steps = 0;
+      while (cur){ if (seen[cur] || ++steps > 80){ acyclic = false; break; } seen[cur] = 1; cur = byId[cur] ? byId[cur].parentId : null; }
+    });
+    return { loopCut, roots,
+             deepest: Math.max.apply(null, st2.folders.map(f => folderDepth(f.id))),
+             limit: FOLDER_MAX_DEPTH, acyclic,
+             stillAllThere: st2.folders.length };`);
+  const ok = r.loopCut === 'a->null b->a c->b d->null e->null'
+    && r.roots === 'A,D,E' && r.deepest <= r.limit && r.limit === 50 && r.acyclic && r.stillAllThere === 60;
+  return ok || JSON.stringify(r);
+});
+
+ev("a search reveals the folders that hold a match, ancestors included", () => {
+  const r = J(`
+    saveHome({ folders: [], folderOf: {} });
+    const outer = createFolder('Outer'), inner = createFolder('Inner', outer);
+    const n = makeNote('Findme now', 'the word zebra lives here');
+    NOTES_STORE.notes.push(n); setNoteFolder(n.id, inner); saveNotesStore();
+    homeQuery = 'zebra';
+    const search = document.getElementById('home-search'); if (search) search.value = 'zebra';
+    renderHome();
+    const rows = ${ROWS};
+    const notes = document.querySelectorAll('#home-recent .row').length;
+    homeQuery = 'nothing-matches-this'; if (search) search.value = 'nothing-matches-this';
+    renderHome();
+    const none = document.querySelector('#home-folders .home-empty').textContent;
+    homeQuery = ''; if (search) search.value = '';
+    renderHome();
+    return { rows, notes, none, restored: ${ROWS} };`);
+  const ok = r.rows.length === 2 && r.rows[0].indexOf('0:Outer|') === 0 && r.rows[1].indexOf('1:Inner|') === 0
+    && r.notes === 1 && /No folder matches that search\./.test(r.none)
+    && r.restored.length === 2 && r.restored[1].indexOf('1:Inner|') === 0;
+  return ok || JSON.stringify(r);
+});
+
+ev("a folder created while you are inside one is created inside it", () => {
+  const r = J(`
+    const t = ${TREE};
+    homeFolderFilter = t.maths;
+    openFolderDlg('create', homeFolderFilter);
+    const title = document.getElementById('folderdlg-title').textContent;
+    const sub = document.getElementById('folderdlg-sub').textContent;
+    document.getElementById('folder-name').value = 'Geometry';
+    document.getElementById('folder-ok').focus();
+    document.getElementById('folder-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const made = homeState().folders.find(f => f.name === 'Geometry');
+    openFolderDlg('create', '');
+    return { title, sub, parent: made && made.parentId === t.maths,
+             branchOpened: HOME_OPEN.has(t.maths),
+             topTitle: document.getElementById('folderdlg-title').textContent,
+             topSub: document.getElementById('folderdlg-sub').textContent };`);
+  const ok = r.title === 'New sub-folder' && /inside "Maths"/.test(r.sub) && r.parent
+    && r.branchOpened && r.topTitle === 'New folder' && /top level/.test(r.topSub);
+  return ok || JSON.stringify(r);
+});
+
 await runGates();
 clearTimeout(killer);
 console.log(out.join("\n"));
