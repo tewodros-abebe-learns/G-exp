@@ -783,7 +783,10 @@ function emitCloudChange(uid: string) {
 /** Called by App when the active account changes: mirrors that scope. */
 export function setActiveAccount(user: VaultUser | null): void {
   setDeviceScope(user?.uid || GUEST_SCOPE);
-  if (user) void pullVault(user.uid, { force: true }).then(changed => { if (changed) emitCloudChange(user.uid); }).catch(() => undefined);
+  if (user) {
+    void refreshMediaOutboxMeta(user.uid).catch(() => undefined);
+    void pullVault(user.uid, { force: true }).then(changed => { if (changed) emitCloudChange(user.uid); }).catch(() => undefined);
+  }
   scheduleDeviceMirror(user?.uid || GUEST_SCOPE, 0);
 }
 

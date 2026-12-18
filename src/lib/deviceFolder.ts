@@ -285,7 +285,7 @@ export function syncDeviceVault(): Promise<void> {
         for (const name of existing) {
           if (!name.endsWith('.json')) continue;
           if (!expectedNames.has(name)) {
-            try { const handle = await notesDir.getFileHandle(name); await (handle as any).remove?.(); } catch { /* keep */ }
+            try { await (notesDir as any).removeEntry(name); } catch { /* keep */ }
           }
         }
         existingNoteCount = expected.size;
@@ -312,7 +312,7 @@ export function syncDeviceVault(): Promise<void> {
         const mediaNames = await listNames(mediaDir);
         for (const name of mediaNames) {
           if (!referenced.has(name)) {
-            try { const handle = await mediaDir.getFileHandle(name); await (handle as any).remove?.(); } catch { /* keep */ }
+            try { await (mediaDir as any).removeEntry(name); } catch { /* keep */ }
           }
         }
       }

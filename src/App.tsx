@@ -312,9 +312,9 @@ export default function App() {
       if (!isCurrent()) return;
       setAllFolders(allFolderData);
       setAllVaultNotes(allNotes);
-      // Repair/report pass: hydrate what exists locally or in the cloud, and
-      // surface (never hide) references that resolve nowhere.
-      for (const note of allNotes) for (const section of note.sections) void hydrateMedia(section.content).catch(() => undefined);
+      // Media is loaded lazily by resolveLocalImage() as images actually
+      // render. Pre-fetching every image of every note here made login on a
+      // large vault download the whole media library at once.
       void checkMediaHealth(uid, allNotes).then(health => {
         if (!isCurrent()) return;
         if (health.missing.length) setCloudWarning(`${health.missing.length} image(s) in your notes could not be found in this browser or in your cloud backup. The notes and their layout are intact; re-insert those images to restore them.`);
