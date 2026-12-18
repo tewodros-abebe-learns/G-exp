@@ -12,7 +12,7 @@ Google account. Nothing here costs anything: the project is on Supabase's **Free
 | Project name | `g-note` |
 | Project ref | `sqknldphrozmkimneioh` |
 | API URL | `https://sqknldphrozmkimneioh.supabase.co` |
-| **Live app** | **https://g-note-cloud.vercel.app** |
+| **Live app** | **https://mi-note-taking.vercel.app** (the same build is also served at https://g-note-cloud.vercel.app) |
 | Region | `eu-west-1` (London — closest low-latency Supabase region to Addis Ababa) |
 | Plan | Free ($0) |
 | Dashboard | https://supabase.com/dashboard/project/sqknldphrozmkimneioh |
@@ -28,9 +28,10 @@ Database → *Reset database password*.
 
 Auth settings already applied:
 
-- `site_url` = **`https://g-note-cloud.vercel.app`** (the live site). The redirect allow-list
-  covers that domain, the account-scoped `g-note-cloud-tewodros-abebe.vercel.app` alias, the
-  Arena preview host (`*.e2b.app`) and `localhost:8000`/`localhost:3000` for local development.
+- `site_url` = **`https://mi-note-taking.vercel.app`** (the live site). The redirect allow-list
+  covers that domain and its account-scoped alias, the earlier `g-note-cloud.vercel.app` domain and
+  its alias (both still serve the same app), the Arena preview host (`*.e2b.app`) and
+  `localhost:8000`/`localhost:3000` for local development.
   **Tighten this if the site ever moves** — and drop `*.e2b.app` once you stop using the preview.
 - **Email auto-confirm is ON**, so email + password sign-up works instantly with no SMTP and
   no confirmation email. This matters: Supabase's built-in mailer only sends 2 emails/hour.
@@ -167,11 +168,22 @@ absent from upstream too — not regressions.
 
 | | |
 |---|---|
-| **Live URL** | **https://g-note-cloud.vercel.app** |
-| Vercel project | `g-note-cloud` (`prj_mchGS7EW8fQmI2R0YEg5kzoS7hDr`), team `tewodros-abebe`, Hobby ($0) |
+| **Live URL** | **https://mi-note-taking.vercel.app** |
+| Second URL, same app | https://g-note-cloud.vercel.app (kept alive; the Supabase allow-list covers both) |
+| Vercel projects | `mi-note-taking` (`prj_1UBnHvQot6XVntU7C9HFOmpGNIED`) and `g-note-cloud` (`prj_mchGS7EW8fQmI2R0YEg5kzoS7hDr`), team `tewodros-abebe`, Hobby ($0) |
 | Source | GitHub `tewodros-abebe-learns/G-exp`, branch `arena/9848f99c-g-exp` |
 | First deployment | `dpl_62PZxNnirCcPr5YTx4BVvkiMPZZa` — READY, promoted to production, 2.4 s |
-| Aliases | `g-note-cloud.vercel.app` (clean), `g-note-cloud-tewodros-abebe.vercel.app`, plus a per-branch alias |
+| Uni.note merge deployment | `dpl_D56DqRthirNfCVwNfQsyNy2nKk6i` @ `4c7d4d6` — READY, promoted to production, 2.3 s |
+| Aliases | `mi-note-taking.vercel.app` (clean), `mi-note-taking-tewodros-abebe.vercel.app`, plus a per-branch alias |
+
+**About the requested `mi-note.taking.com`.** A name like that is a *custom domain*: it only works if you
+own the `taking.com` domain and point its DNS at Vercel. Nothing in this account owns it, so the closest
+free equivalent — the same words as one Vercel subdomain — is **`mi-note-taking.vercel.app`**, which is
+what is live. If you ever buy a domain, Vercel → project → Settings → Domains adds it in one step and the
+Supabase allow-list needs the new origin appended.
+
+Both projects deploy the **repo root** of the same branch, so they can never drift: run one
+`create_deployment` per ship, or two if you want both URLs on the newest commit.
 
 Two things worth knowing about this project's settings:
 
