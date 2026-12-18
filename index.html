@@ -27,6 +27,21 @@
 @font-face{font-family:"Google Sans";src:url("vendor/fonts/GoogleSans-700-normal.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:"Google Sans";src:url("vendor/fonts/GoogleSans-400-italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
 @font-face{font-family:"Google Sans";src:url("vendor/fonts/GoogleSans-700-italic.woff2") format("woff2");font-weight:700;font-style:italic;font-display:swap}
+@font-face{font-family:"Source Serif";src:url("vendor/fonts/SourceSerif-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif";src:url("vendor/fonts/SourceSerif-SemiBold.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif";src:url("vendor/fonts/SourceSerif-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif";src:url("vendor/fonts/SourceSerif-Italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"Lora";src:url("vendor/fonts/Lora-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Lora";src:url("vendor/fonts/Lora-Medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Lora";src:url("vendor/fonts/Lora-SemiBold.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Lora";src:url("vendor/fonts/Lora-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"Lora";src:url("vendor/fonts/Lora-Italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"Lexend";src:url("vendor/fonts/Lexend-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Lexend";src:url("vendor/fonts/Lexend-Medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Lexend";src:url("vendor/fonts/Lexend-SemiBold.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("vendor/fonts/JetBrainsMono-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("vendor/fonts/JetBrainsMono-Medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("vendor/fonts/JetBrainsMono-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:"Playfair Display";src:url("vendor/fonts/PlayfairDisplay-Italic-Variable.woff2") format("woff2");font-weight:400 900;font-style:italic;font-display:swap}
 
 :root{
@@ -323,6 +338,189 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .inspector-foot{padding:15px 16px 20px}
 .reset-btn{width:100%}
 .view-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px}
+
+/* ============================= Uni.note merge — Home, folders, Read mode ============================= */
+/* Uni.note's reading faces, bundled into the offline shell like every other face here */
+:root{
+  --rf-google:"Google Sans","Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --rf-serif:"Source Serif","Liberation Serif",Georgia,"Times New Roman",serif;
+  --rf-lora:"Lora","Source Serif",Georgia,serif;
+  --rf-lexend:"Lexend","Google Sans",system-ui,sans-serif;
+  --rf-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+
+/* ---------- Home ---------- */
+.home-view{
+  position:fixed;inset:0;z-index:120;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  background:
+    radial-gradient(1100px 430px at 10% -10%, rgba(247,185,85,.20), transparent 62%),
+    radial-gradient(900px 380px at 94% 2%, rgba(247,185,85,.12), transparent 60%),
+    var(--canvas);
+}
+.home-inner{max-width:880px;margin:0 auto;padding:18px 16px 46px}
+.home-top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.home-top .home-id{min-width:0}
+.home-top .home-id b{display:block;font-size:13px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+.home-top .home-id span{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.home-top .home-right{margin-left:auto;display:flex;align-items:center;gap:7px}
+.hero{
+  position:relative;overflow:hidden;border:1px solid var(--line);border-radius:20px;
+  background:linear-gradient(158deg,var(--panel),var(--panel-2));padding:24px 22px 20px;box-shadow:var(--shadow);
+}
+.hero::after{content:"";position:absolute;right:-70px;bottom:-100px;width:230px;height:230px;border-radius:50%;
+  background:radial-gradient(circle,rgba(247,185,85,.34),transparent 68%);pointer-events:none}
+.hero-eyebrow{font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase;color:var(--muted)}
+.hero-title{margin:9px 0 7px;font-size:clamp(29px,7.4vw,44px);line-height:1.04;font-weight:800;letter-spacing:-.025em;color:var(--ink)}
+.hero-title em{font-style:normal;font-family:"Playfair Display",Georgia,serif;font-weight:600;color:var(--brand-strong)}
+.hero-blurb{max-width:56ch;font-size:13px;line-height:1.68;color:var(--ink-2)}
+.hero-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:17px;position:relative;z-index:1}
+.home-search{display:flex;align-items:center;gap:9px;margin:17px 0 4px;padding:9px 12px;border:1px solid var(--line-strong);
+  border-radius:14px;background:var(--panel);box-shadow:0 2px 10px rgba(60,42,14,.05)}
+.home-search input{flex:1;min-width:0;border:0;background:transparent;outline:none;font:inherit;font-size:13.5px;color:var(--ink)}
+.home-search input::placeholder{color:var(--muted)}
+.kbd{border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:6px;background:var(--panel-2);color:var(--muted);
+  font:700 10px/1 ui-monospace,monospace;padding:4px 6px;flex:0 0 auto}
+.home-sec{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--muted);margin:20px 0 9px}
+.home-sec .chip{letter-spacing:.02em;text-transform:none;font-size:11px;font-weight:700;color:var(--ink);
+  background:var(--brand-soft);border:1px solid rgba(247,185,85,.55);border-radius:999px;padding:3px 9px}
+.home-sec .chip button{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;padding:0 0 0 5px}
+.rows{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;
+  background:var(--panel);box-shadow:0 1px 3px rgba(60,42,14,.04);transition:border-color .15s}
+.row:hover{border-color:var(--line-strong)}
+.row-ico{width:33px;height:33px;flex:0 0 33px;border-radius:10px;display:grid;place-items:center;
+  background:var(--brand-soft);color:#7a5a12;border:1px solid rgba(247,185,85,.45)}
+.row-main{flex:1;min-width:0;cursor:pointer}
+.row-title{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-meta{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-acts{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.row-acts .btn{padding:6px 10px;font-size:11.5px}
+.row-del{border:1px solid transparent;background:transparent;border-radius:9px;padding:6px;color:var(--muted);cursor:pointer;
+  display:grid;place-items:center}
+.row-del:hover{color:var(--danger);border-color:var(--line-strong);background:var(--panel-2)}
+.home-empty{border:1px dashed var(--line-strong);border-radius:14px;padding:15px;font-size:12.5px;color:var(--muted);
+  background:var(--panel-2);line-height:1.6}
+
+/* ---------- Read mode ---------- */
+.read-view{
+  position:fixed;inset:0;z-index:150;display:flex;flex-direction:column;
+  background:var(--rd-bg);color:var(--rd-ink);
+  --rd-bg:#fffdf8;--rd-ink:#171310;--rd-soft:#46403a;--rd-mut:#8a7f73;--rd-line:#f0e3cd;
+  --rd-card:#ffffff;--rd-accent:#e39a1c;--rd-lh:1.62;
+}
+.read-view[data-rdtheme="dark"]{
+  --rd-bg:#14110c;--rd-ink:#f1e7d6;--rd-soft:#c9bda9;--rd-mut:#9a8e7a;--rd-line:#372f24;
+  --rd-card:#1e1a14;--rd-accent:#f7b955;--rd-lh:1.72;
+}
+.read-view[data-rdtheme="black"]{
+  --rd-bg:#000000;--rd-ink:#ececec;--rd-soft:#bfbfbf;--rd-mut:#8a8a8a;--rd-line:#1e1e1e;
+  --rd-card:#0a0a0a;--rd-accent:#f7b955;--rd-lh:1.78;
+}
+.read-top{display:flex;align-items:center;gap:7px;padding:8px 11px;border-bottom:1px solid var(--rd-line);
+  background:var(--rd-card);flex:0 0 auto}
+.read-title{flex:1;min-width:0;font-size:12.5px;font-weight:700;color:var(--rd-ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rbtn{border:1px solid var(--rd-line);background:transparent;color:var(--rd-ink);border-radius:10px;padding:7px 11px;
+  font-family:inherit;font-size:11.5px;font-weight:700;line-height:1;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.rbtn:hover{border-color:var(--rd-accent);color:var(--rd-accent)}
+.rbtn.icon{padding:7px}
+.rbtn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.read-prefs{flex:0 0 auto;overflow-y:auto;max-height:66vh;padding:13px 14px 16px;border-bottom:1px solid var(--rd-line);
+  background:var(--rd-card)}
+.pf-label{font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;color:var(--rd-mut);margin:15px 0 8px}
+.pf-label:first-child{margin-top:0}
+.pf-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:8px}
+.pf-card{border:1px solid var(--rd-line);border-radius:12px;padding:8px 9px;background:var(--rd-bg);color:var(--rd-ink);
+  cursor:pointer;text-align:left;font-family:inherit;line-height:1.25}
+.pf-card:hover{border-color:var(--rd-accent)}
+.pf-card[aria-checked="true"]{border-color:var(--rd-accent);box-shadow:0 0 0 1px var(--rd-accent) inset}
+.pf-swatch{height:32px;border-radius:8px;border:1px solid var(--rd-line);margin-bottom:7px;display:grid;place-items:center;
+  font-size:16px;background:var(--rd-card);overflow:hidden}
+.pf-swatch.t-light{background:#fffdf8;color:#171310}
+.pf-swatch.t-dark{background:#14110c;color:#f1e7d6}
+.pf-swatch.t-black{background:#000;color:#ececec}
+.pf-name{font-size:11.5px;font-weight:700}
+.pf-sub{font-size:10px;color:var(--rd-mut);margin-top:2px}
+.pf-slider{display:flex;align-items:center;gap:9px;margin:8px 0}
+.pf-slider label{font-size:11.5px;color:var(--rd-soft);width:72px;flex:0 0 72px}
+.pf-slider input[type=range]{flex:1;min-width:0;accent-color:var(--rd-accent)}
+.pf-val{font-size:11.5px;color:var(--rd-ink);width:52px;flex:0 0 52px;text-align:right;font-variant-numeric:tabular-nums}
+.pf-hint{font-size:11px;color:var(--rd-mut);line-height:1.6;margin-top:12px}
+.read-scroll{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.read-page{
+  max-width:var(--rd-w,720px);margin:0 auto;padding:24px 20px 96px;
+  font-family:var(--rd-font,var(--rf-serif));font-size:var(--rd-size,21px);font-weight:var(--rd-weight,400);
+  line-height:var(--rd-lh);letter-spacing:.002em;word-break:break-word;overflow-wrap:anywhere;
+}
+.read-page.serif{line-height:calc(var(--rd-lh) + .12);letter-spacing:.004em}
+.read-page>:first-child{margin-top:0}
+.read-page h1,.read-page h2,.read-page h3,.read-page h4{
+  font-family:var(--rd-font,var(--rf-serif));color:var(--rd-ink);line-height:1.22;font-weight:700;
+  margin:1.5em 0 .5em;letter-spacing:-.012em;
+}
+.read-page h1{font-size:1.62em}.read-page h2{font-size:1.36em}.read-page h3{font-size:1.17em}.read-page h4{font-size:1.05em}
+.read-page p{margin:0 0 1.05em}
+.read-page a{color:var(--rd-accent);text-decoration:underline;text-underline-offset:2px}
+.read-page strong{font-weight:700;color:var(--rd-ink)}
+.read-page em{font-style:italic}
+.read-page blockquote{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid var(--rd-accent);color:var(--rd-soft)}
+.read-page ul,.read-page ol{margin:0 0 1.05em;padding-left:1.5em}
+.read-page li{margin:.34em 0}
+.read-page code{font-family:var(--rf-mono);font-size:.86em;background:var(--rd-line);border-radius:5px;padding:.12em .38em}
+.read-page pre{background:var(--rd-card);border:1px solid var(--rd-line);border-radius:12px;padding:13px;overflow-x:auto;
+  font-size:.82em;line-height:1.55;margin:1.2em 0}
+.read-page pre code{background:transparent;padding:0;font-size:1em}
+.read-page hr{border:0;border-top:1px solid var(--rd-line);margin:2em 0}
+.read-page table{border-collapse:collapse;width:100%;margin:1.3em 0;font-size:.88em;display:block;overflow-x:auto}
+.read-page th,.read-page td{border:1px solid var(--rd-line);padding:7px 9px;text-align:left}
+.read-page th{background:var(--rd-card);font-weight:700}
+.read-page img{max-width:100%;height:auto;border-radius:10px;border:1px solid var(--rd-line)}
+/* Uni.note's @@align:size@@ media directives: 35 / 65 / 85 / 100 % of the measure */
+.md-media{display:block;margin:1.25em auto;text-align:center}
+.md-media[data-align="left"]{text-align:left}
+.md-media[data-align="right"]{text-align:right}
+.md-media>*{max-width:100%}
+.md-media[data-size="small"] img,.md-media[data-size="small"] .yt-card,.md-media[data-size="small"] a{width:35%}
+.md-media[data-size="medium"] img,.md-media[data-size="medium"] .yt-card,.md-media[data-size="medium"] a{width:65%}
+.md-media[data-size="large"] img,.md-media[data-size="large"] .yt-card,.md-media[data-size="large"] a{width:85%}
+.md-media[data-size="full"] img,.md-media[data-size="full"] .yt-card,.md-media[data-size="full"] a{width:100%}
+.read-empty{padding:40px 20px;text-align:center;color:var(--rd-mut);font-size:14px;line-height:1.7}
+
+/* ---------- Folder dialog ---------- */
+dialog#folderdlg::backdrop{background:rgba(43,32,14,.42);backdrop-filter:blur(2px)}
+dialog#folderdlg{border:1px solid var(--line-strong);border-radius:16px;padding:0;background:var(--panel);
+  color:var(--ink);box-shadow:var(--shadow);width:min(92vw,380px)}
+.folder-card{padding:18px}
+.folder-card h2{margin:0 0 5px;font-size:16px;font-weight:800;letter-spacing:-.01em}
+.folder-card p{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.6}
+.folder-card input{width:100%;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:11px;
+  background:var(--field);color:var(--ink);font:inherit;font-size:13.5px;padding:9px 11px;outline:none}
+.folder-card input:focus{border-color:var(--brand-strong)}
+.folder-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+
+/* ---------- Narrow screens ---------- */
+@media (max-width:760px){
+  .home-inner{padding:14px 12px 40px}
+  .hero{padding:19px 16px 17px;border-radius:17px}
+  .hero-actions .btn .btn-label{display:inline}
+  .row{padding:9px 10px;gap:9px}
+  .row-ico{width:30px;height:30px;flex:0 0 30px}
+  .row-acts .btn .btn-label{display:none}
+  .row-acts .btn{padding:7px}
+  .read-page{padding:18px 15px 84px}
+  .read-title{font-size:12px}
+  .rbtn{padding:7px 9px}
+}
+@media (max-width:480px){
+  .home-top .home-id span{display:none}
+  .pf-cards{grid-template-columns:repeat(auto-fit,minmax(84px,1fr))}
+  .pf-slider label{width:60px;flex:0 0 60px;font-size:11px}
+  .pf-val{width:44px;flex:0 0 44px}
+}
+@media print{
+  .home-view,.read-view,dialog#folderdlg{display:none !important}
+}
 
 /* ============================= Preview canvas ============================= */
 .preview-pane{
@@ -861,7 +1059,9 @@ body.outline-closed .outline-pane{display:none}
       <span class="btn-label">Cloud</span>
     </button>
 
-    <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
+    <button class="btn icon-only" id="btn-home" title="Home — notes, folders and reading" aria-label="Home">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6.5 10v9h11v-9"/></svg>
+    </button>    <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
       <svg class="icon" viewBox="0 0 24 24"><path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6 8.9 8.9 0 1 0 20.4 14.6Z"/></svg>
     </button>
 
@@ -1277,6 +1477,10 @@ $$\vec{F}=m\vec{a}$$
     <div class="preview-toolbar">
       <span class="spacer"></span>
       <div class="toolbar-actions">
+      <button class="btn" id="btn-read" title="Read this note in the comfortable reading view">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 6.5C10.5 5 8.4 4.3 5 4.3v13c3.4 0 5.5.7 7 2.2 1.5-1.5 3.6-2.2 7-2.2v-13c-3.4 0-5.5.7-7 2.2z"/><path d="M12 6.5v13"/></svg>
+        <span class="btn-label">Read</span>
+      </button>
       <button class="btn" id="btn-share" title="Send the finished PDF to someone">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m8 7 4-3 4 3"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
         <span class="btn-label">Share</span>
@@ -1290,6 +1494,113 @@ $$\vec{F}=m\vec{a}$$
     <div class="pages-scaler" id="pages-scaler"><div class="pages" id="pages"></div></div>
   </section>
 </main>
+<section class="home-view" id="view-home" hidden aria-label="Home">
+  <div class="home-inner">
+    <div class="home-top">
+      <span class="logo-mark" aria-hidden="true">G/</span>
+      <div class="home-id"><b>G/note.</b><span>Notes, folders &amp; comfortable reading</span></div>
+      <div class="home-right">
+        <button class="btn small ghost" id="btn-home-cloud" type="button">Cloud</button>
+        <button class="btn small" id="btn-home-enter" type="button">Open editor</button>
+      </div>
+    </div>
+
+    <div class="hero">
+      <div class="hero-eyebrow">Academic knowledge base &amp; research</div>
+      <h2 class="hero-title">Write it once.<br><em>Read it beautifully.</em></h2>
+      <p class="hero-blurb">
+        Every note you write is saved to your cloud account the moment you sign in — text, images and
+        YouTube links together. Open a note in <strong>Read</strong> for a distraction-free page with its own
+        theme, reading face and measure.
+      </p>
+      <div class="hero-actions">
+        <button class="btn primary" id="btn-home-newnote" type="button">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="btn-label">New note</span>
+        </button>
+        <button class="btn" id="btn-home-newfolder" type="button">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
+          <span class="btn-label">New folder</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="home-search">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="home-search" type="search" placeholder="Search your notes and folders…" autocomplete="off" aria-label="Search notes">
+      <span class="kbd" aria-hidden="true">/</span>
+    </div>
+
+    <div class="home-sec" id="home-recent-label">Recent notes</div>
+    <div class="rows" id="home-recent"></div>
+
+    <div class="home-sec">Folders</div>
+    <div class="rows" id="home-folders"></div>
+  </div>
+</section>
+
+<section class="read-view" id="view-read" data-rdtheme="dark" hidden aria-label="Reading view">
+  <div class="read-top">
+    <button class="rbtn icon" id="btn-read-back" type="button" aria-label="Back to the editor" title="Back to the editor">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="read-title" id="read-title">Reading</div>
+    <button class="rbtn" id="btn-read-edit" type="button" title="Edit this note">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
+      <span>Edit</span>
+    </button>
+    <button class="rbtn icon" id="btn-read-prefs" type="button" aria-label="Reading preferences" aria-expanded="false" title="Reading preferences">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+    </button>
+    <button class="rbtn icon" id="btn-read-close" type="button" aria-label="Close reading view" title="Close">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+
+  <div class="read-prefs" id="read-prefs" hidden>
+    <div class="pf-label">Theme</div>
+    <div class="pf-cards" id="pf-themes" role="radiogroup" aria-label="Reading theme"></div>
+    <div class="pf-label">Reading font</div>
+    <div class="pf-cards" id="pf-fonts" role="radiogroup" aria-label="Reading font"></div>
+    <div class="pf-label">Typography</div>
+    <div class="pf-slider">
+      <label for="pf-size">Font size</label>
+      <input type="range" id="pf-size" min="14" max="34" step="1">
+      <span class="pf-val" id="pf-size-val">21px</span>
+    </div>
+    <div class="pf-slider">
+      <label for="pf-weight">Weight</label>
+      <input type="range" id="pf-weight" min="300" max="700" step="50">
+      <span class="pf-val" id="pf-weight-val">400</span>
+    </div>
+    <div class="pf-slider">
+      <label for="pf-width">Measure</label>
+      <input type="range" id="pf-width" min="460" max="1040" step="20">
+      <span class="pf-val" id="pf-width-val">720px</span>
+    </div>
+    <p class="pf-hint">
+      Reading preferences are saved on this device and apply to every note. Images and YouTube links keep the
+      alignment and size you set in the editor with <code>@@center:large@@</code>.
+    </p>
+  </div>
+
+  <div class="read-scroll" id="read-scroll">
+    <article class="read-page" id="read-page"></article>
+  </div>
+</section>
+
+<dialog id="folderdlg" aria-labelledby="folderdlg-title">
+  <form method="dialog" class="folder-card" id="folder-form">
+    <h2 id="folderdlg-title">New folder</h2>
+    <p id="folderdlg-msg">Folders group your notes on this device.</p>
+    <input id="folder-name" type="text" maxlength="80" placeholder="Folder name" autocomplete="off">
+    <div class="folder-actions">
+      <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
+      <button type="submit" value="ok" class="btn small primary" id="folder-ok">Create</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="notesdlg" aria-label="Your notes">
   <div class="notes-dlg-head">
     <h3>Your <span class="accent-serif">notes</span></h3>
@@ -5947,6 +6258,677 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   setOpen(pref === "open" ? true : (pref === "closed" ? false : !narrow), false, false);
   scheduleBuild();
 })();
+
+/* =====================================================================================
+   Uni.note merge — Home page, folders and the Read view
+   -------------------------------------------------------------------------------------
+   Ported from github.com/tewodros-abebe-learns/Uni-note (React/Vite build) into this
+   zero-build single file. Uni.note semantics kept 1:1:
+     • themes light | dark | black ("Full Dark", OLED), default dark, legacy ids mapped
+     • five reading faces, ids persisted, stacks resolved, serif gets looser leading
+     • @@align:size@@ media directives: left|center|right × small|medium|large|full
+       = 35 / 65 / 85 / 100 % of the measure, stray @@ markers cleaned up
+     • Home: hero, search with "/" hint, Recent notes rows, Folders rows
+   Deliberate deviation: YouTube stays a link card here, never an iframe, so print/PDF
+   output keeps working. Folders live in this browser, scoped per signed-in account;
+   notes and images remain the cloud-synced data.
+   ===================================================================================== */
+const HOME_KEY = "cs-studio:home:v1";
+const READ_KEY = "cs-studio:readprefs:v1";
+try { ACCOUNT_SCOPED.add(HOME_KEY); } catch(_){}
+
+const READ_THEMES = [
+  { id:"light", name:"Light",     sub:"Warm paper" },
+  { id:"dark",  name:"Dark",      sub:"Default" },
+  { id:"black", name:"Full Dark", sub:"OLED black" }
+];
+const READ_FONTS = {
+  "google":         { name:"Google Sans",     sub:"Clean UI sans",   varName:"--rf-google",  serif:false, sample:"Aa" },
+  "source-serif":   { name:"Source Serif",    sub:"Study serif",     varName:"--rf-serif",   serif:true,  sample:"Aa" },
+  "lora":            { name:"Lora",            sub:"Calligraphic",    varName:"--rf-lora",    serif:true,  sample:"Aa" },
+  "lexend":          { name:"Lexend",          sub:"Reading ease",    varName:"--rf-lexend",  serif:false, sample:"Aa" },
+  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Code & notes",    varName:"--rf-mono",    serif:false, sample:"Aa" }
+};
+const READ_FONT_ORDER = ["google","source-serif","lora","lexend","jetbrains-mono"];
+const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720 };
+
+function normalizeReadTheme(t){
+  const legacy = { paper:"light", sepia:"light", alabaster:"light", sunset:"light",
+                   midnight:"dark", royal:"dark", forest:"dark", nord:"dark", obsidian:"black" };
+  const s = String(t == null ? "" : t).trim().toLowerCase();
+  if (READ_THEMES.some(x => x.id === s)) return s;
+  return legacy[s] || READ_DEFAULTS.theme;
+}
+function normalizeReadFont(id){
+  const legacy = { merriweather:"source-serif", serif:"source-serif", comic:"lexend", sans:"google",
+                   "product-sans":"google", mono:"jetbrains-mono", georgia:"source-serif", jakarta:"lexend" };
+  const s = String(id == null ? "" : id).trim().toLowerCase();
+  if (READ_FONTS[s]) return s;
+  return READ_FONTS[legacy[s]] ? legacy[s] : READ_DEFAULTS.font;
+}
+function normalizeReadPrefs(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const num = (v, min, max, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : dflt; };
+  return {
+    theme:  normalizeReadTheme(src.theme),
+    font:   normalizeReadFont(src.font),
+    size:   num(src.size, 14, 34, READ_DEFAULTS.size),
+    weight: Math.round(num(src.weight, 300, 700, READ_DEFAULTS.weight) / 50) * 50,
+    width:  num(src.width, 460, 1040, READ_DEFAULTS.width)
+  };
+}
+let READ_PREFS = normalizeReadPrefs(null);
+try { READ_PREFS = normalizeReadPrefs(JSON.parse(lsGet(READ_KEY) || "null")); } catch(_){}
+function saveReadPrefs(patch){
+  READ_PREFS = normalizeReadPrefs({ ...READ_PREFS, ...(patch || {}) });
+  try { lsSet(READ_KEY, JSON.stringify(READ_PREFS)); } catch(_){}
+  applyReadPrefs();
+}
+
+/* ---------- folders (this device, per signed-in account) ---------- */
+let _homeCache = null, _homeCacheKey = null;
+function normalizeHome(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const list = Array.isArray(src.folders) ? src.folders : [];
+  const folders = [];
+  list.forEach((f, i) => {
+    if (!f || typeof f !== "object") return;
+    const id = String(f.id || "").slice(0, 64);
+    if (!id || folders.some(x => x.id === id)) return;
+    if (folders.length >= 200) return;
+    const nm = String(f.name == null ? "" : f.name).trim().slice(0, 80);
+    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i });
+  });
+  folders.sort((a, b) => a.order - b.order);
+  const folderOf = {};
+  const map = (src.folderOf && typeof src.folderOf === "object" && !Array.isArray(src.folderOf)) ? src.folderOf : {};
+  Object.keys(map).forEach(k => {
+    const v = String(map[k] || "");
+    if (v && folders.some(f => f.id === v)) folderOf[String(k).slice(0, 64)] = v;
+  });
+  return { v:1, folders, folderOf };
+}
+function homeState(){
+  let k = HOME_KEY;
+  try { k = nsKey(HOME_KEY); } catch(_){}
+  if (_homeCache && _homeCacheKey === k) return _homeCache;
+  let parsed = null;
+  try { parsed = JSON.parse(lsGet(HOME_KEY) || "null"); } catch(_){ parsed = null; }
+  _homeCache = normalizeHome(parsed);
+  _homeCacheKey = k;
+  return _homeCache;
+}
+function saveHome(patch){
+  const st = normalizeHome({ ...homeState(), ...(patch || {}) });
+  _homeCache = st;
+  try { lsSet(HOME_KEY, JSON.stringify(st)); } catch(_){}
+  return st;
+}
+function folderName(fid){
+  if (!fid) return "";
+  const f = homeState().folders.find(x => x.id === fid);
+  return f ? f.name : "";
+}
+function createFolder(name){
+  const nm = String(name || "").trim().slice(0, 80) || "Untitled folder";
+  const st = homeState();
+  const id = uid("fld");
+  const order = st.folders.length ? Math.max(...st.folders.map(f => f.order)) + 1 : 0;
+  saveHome({ folders: st.folders.concat([{ id, name: nm, order }]) });
+  return id;
+}
+function renameFolder(fid, name){
+  const nm = String(name || "").trim().slice(0, 80);
+  if (!nm) return false;
+  saveHome({ folders: homeState().folders.map(f => f.id === fid ? { ...f, name: nm } : f) });
+  return true;
+}
+function deleteFolder(fid){
+  const st = homeState();
+  const folderOf = { ...st.folderOf };
+  Object.keys(folderOf).forEach(k => { if (folderOf[k] === fid) delete folderOf[k]; });
+  saveHome({ folders: st.folders.filter(f => f.id !== fid), folderOf });
+}
+function noteFolder(fid){ return fid ? homeState().folderOf[fid] || "" : ""; }
+function setNoteFolder(noteId, fid){
+  const folderOf = { ...homeState().folderOf };
+  if (fid) folderOf[noteId] = fid; else delete folderOf[noteId];
+  saveHome({ folderOf });
+}
+
+/* ---------- small helpers ---------- */
+function escHtml(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+    ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+function noteWords(n){
+  const t = String((n && n.content) || "").replace(/[#>*_`~\-\[\]()!]/g, " ");
+  const w = t.split(/\s+/).filter(Boolean);
+  return w.length;
+}
+function fmtWhen(ts){
+  const d = new Date(Number(ts) || Date.now());
+  if (!Number.isFinite(d.getTime())) return "";
+  const diff = Date.now() - d.getTime();
+  if (diff < 60000) return "just now";
+  if (diff < 3600000) return Math.max(1, Math.round(diff / 60000)) + " min ago";
+  if (diff < 86400000) return Math.round(diff / 3600000) + " h ago";
+  if (diff < 604800000) return Math.round(diff / 86400000) + " d ago";
+  return d.toLocaleDateString(undefined, { month:"short", day:"numeric", year:"numeric" });
+}
+function homeConfirm(msg){
+  /* reuse the app's own confirm dialog when it exposes one, else fall back */
+  try {
+    const fn = ["askConfirm","askUser","ask","showConfirm","confirmDialog"]
+      .map(n => (typeof window[n] === "function" ? window[n] : null)).find(Boolean);
+    if (fn) return Promise.resolve(fn(msg));
+  } catch(_){}
+  let ok = false;
+  try { ok = window.confirm(msg); } catch(_){ ok = false; }
+  return Promise.resolve(ok);
+}
+/* Call one of the desk's own functions by name. Deliberately NOT arity-aware:
+   trimming arguments to fn.length silently drops the note id from switchToNote()
+   whenever the function is wrapped, and then the app switches to (or creates) the
+   wrong note. Pass every argument and let the callee ignore what it does not use. */
+function uniCall(name, ...args){
+  try {
+    const fn = window[name];
+    if (typeof fn === "function"){ fn.apply(null, args); return true; }
+  } catch(_){}
+  return false;
+}
+
+/* ---------- Home ---------- */
+let homeQuery = "";
+let homeFolderFilter = "";
+
+function homeNotes(){
+  const list = (NOTES_STORE && Array.isArray(NOTES_STORE.notes)) ? NOTES_STORE.notes.slice() : [];
+  return list.sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+}
+function homeMatches(n, q){
+  if (!q) return true;
+  const hay = (String(n.title || "") + " " + String(n.content || "")).toLowerCase();
+  return hay.indexOf(q) !== -1;
+}
+function highlight(text, q){
+  const safe = escHtml(text);
+  if (!q) return safe;
+  const i = String(text).toLowerCase().indexOf(q);
+  if (i === -1) return safe;
+  return escHtml(String(text).slice(0, i)) + "<mark class=\"hl\">" +
+         escHtml(String(text).slice(i, i + q.length)) + "</mark>" +
+         escHtml(String(text).slice(i + q.length));
+}
+function rowHtml(opts){
+  const acts = (opts.actions || []).map(a =>
+    `<button class="btn small ghost" type="button" data-act="${escHtml(a.act)}" data-id="${escHtml(opts.id)}" title="${escHtml(a.title || a.label)}">` +
+    `<span class="btn-label">${escHtml(a.label)}</span></button>`).join("");
+  return `<div class="row" data-row="${escHtml(opts.id)}">
+    <span class="row-ico" aria-hidden="true">${opts.icon || ""}</span>
+    <span class="row-main" data-act="${escHtml(opts.openAct)}" data-id="${escHtml(opts.id)}" role="button" tabindex="0">
+      <span class="row-title">${opts.title}</span>
+      <span class="row-meta">${opts.meta}</span>
+    </span>
+    <span class="row-acts">${acts}
+      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete" title="Delete">
+        <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>` : ""}
+    </span>
+  </div>`;
+}
+const ICO_NOTE = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg>';
+const ICO_FOLDER = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+
+function renderHome(){
+  const recent = $("#home-recent"), folders = $("#home-folders");
+  if (!recent || !folders) return;
+  const q = homeQuery.trim().toLowerCase();
+  const st = homeState();
+  const all = homeNotes();
+
+  /* recent notes, optionally narrowed to one folder */
+  let notes = all.filter(n => homeMatches(n, q));
+  if (homeFolderFilter) notes = notes.filter(n => noteFolder(n.id) === homeFolderFilter);
+  const label = $("#home-recent-label");
+  if (label){
+    label.innerHTML = homeFolderFilter
+      ? `Notes in <span class="chip">${escHtml(folderName(homeFolderFilter) || "folder")}<button type="button" data-act="clear-folder" aria-label="Show all notes">✕</button></span>`
+      : "Recent notes";
+  }
+  if (!notes.length){
+    recent.innerHTML = `<div class="home-empty">${
+      all.length ? "Nothing matches that search yet." :
+      "No notes yet — <strong>New note</strong> above, or open the editor and start writing. Notes sync to your cloud account as soon as you sign in."
+    }</div>`;
+  } else {
+    recent.innerHTML = notes.slice(0, 30).map(n => {
+      const w = noteWords(n), fld = folderName(noteFolder(n.id));
+      const meta = [fmtWhen(n.updated), w + (w === 1 ? " word" : " words")].concat(fld ? [fld] : []).join(" · ");
+      return rowHtml({
+        id: n.id, icon: ICO_NOTE, openAct: "open-note", deleteAct: "del-note", deletable: true,
+        title: highlight(String(n.title || "Untitled note").slice(0, 90), q),
+        meta: escHtml(meta),
+        actions: [{ act:"open-note", label:"Open" }, { act:"read-note", label:"Read" }]
+      });
+    }).join("");
+  }
+
+  /* folders */
+  const shownFolders = st.folders.filter(f => !q || f.name.toLowerCase().indexOf(q) !== -1);
+  if (!shownFolders.length){
+    folders.innerHTML = `<div class="home-empty">${
+      st.folders.length ? "No folder matches that search." :
+      "No folders yet. Use <strong>New folder</strong> to group notes — a folder keeps its notes together on this device."
+    }</div>`;
+  } else {
+    folders.innerHTML = shownFolders.map(f => {
+      const count = all.filter(n => noteFolder(n.id) === f.id).length;
+      return rowHtml({
+        id: f.id, icon: ICO_FOLDER, openAct: "open-folder", deleteAct: "del-folder", deletable: true,
+        title: highlight(f.name, q),
+        meta: escHtml(count + (count === 1 ? " note" : " notes")),
+        actions: [{ act:"open-folder", label:"Open" }, { act:"rename-folder", label:"Rename" }]
+      });
+    }).join("");
+  }
+}
+function showHome(){
+  const v = $("#view-home");
+  if (!v) return;
+  renderHome();
+  v.hidden = false;
+  document.documentElement.classList.add("on-home");
+  try { lsSet("cs-studio:homeview:v1", "home"); } catch(_){}
+}
+function showEditor(){
+  const v = $("#view-home");
+  if (v) v.hidden = true;
+  document.documentElement.classList.remove("on-home");
+  try { lsSet("cs-studio:homeview:v1", "editor"); } catch(_){}
+}
+function homeIsOpen(){
+  const v = $("#view-home");
+  return !!(v && !v.hidden);
+}
+function openNoteFromHome(id){
+  const n = homeNotes().find(x => x.id === id);
+  if (!n) return false;
+  showEditor();
+  uniCall("switchToNote", id);
+  uniCall("renderNotesList");
+  return true;
+}
+function newNoteFromHome(){
+  showEditor();
+  uniCall("createNote");
+  homeFolderFilter && curNote && setNoteFolder(curNote.id, homeFolderFilter);
+  renderHome();
+}
+
+/* ---------- Read view ---------- */
+function readMarkdownToNode(md){
+  const errs = [];
+  let out = null;
+  try { out = renderMarkdown(md, errs); } catch(_){ out = null; }
+  if (out && typeof out === "object" && out.nodeType) return out;
+  const holder = document.createElement("div");
+  holder.innerHTML = String(out == null ? "" : out);
+  return holder;
+}
+/* @@align:size@@ — attach the directive to the nearest media element and clean the marker */
+function findMediaForTextNode(tn){
+  const sel = "img, .yt-card, [data-yt], a[href*='youtube.com'], a[href*='youtu.be']";
+  let node = tn.parentElement;
+  for (let guard = 0; node && node.id !== "read-page" && guard < 8; guard++, node = node.parentElement){
+    const kids = Array.from(node.children);
+    const idx = kids.indexOf(tn.parentElement);
+    for (let i = (idx === -1 ? kids.length - 1 : idx - 1); i >= 0; i--){
+      if (kids[i].matches && kids[i].matches(sel)) return kids[i];
+      const hit = kids[i].querySelector && kids[i].querySelector(sel);
+      if (hit) return hit;
+    }
+    if (node.matches && node.matches(sel)) return node;
+    const own = node.querySelector && node.querySelector(sel);
+    if (own) return own;
+  }
+  return null;
+}
+function wrapMedia(el, align, size){
+  if (!el || !el.parentElement) return;
+  let box = el.closest ? el.closest(".md-media") : null;
+  if (!box){
+    const block = el.parentElement;
+    const only = block && block.children.length === 1 && !String(block.textContent || "").trim();
+    if (only && block.tagName !== "LI" && block.tagName !== "TD"){
+      box = block;
+    } else {
+      box = document.createElement("span");
+      el.parentElement.insertBefore(box, el);
+      box.appendChild(el);
+    }
+  }
+  box.classList.add("md-media");
+  if (align) box.setAttribute("data-align", align);
+  if (size) box.setAttribute("data-size", size);
+}
+function applyMediaDirectives(root){
+  if (!root) return 0;
+  const hits = [];
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let tn;
+    while ((tn = walker.nextNode())){
+      if (tn.nodeValue && tn.nodeValue.indexOf("@@") !== -1) hits.push(tn);
+    }
+  } catch(_){ /* no TreeWalker: markers simply stay inert text */ }
+  let applied = 0;
+  hits.forEach(tn => {
+    const re = /@@\s*([a-zA-Z]*)\s*(?::\s*([a-zA-Z]*)\s*)?@@/g;
+    const text = tn.nodeValue;
+    let m, align = "", size = "";
+    while ((m = re.exec(text))){
+      const a = String(m[1] || "").toLowerCase(), b = String(m[2] || "").toLowerCase();
+      if (/^(left|center|right)$/.test(a)) align = a;
+      if (/^(small|medium|large|full)$/.test(b)) size = b;
+      else if (/^(small|medium|large|full)$/.test(a)) size = a;
+    }
+    tn.nodeValue = text.replace(/@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/g, "");
+    if (!align && !size) return;
+    const target = findMediaForTextNode(tn);
+    if (target){ wrapMedia(target, align, size); applied++; }
+  });
+  root.querySelectorAll("p, div").forEach(p => {
+    if (p.classList.contains("md-media")) return;
+    if (!String(p.textContent || "").trim() && !p.querySelector("img,svg,iframe,video,a")) p.remove();
+  });
+  return applied;
+}
+function renderRead(){
+  const page = $("#read-page"), titleEl = $("#read-title");
+  if (!page) return;
+  const n = curNote;
+  if (titleEl) titleEl.textContent = (n && n.title) ? String(n.title) : "Reading";
+  page.innerHTML = "";
+  if (!n){
+    page.innerHTML = '<div class="read-empty">No note is open.<br>Go back and pick a note first.</div>';
+    return;
+  }
+  const src = readMarkdownToNode(String(n.content || ""));
+  while (src.firstChild) page.appendChild(src.firstChild);
+  /* identical treatment to the preview: YouTube link cards, math, cleanup */
+  try { postProcess(page); } catch(_){}
+  applyMediaDirectives(page);
+  applyReadPrefs();
+  const sc = $("#read-scroll");
+  if (sc) sc.scrollTop = 0;
+}
+function applyReadPrefs(){
+  const v = $("#view-read");
+  if (!v) return;
+  const def = READ_FONTS[READ_PREFS.font] || READ_FONTS[READ_DEFAULTS.font];
+  v.dataset.rdtheme = READ_PREFS.theme;
+  v.style.setProperty("--rd-font", "var(" + def.varName + ")");
+  v.style.setProperty("--rd-size", READ_PREFS.size + "px");
+  v.style.setProperty("--rd-weight", String(READ_PREFS.weight));
+  v.style.setProperty("--rd-w", READ_PREFS.width + "px");
+  const page = $("#read-page");
+  if (page) page.classList.toggle("serif", !!def.serif);
+
+  const themes = $("#pf-themes");
+  if (themes && !themes.childElementCount){
+    themes.innerHTML = READ_THEMES.map(t =>
+      `<button class="pf-card" type="button" role="radio" data-theme-id="${t.id}" aria-checked="false">
+        <span class="pf-swatch t-${t.id}" aria-hidden="true">Aa</span>
+        <span class="pf-name">${escHtml(t.name)}</span><span class="pf-sub">${escHtml(t.sub)}</span>
+      </button>`).join("");
+  }
+  const fonts = $("#pf-fonts");
+  if (fonts && !fonts.childElementCount){
+    fonts.innerHTML = READ_FONT_ORDER.map(id => {
+      const f = READ_FONTS[id];
+      return `<button class="pf-card" type="button" role="radio" data-font-id="${id}" aria-checked="false">
+        <span class="pf-swatch" style="font-family:var(${f.varName})" aria-hidden="true">${escHtml(f.sample)}</span>
+        <span class="pf-name" style="font-family:var(${f.varName})">${escHtml(f.name)}</span>
+        <span class="pf-sub">${escHtml(f.sub)}</span>
+      </button>`;
+    }).join("");
+  }
+  if (themes) themes.querySelectorAll("[data-theme-id]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.themeId === READ_PREFS.theme ? "true" : "false"));
+  if (fonts) fonts.querySelectorAll("[data-font-id]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.fontId === READ_PREFS.font ? "true" : "false"));
+  [["pf-size","size","px"],["pf-weight","weight",""],["pf-width","width","px"]].forEach(([id, key, unit]) => {
+    const input = $("#" + id), out = $("#" + id + "-val");
+    if (input && document.activeElement !== input) input.value = READ_PREFS[key];
+    if (out) out.textContent = READ_PREFS[key] + unit;
+  });
+}
+function openRead(){
+  const v = $("#view-read");
+  if (!v) return;
+  if (!curNote){ try { toast("Open a note first"); } catch(_){} return; }
+  v.hidden = false;
+  applyReadPrefs();
+  renderRead();
+  document.documentElement.classList.add("on-read");
+  try { $("#btn-read-prefs").focus(); } catch(_){}
+}
+function closeRead(){
+  const v = $("#view-read");
+  if (v) v.hidden = true;
+  const p = $("#read-prefs");
+  if (p){ p.hidden = true; }
+  const t = $("#btn-read-prefs");
+  if (t) t.setAttribute("aria-expanded", "false");
+  document.documentElement.classList.remove("on-read");
+}
+function readIsOpen(){
+  const v = $("#view-read");
+  return !!(v && !v.hidden);
+}
+
+/* ---------- folder dialog ---------- */
+let folderDlgMode = "create", folderDlgId = "";
+function openFolderDlg(mode, id){
+  const dlg = $("#folderdlg");
+  if (!dlg) return;
+  folderDlgMode = mode; folderDlgId = id || "";
+  const title = $("#folderdlg-title"), msg = $("#folderdlg-msg"),
+        input = $("#folder-name"), ok = $("#folder-ok");
+  if (mode === "rename"){
+    if (title) title.textContent = "Rename folder";
+    if (msg) msg.textContent = "The notes inside stay where they are.";
+    if (input) input.value = folderName(id) || "";
+    if (ok) ok.textContent = "Save";
+  } else {
+    if (title) title.textContent = "New folder";
+    if (msg) msg.textContent = "Folders group your notes on this device. Notes and images still sync to your cloud account.";
+    if (input) input.value = "";
+    if (ok) ok.textContent = "Create";
+  }
+  try { dlg.showModal(); } catch(_){ try { dlg.setAttribute("open",""); } catch(__){} }
+  if (input) setTimeout(() => { try { input.focus(); input.select(); } catch(_){} }, 30);
+}
+
+/* ---------- wiring ---------- */
+function initUniMerge(){
+  const readBtn = $("#btn-read");
+  if (readBtn && !readBtn.dataset.wired){
+    readBtn.dataset.wired = "1";
+    readBtn.addEventListener("click", () => openRead());
+  }
+  const backBtn = $("#btn-read-back"), closeBtn = $("#btn-read-close"), editBtn = $("#btn-read-edit");
+  if (backBtn && !backBtn.dataset.wired){ backBtn.dataset.wired = "1"; backBtn.addEventListener("click", () => closeRead()); }
+  if (closeBtn && !closeBtn.dataset.wired){ closeBtn.dataset.wired = "1"; closeBtn.addEventListener("click", () => closeRead()); }
+  if (editBtn && !editBtn.dataset.wired){
+    editBtn.dataset.wired = "1";
+    editBtn.addEventListener("click", () => { closeRead(); showEditor(); });
+  }
+  const prefsBtn = $("#btn-read-prefs"), prefs = $("#read-prefs");
+  if (prefsBtn && !prefsBtn.dataset.wired){
+    prefsBtn.dataset.wired = "1";
+    prefsBtn.addEventListener("click", () => {
+      if (!prefs) return;
+      prefs.hidden = !prefs.hidden;
+      prefsBtn.setAttribute("aria-expanded", prefs.hidden ? "false" : "true");
+      if (!prefs.hidden) applyReadPrefs();
+    });
+  }
+  const themes = $("#pf-themes"), fonts = $("#pf-fonts");
+  if (themes && !themes.dataset.wired){
+    themes.dataset.wired = "1";
+    themes.addEventListener("click", e => {
+      const b = e.target.closest("[data-theme-id]");
+      if (b) saveReadPrefs({ theme: b.dataset.themeId });
+    });
+  }
+  if (fonts && !fonts.dataset.wired){
+    fonts.dataset.wired = "1";
+    fonts.addEventListener("click", e => {
+      const b = e.target.closest("[data-font-id]");
+      if (b) saveReadPrefs({ font: b.dataset.fontId });
+    });
+  }
+  [["pf-size","size"],["pf-weight","weight"],["pf-width","width"]].forEach(([id, key]) => {
+    const input = $("#" + id);
+    if (!input || input.dataset.wired) return;
+    input.dataset.wired = "1";
+    input.addEventListener("input", () => {
+      const patch = {}; patch[key] = Number(input.value);
+      saveReadPrefs(patch);
+    });
+  });
+
+  /* home */
+  const homeBtn = $("#btn-home");
+  if (homeBtn && !homeBtn.dataset.wired){ homeBtn.dataset.wired = "1"; homeBtn.addEventListener("click", () => showHome()); }
+  const enter = $("#btn-home-enter");
+  if (enter && !enter.dataset.wired){ enter.dataset.wired = "1"; enter.addEventListener("click", () => showEditor()); }
+  const cloudJump = $("#btn-home-cloud");
+  if (cloudJump && !cloudJump.dataset.wired){
+    cloudJump.dataset.wired = "1";
+    cloudJump.addEventListener("click", () => { const b = $("#btn-cloud"); if (b) b.click(); });
+  }
+  const newNote = $("#btn-home-newnote");
+  if (newNote && !newNote.dataset.wired){ newNote.dataset.wired = "1"; newNote.addEventListener("click", () => newNoteFromHome()); }
+  const newFolder = $("#btn-home-newfolder");
+  if (newFolder && !newFolder.dataset.wired){
+    newFolder.dataset.wired = "1";
+    newFolder.addEventListener("click", () => openFolderDlg("create", ""));
+  }
+  const search = $("#home-search");
+  if (search && !search.dataset.wired){
+    search.dataset.wired = "1";
+    search.addEventListener("input", () => { homeQuery = search.value || ""; renderHome(); });
+  }
+  const clickables = [["home-recent", 1], ["home-folders", 1], ["home-recent-label", 1]];
+  clickables.forEach(([id]) => {
+    const box = $("#" + id);
+    if (!box || box.dataset.wired) return;
+    box.dataset.wired = "1";
+    const run = act => {
+      const el = act.target.closest("[data-act]");
+      if (!el) return;
+      const a = el.dataset.act, idv = el.dataset.id;
+      if (a === "open-note"){ openNoteFromHome(idv); }
+      else if (a === "read-note"){ if (openNoteFromHome(idv)) openRead(); }
+      else if (a === "del-note"){
+        const n = homeNotes().find(x => x.id === idv);
+        homeConfirm('Delete "' + ((n && n.title) || "this note") + '"? This cannot be undone.').then(ok => {
+          if (!ok) return;
+          setNoteFolder(idv, "");
+          uniCall("deleteNote", idv);          // deleteNote(id) splices, re-selects and tombstones
+          renderHome();
+          uniCall("renderNotesList");
+        });
+      }
+      else if (a === "open-folder"){ homeFolderFilter = idv; homeQuery = ""; if (search) search.value = ""; renderHome(); }
+      else if (a === "clear-folder"){ homeFolderFilter = ""; renderHome(); }
+      else if (a === "rename-folder"){ openFolderDlg("rename", idv); }
+      else if (a === "del-folder"){
+        homeConfirm('Delete the folder "' + (folderName(idv) || "") + '"? Its notes are kept.').then(ok => {
+          if (!ok) return;
+          deleteFolder(idv);
+          if (homeFolderFilter === idv) homeFolderFilter = "";
+          renderHome();
+        });
+      }
+    };
+    box.addEventListener("click", run);
+    box.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const el = e.target.closest && e.target.closest("[data-act]");
+      if (!el) return;
+      e.preventDefault(); el.click();
+    });
+  });
+
+  const form = $("#folder-form");
+  if (form && !form.dataset.wired){
+    form.dataset.wired = "1";
+    form.addEventListener("submit", e => {
+      const btn = e.submitter || document.activeElement;
+      const val = btn && btn.value ? btn.value : "cancel";
+      if (val !== "ok") return;
+      const name = ($("#folder-name") || {}).value || "";
+      if (!String(name).trim()){ try { toast("Give the folder a name"); } catch(_){} return; }
+      if (folderDlgMode === "rename"){
+        renameFolder(folderDlgId, name);
+        try { toast("Folder renamed"); } catch(_){}
+      } else {
+        createFolder(name);
+        try { toast("Folder created"); } catch(_){}
+      }
+      renderHome();
+    });
+  }
+
+  /* keyboard: "/" focuses search on home, Escape leaves the reading view */
+  if (!document.documentElement.dataset.uniKeys){
+    document.documentElement.dataset.uniKeys = "1";
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && readIsOpen()){ closeRead(); return; }
+      const tag = (e.target && e.target.tagName || "").toLowerCase();
+      const typing = tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable);
+      if (e.key === "/" && !typing && homeIsOpen()){
+        const s = $("#home-search");
+        if (s){ e.preventDefault(); s.focus(); }
+      }
+    });
+  }
+
+  /* keep the reading view honest when the note list changes underneath it */
+  if (typeof MutationObserver === "function"){
+    try {
+      new MutationObserver(() => { if (homeIsOpen()) renderHome(); })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ["data-profile"] });
+    } catch(_){}
+  }
+
+  applyReadPrefs();
+  /* Uni.note lands on Home; honour a deep link (#editor) for people who want the desk */
+  const hash = String(location.hash || "").toLowerCase();
+  let prefView = "";
+  try { prefView = lsGet("cs-studio:homeview:v1") || ""; } catch(_){}
+  if (hash === "#editor") showEditor();
+  else if (hash === "#home") showHome();
+  else showHome();
+}
+
+/* Re-render Home after the notes library changes (create/delete/switch/cloud pull). */
+function uniRefresh(){
+  try { if (homeIsOpen()) renderHome(); if (readIsOpen()) renderRead(); } catch(_){}
+}
+try {
+  if (typeof MutationObserver === "function"){
+    const notesList = $("#notes-list");
+    if (notesList) new MutationObserver(() => uniRefresh()).observe(notesList, { childList: true });
+  }
+} catch(_){}
+
+initUniMerge();
 </script>
 </body>
 </html>

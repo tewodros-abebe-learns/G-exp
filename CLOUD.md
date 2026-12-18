@@ -205,3 +205,41 @@ project, `g-note-site`, linked to the `g-note` repo). Nothing here deploys to it
 
 Still to do by hand, because only the owner can: **`CLOUD.md` §4** (Google sign-in) — flip
 `CLOUD_CFG.google` to `true` afterwards. Email + password works right now with no further setup.
+
+## 9. The Uni.note merge (Home page + Read mode)
+
+The owner asked for [Uni.note](https://github.com/tewodros-abebe-learns/Uni-note) to be folded into this app:
+a **Read** button to the left of **Share**, a **Home** page, and one harmonised design — without breaking
+either app.
+
+**Why it is a port, not a source merge.** Uni.note is React 19 + Vite 6 + Tailwind 4 with Firebase auth and
+sync plus an Express dev server. This app is a single zero-build `index.html` with Supabase as its only
+backend. Merging the trees would have added a build step *and* a second cloud/auth provider — two ways to
+lose notes. So Uni.note's behaviour was ported into the existing file and Supabase stayed the only backend.
+
+| Ported | How it maps here |
+| --- | --- |
+| Home page (hero, search with `/`, Recent notes, Folders) | `#view-home`, shown on boot; `#editor` in the URL goes straight to the desk |
+| Read view | `#view-read`, opened by `#btn-read` (immediately left of `#btn-share`) |
+| Themes light / dark / black (OLED), default dark | `data-rdtheme` + `--rd-*` tokens; legacy ids mapped (paper→light, nord→dark, obsidian→black) |
+| Five reading faces | Source Serif, Lora, Lexend, JetBrains Mono added to the offline shell (Google Sans was already here); `sw.js` bumped to v4 and precaches all 50 woff2 files |
+| Font size / weight / zoom preferences | Font size, Weight and Measure sliders, clamped, weights snapped to 50, persisted in `cs-studio:readprefs:v1` |
+| `@@align:size@@` media directives | Applied in the DOM after render: 35 / 65 / 85 / 100 % of the measure, stray markers removed |
+| Folders | `cs-studio:home:v1`, added to `ACCOUNT_SCOPED` so each signed-in account gets its own |
+
+**Deliberate deviations (both protect existing functionality).**
+1. YouTube renders as a **link card, never an iframe** — Export/Share rasterise the page to PDF, which an
+   iframe cannot survive. `test_unimerge_jsdom.mjs` asserts the reading view contains no `<iframe>`.
+2. Folders are **device metadata**, not cloud rows: notes and images stay the synced data, and no schema
+   migration was needed. The key is account-scoped, so 3–4 accounts on one browser never share folders.
+
+**Bug found and fixed while porting.** The first draft called the desk's own functions through a helper that
+trimmed arguments to `fn.length`. With a wrapped `switchToNote` that silently dropped the note id, so the app
+switched to (or created) the wrong note, and `deleteNote.length >= 1` could take a branch that deleted the
+*current* note instead of the row that was clicked. Replaced by `uniCall(name, ...args)`, which passes every
+argument and looks the function up by name — no arity sniffing. The instrumentation that exposed it is the
+reason the delete gate exists.
+
+**Gates.** `test_unimerge_jsdom.mjs` — 49 checks; four mutants were run against it (Read moved right of Share,
+`large` rendering at 35 %, marker cleanup disabled, theme preference ignored) and all four were caught.
+The two existing suites still pass unchanged: 48 features, 63 cloud.

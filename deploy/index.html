@@ -60,7 +60,9 @@
       <span class="btn-label">Cloud</span>
     </button>
 
-    <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
+    <button class="btn icon-only" id="btn-home" title="Home — notes, folders and reading" aria-label="Home">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6.5 10v9h11v-9"/></svg>
+    </button>    <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
       <svg class="icon" viewBox="0 0 24 24"><path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6 8.9 8.9 0 1 0 20.4 14.6Z"/></svg>
     </button>
 
@@ -476,6 +478,10 @@ $$\vec{F}=m\vec{a}$$
     <div class="preview-toolbar">
       <span class="spacer"></span>
       <div class="toolbar-actions">
+      <button class="btn" id="btn-read" title="Read this note in the comfortable reading view">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 6.5C10.5 5 8.4 4.3 5 4.3v13c3.4 0 5.5.7 7 2.2 1.5-1.5 3.6-2.2 7-2.2v-13c-3.4 0-5.5.7-7 2.2z"/><path d="M12 6.5v13"/></svg>
+        <span class="btn-label">Read</span>
+      </button>
       <button class="btn" id="btn-share" title="Send the finished PDF to someone">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m8 7 4-3 4 3"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
         <span class="btn-label">Share</span>
@@ -489,6 +495,113 @@ $$\vec{F}=m\vec{a}$$
     <div class="pages-scaler" id="pages-scaler"><div class="pages" id="pages"></div></div>
   </section>
 </main>
+<section class="home-view" id="view-home" hidden aria-label="Home">
+  <div class="home-inner">
+    <div class="home-top">
+      <span class="logo-mark" aria-hidden="true">G/</span>
+      <div class="home-id"><b>G/note.</b><span>Notes, folders &amp; comfortable reading</span></div>
+      <div class="home-right">
+        <button class="btn small ghost" id="btn-home-cloud" type="button">Cloud</button>
+        <button class="btn small" id="btn-home-enter" type="button">Open editor</button>
+      </div>
+    </div>
+
+    <div class="hero">
+      <div class="hero-eyebrow">Academic knowledge base &amp; research</div>
+      <h2 class="hero-title">Write it once.<br><em>Read it beautifully.</em></h2>
+      <p class="hero-blurb">
+        Every note you write is saved to your cloud account the moment you sign in — text, images and
+        YouTube links together. Open a note in <strong>Read</strong> for a distraction-free page with its own
+        theme, reading face and measure.
+      </p>
+      <div class="hero-actions">
+        <button class="btn primary" id="btn-home-newnote" type="button">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="btn-label">New note</span>
+        </button>
+        <button class="btn" id="btn-home-newfolder" type="button">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
+          <span class="btn-label">New folder</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="home-search">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="home-search" type="search" placeholder="Search your notes and folders…" autocomplete="off" aria-label="Search notes">
+      <span class="kbd" aria-hidden="true">/</span>
+    </div>
+
+    <div class="home-sec" id="home-recent-label">Recent notes</div>
+    <div class="rows" id="home-recent"></div>
+
+    <div class="home-sec">Folders</div>
+    <div class="rows" id="home-folders"></div>
+  </div>
+</section>
+
+<section class="read-view" id="view-read" data-rdtheme="dark" hidden aria-label="Reading view">
+  <div class="read-top">
+    <button class="rbtn icon" id="btn-read-back" type="button" aria-label="Back to the editor" title="Back to the editor">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="read-title" id="read-title">Reading</div>
+    <button class="rbtn" id="btn-read-edit" type="button" title="Edit this note">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
+      <span>Edit</span>
+    </button>
+    <button class="rbtn icon" id="btn-read-prefs" type="button" aria-label="Reading preferences" aria-expanded="false" title="Reading preferences">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+    </button>
+    <button class="rbtn icon" id="btn-read-close" type="button" aria-label="Close reading view" title="Close">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+
+  <div class="read-prefs" id="read-prefs" hidden>
+    <div class="pf-label">Theme</div>
+    <div class="pf-cards" id="pf-themes" role="radiogroup" aria-label="Reading theme"></div>
+    <div class="pf-label">Reading font</div>
+    <div class="pf-cards" id="pf-fonts" role="radiogroup" aria-label="Reading font"></div>
+    <div class="pf-label">Typography</div>
+    <div class="pf-slider">
+      <label for="pf-size">Font size</label>
+      <input type="range" id="pf-size" min="14" max="34" step="1">
+      <span class="pf-val" id="pf-size-val">21px</span>
+    </div>
+    <div class="pf-slider">
+      <label for="pf-weight">Weight</label>
+      <input type="range" id="pf-weight" min="300" max="700" step="50">
+      <span class="pf-val" id="pf-weight-val">400</span>
+    </div>
+    <div class="pf-slider">
+      <label for="pf-width">Measure</label>
+      <input type="range" id="pf-width" min="460" max="1040" step="20">
+      <span class="pf-val" id="pf-width-val">720px</span>
+    </div>
+    <p class="pf-hint">
+      Reading preferences are saved on this device and apply to every note. Images and YouTube links keep the
+      alignment and size you set in the editor with <code>@@center:large@@</code>.
+    </p>
+  </div>
+
+  <div class="read-scroll" id="read-scroll">
+    <article class="read-page" id="read-page"></article>
+  </div>
+</section>
+
+<dialog id="folderdlg" aria-labelledby="folderdlg-title">
+  <form method="dialog" class="folder-card" id="folder-form">
+    <h2 id="folderdlg-title">New folder</h2>
+    <p id="folderdlg-msg">Folders group your notes on this device.</p>
+    <input id="folder-name" type="text" maxlength="80" placeholder="Folder name" autocomplete="off">
+    <div class="folder-actions">
+      <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
+      <button type="submit" value="ok" class="btn small primary" id="folder-ok">Create</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="notesdlg" aria-label="Your notes">
   <div class="notes-dlg-head">
     <h3>Your <span class="accent-serif">notes</span></h3>

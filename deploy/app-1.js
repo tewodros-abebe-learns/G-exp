@@ -1096,3 +1096,144 @@ function renderMarkdown(md, errors = []){
   html = DOMPurify.sanitize(html, {
     ADD_TAGS:["figure","figcaption","caption","svg","path","line","rect","circle","text","g","defs","marker","polygon","polyline","ellipse","use","title","desc"],
     ADD_ATTR:["target","data-break","viewBox","d","x","y","x1","y1","x2","y2","cx","cy","r","rx","ry","width","height","fill","stroke","stroke-width","points","transform","text-anchor","font-size","marker-end","marker-start","id","markerWidth","markerHeight","refX","refY","orient"],
+    ALLOW_DATA_ATTR:false
+  });
+
+  // 6) restore protected chunks; render math with KaTeX
+  html = html.replace(/\uE000(\d+)\uE001/g, (m, idx) => {
+    const it = store[+idx]; if(!it) return m;
+    if(it.kind === "code")  return "<pre><code>" + escapeHtml(it.text) + "</code></pre>";
+    if(it.kind === "icode") return "<code>" + escapeHtml(it.text) + "</code>";
+    try {
+      const out = katex.renderToString(it.text, { displayMode: !!it.display, throwOnError:true, strict:false, trust:false, output:"htmlAndMathml" });
+      return it.display ? '<div class="math-display">' + out + "</div>" : out;
+    } catch(e){
+      errors.push((it.display ? "$$" : "$") + it.text.slice(0,160) + "  →  " + e.message);
+      return '<span class="math-error" title="KaTeX error">' + escapeHtml((it.display?"$$":"$") + it.text + (it.display?"$$":"$")) + "</span>";
+    }
+  });
+  // a display-math token standing alone became <p>…</p> — unwrap it
+  html = html.replace(/<p>(<div class="math-display">[\s\S]*?<\/div>)<\/p>/g, "$1");
+
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html;
+  postProcess(tmp);
+  return tmp;
+}
+
+/* Extra space after sentence-ending punctuation ("double spacing", tunable).
+   Wraps the sentence-final word+punctuation in .sent-end (margin-right comes
+   from --sentence-gap). Only matches inside a single text node, requires the
+   next sentence to start with a capital/digit/quote, and never touches
+   code, pre or KaTeX. At the default 0 the rendered sheet is the untouched
+   GPAI original. Text content is unchanged, so the exported PDF's text
+   (and word counts) stay exact. */
+function applySentenceSpacing(root){
+  if (!(S.sentenceSpacing > 0)) return;
+  const re = /(\S*?[.!?]+["'”’)\]]*)(\s+)(?=[A-Z0-9"“‘'(])/;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node){
+      if (!node.nodeValue || !/[.!?]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+      const p = node.parentElement;
+      if (!p || p.closest("code,pre,.katex,.math-error,script,style")) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) nodes.push(n);
+  const globalRe = new RegExp(re.source, "g");
+  nodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!re.test(text)) return;
+    const frag = document.createDocumentFragment();
+    let last = 0, m;
+    globalRe.lastIndex = 0;
+    while ((m = globalRe.exec(text))){
+      const wordEnd = m.index + m[1].length;
+      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const span = document.createElement("span");
+      span.className = "sent-end";
+      span.textContent = m[1];
+      frag.appendChild(span);
+      last = wordEnd; // the original whitespace stays as plain text in the next slice
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    node.replaceWith(frag);
+  });
+}
+function postProcess(root){
+  // links: new tab on screen; still clickable in PDF (same-page anchors stay same-tab)
+  root.querySelectorAll("a[href]").forEach(a => {
+    const href = a.getAttribute("href") || "";
+    if (href.startsWith("#")) { a.removeAttribute("target"); a.removeAttribute("rel"); }
+    else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  });
+  // SVG <use> may reference local defs/markers only; never fetch an external document.
+  root.querySelectorAll("use").forEach(u => {
+    ["href", "xlink:href"].forEach(attr => {
+      const value = u.getAttribute(attr);
+      if (value && !value.startsWith("#")) u.removeAttribute(attr);
+    });
+    const xlink = u.getAttributeNS && u.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+    if (xlink && !xlink.startsWith("#")) u.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+  });
+  // images → figure (+ caption from title if present, else no forced caption)
+  root.querySelectorAll("img").forEach(img => {
+    img.loading = "eager"; img.decoding = "sync";
+    // No load listener here: imagesReady() already waits for load before
+    // pagination. Listening unconditionally made every render queue another
+    // render (new <img> → load → render → …) for any document with an image.
+    // an image that is the sole content of a <p> becomes a top-level <figure>
+    const par = img.parentElement;
+    if (par && par.tagName === "P" && par.childElementCount === 1 && !par.textContent.trim()){
+      const fig = document.createElement("figure");
+      par.replaceWith(fig); fig.appendChild(img);
+      const cap = img.getAttribute("title");
+      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
+    } else if (par && par.tagName !== "FIGURE") {
+      const fig = document.createElement("figure");
+      img.replaceWith(fig); fig.appendChild(img);
+      const cap = img.getAttribute("title");
+      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
+    }
+  });
+  // a lone <svg> inside a <p> becomes a figure (atomic for the paginator)
+  root.querySelectorAll("p > svg").forEach(svg => {
+    const p = svg.parentElement;
+    // Ignore text inside the SVG itself (labels); only reject real prose around it.
+    const onlySvg = p && [...p.childNodes].every(n => n === svg || (n.nodeType === 3 && !n.textContent.trim()));
+    if (p && p.childElementCount === 1 && onlySvg){
+      const fig = document.createElement("figure"); p.replaceWith(fig); fig.appendChild(svg);
+    }
+  });
+  // tables → wrapper (lets the paginator split by rows)
+  root.querySelectorAll("table").forEach(t => {
+    if (t.parentElement && t.parentElement.classList.contains("table-wrap")) return;
+    const w = document.createElement("div"); w.className = "table-wrap";
+    t.replaceWith(w); w.appendChild(t);
+  });
+  // heading semantics: first H1 = document title; later H1s look like sections.
+  // A lone short paragraph immediately before the first H1 becomes the kicker line ("G11, Phy, U4:").
+  const h1s = root.querySelectorAll("h1");
+  h1s.forEach((h, i) => { if (i > 0) h.classList.add("sectionlike"); });
+  if (h1s.length){
+    let prev = h1s[0].previousElementSibling;
+    if (prev && prev.tagName === "P" && prev.textContent.trim().length <= 60) prev.classList.add("doc-kicker-line"), prev.style.marginBottom = ".1em";
+  }
+  applySentenceSpacing(root);
+}
+
+/* ---------------- pagination: blocks → columns → pages ---------------- */
+function newPage(pagesRoot, pageNo){
+  const page = document.createElement("section");
+  page.className = "page";
+  const cols = [];
+  for (let i = 0; i < S.cols; i++){
+    const c = document.createElement("div");
+    c.className = "col sheet" + (S.rules ? " rules" : "") + (S.justify ? "" : " no-justify") + (S.hyphens ? "" : " no-hyphens");
+    page.appendChild(c); cols.push(c);
+  }
+  if (S.footer || S.pageno){
+    const f = document.createElement("div"); f.className = "pagefoot";
+    f.innerHTML = "<span>" + escapeHtml(S.footer || "") + "</span><span>" + (S.pageno ? pageNo : "") + "</span>";

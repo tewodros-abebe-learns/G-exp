@@ -1,471 +1,3 @@
-  renderCloudUI();
-  if (!cloudReady()){ setCloudStatus("off"); return; }
-  try {
-    /* Restore whoever was signed in on this browser. The local notes for that
-       profile were already loaded synchronously at boot, so the app was usable
-       while this round-trip happened. */
-    const { data } = await SB.auth.getSession();
-    /* adoptSession owns the whole profile switch (seed from cloud → reload →
-       pending queue → one-time adoption of pre-account notes). Switching the
-       profile here first made that block look already-done and silently skipped
-       the seed, so a restored session on a fresh device would not pull the
-       account's notes down before initNotes() ran. */
-    if (data && data.session && data.session.user){
-      await adoptSession(data.session);
-    } else {
-      /* No live session. Deliberately NOT switching the profile: an explicit
-         sign-out already did that, and wiping the namespace here would hide
-         notes this browser holds perfectly good copies of. The app stays fully
-         usable offline; signing in again resumes syncing. */
-      cloudNote("Sign in to sync these notes to your other devices.");
-      setCloudStatus("off");
-      renderCloudUI();
-    }
-    SB.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
-      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
-      if (session && session.user) adoptSession(session, "").catch(() => {});
-    });
-  } catch(e){
-    console.error("cloud boot:", e);
-    setCloudStatus("error");
-  }
-}
-
-/* ---------------- cloud UI ---------------- */
-function renderCloudUI(){
-  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
-  if (!out || !inn) return;
-  const on = !!CLOUD_ON;
-  out.hidden = on; inn.hidden = !on;
-  const g = $("#cloud-google");
-  if (g) g.hidden = !(CLOUD_CFG.google && !on);
-  const gn = $("#cloud-google-note");
-  if (gn){
-    gn.hidden = !(!CLOUD_CFG.google && !on);
-    gn.textContent = "“Continue with Google” is not switched on yet (it needs the one-time step in CLOUD.md §4). Email sign-in works right now.";
-  }
-  const btn = $("#btn-cloud");
-  if (btn){
-    const label = btn.querySelector(".btn-label");
-    if (label) label.textContent = on ? "Cloud" : "Sign in";
-    btn.title = on ? "Cloud sync — " + (CLOUD_USER ? CLOUD_USER.email : "signed in")
-                   : "Sign in to sync your notes across devices";
-  }
-  if (on && CLOUD_USER){
-    const nameEl = $("#cloud-name"), mailEl = $("#cloud-acct-email");
-    if (nameEl) nameEl.textContent = CLOUD_USER.name || CLOUD_USER.email;
-    if (mailEl) mailEl.textContent = CLOUD_USER.email;
-    const av = $("#cloud-avatar");
-    if (av){
-      const initial = String(CLOUD_USER.name || CLOUD_USER.email || "?").charAt(0).toUpperCase();
-      if (CLOUD_USER.avatar){
-        const img = document.createElement("img");
-        img.id = "cloud-avatar"; img.className = "cloud-avatar";   // keep the round crop
-        img.src = CLOUD_USER.avatar; img.alt = "";
-        av.replaceWith(img);
-      } else if (av.tagName === "IMG"){
-        const d = document.createElement("div");
-        d.id = "cloud-avatar"; d.className = "cloud-avatar"; d.textContent = initial;
-        av.replaceWith(d);
-      } else av.textContent = initial;
-    }
-    const cnt = $("#cloud-counts");
-    if (cnt){
-      const n = NOTES_STORE ? NOTES_STORE.notes.length : 0;
-      const pend = DIRTY.size + DEAD.size;
-      cnt.textContent = n + " note" + (n === 1 ? "" : "s") + " on this device · "
-        + (imgCloudIds ? imgCloudIds.size + " image" + (imgCloudIds.size === 1 ? "" : "s") + " in the cloud"
-                       : "images upload as you add them")
-        + (pend ? " · " + pend + " change" + (pend === 1 ? "" : "s") + " waiting to send" : "");
-    }
-  }
-  const pill = document.getElementById("cloud-state");
-  if (pill) pill.hidden = !cloudReady();
-}
-function cloudSetError(msg){
-  const el = $("#cloud-err");
-  if (!el) return;
-  el.textContent = String(msg || "");
-  el.hidden = !msg;
-}
-function openCloudDialog(){
-  const dlg = $("#clouddlg");
-  if (!dlg) return;
-  renderCloudUI();
-  cloudSetError("");
-  try { dlg.showModal(); } catch(e){ dlg.setAttribute("open", ""); }
-  setTimeout(() => {
-    const f = CLOUD_ON ? $("#cloud-syncnow") : $("#cloud-email");
-    if (f) f.focus();
-  }, 0);
-}
-function closeCloudDialog(){
-  const dlg = $("#clouddlg");
-  if (!dlg) return;
-  try { dlg.close(); } catch(_){ dlg.removeAttribute("open"); }
-}
-function cloudDownload(blob, filename){
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-async function cloudExportAll(){
-  if (!NOTES_STORE || !NOTES_STORE.notes.length){ toast("Nothing to export yet."); return; }
-  /* Gather every image the notes reference so the archive is self-contained. */
-  const ids = new Set();
-  NOTES_STORE.notes.forEach(n => imgIdsIn(n.content).forEach(i => ids.add(i)));
-  try { await imgEnsure([...ids]); } catch(_){}
-  const images = {};
-  ids.forEach(id => { const d = IMG_MAP.get(id); if (typeof d === "string") images[id] = d; });
-  const missing = [...ids].filter(id => !images[id]);
-  const archive = {
-    app: "G/note.", archive: 1,
-    exported: new Date().toISOString(),
-    account: (CLOUD_USER && CLOUD_USER.email) || "this browser",
-    notes: NOTES_STORE.notes.map(n => ({ id: n.id, title: n.title, content: n.content, created: n.created, updated: n.updated })),
-    images,
-  };
-  const when = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
-  cloudDownload(new Blob([JSON.stringify(archive)], { type: "application/json" }),
-                "g-note-backup-" + when + ".json");
-  toast("Exported " + archive.notes.length + " note(s)" + (missing.length ? " — " + missing.length + " image(s) were unavailable" : ""));
-}
-async function cloudRestoreAll(file){
-  let text = "";
-  try { text = await file.text(); } catch(e){ toast("Could not read that file."); return; }
-  let arc = null;
-  try { arc = JSON.parse(text); } catch(e){ toast("That is not a G/note. backup file."); return; }
-  if (!arc || !Array.isArray(arc.notes) || !arc.notes.length){ toast("That file has no notes in it."); return; }
-  const imgCount = arc.images ? Object.keys(arc.images).length : 0;
-  if (!await askConfirm("Restore " + arc.notes.length + " note(s)" + (imgCount ? " and " + imgCount + " image(s)" : "")
-      + " from " + (arc.exported ? new Date(arc.exported).toLocaleString() : "this backup")
-      + "? Notes already here are kept — a restored note only replaces its own older copy.",
-      { title: "Restore this backup?", okLabel: "Restore" })) return;
-  if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
-  if (imgCount){
-    for (const [id, data] of Object.entries(arc.images)){
-      if (typeof data !== "string") continue;
-      try { await imgPut(id, data); } catch(_){}
-    }
-  }
-  let added = 0, replaced = 0;
-  arc.notes.forEach(raw => {
-    if (!raw || typeof raw.id !== "string" || typeof raw.content !== "string") return;
-    const n = { id: raw.id, title: String(raw.title || deriveTitle(raw.content)).slice(0, 120),
-                content: raw.content, created: +raw.created || Date.now(), updated: +raw.updated || Date.now() };
-    const mine = NOTES_STORE.notes.find(x => x.id === n.id);
-    if (!mine){ NOTES_STORE.notes.push(n); added++; DIRTY.add(n.id); }
-    else if ((n.updated || 0) > (mine.updated || 0)){ Object.assign(mine, n); replaced++; DIRTY.add(n.id); }
-  });
-  if (NOTES_STORE.notes.length && !NOTES_STORE.notes.some(x => x.id === NOTES_STORE.current)){
-    NOTES_STORE.current = NOTES_STORE.notes[0].id;
-  }
-  if (!added && !replaced){ toast("Nothing in that backup could be used."); return; }
-  saveNotesStore(); renderNotesList(); persistPending();
-  renderNow().catch(reportRenderError);
-  cloudPush().catch(() => {});
-  try { await pushMissingImages(true); } catch(_){}
-  toast("Restored: " + added + " added, " + replaced + " updated.");
-}
-(async function wireCloudUI(){
-  const btn = $("#btn-cloud"), pill = document.getElementById("cloud-state"), dlg = $("#clouddlg");
-  if (btn) btn.addEventListener("click", openCloudDialog);
-  if (pill) pill.addEventListener("click", openCloudDialog);
-  const c1 = $("#cloud-close"), c2 = $("#cloud-close2");
-  if (c1) c1.addEventListener("click", closeCloudDialog);
-  if (c2) c2.addEventListener("click", closeCloudDialog);
-  if (dlg) dlg.addEventListener("cancel", () => cloudSetError(""));
-
-  const busy = (on, label) => {
-    ["#cloud-signin", "#cloud-signup", "#cloud-google"].forEach(sel => {
-      const b = $(sel); if (!b) return;
-      b.disabled = !!on;
-      if (on && sel === label) b.textContent = "Working…";
-    });
-  };
-  const restoreLabels = () => {
-    const si = $("#cloud-signin"), su = $("#cloud-signup"), gg = $("#cloud-google");
-    if (si){ si.disabled = false; si.textContent = "Sign in"; }
-    if (su){ su.disabled = false; su.textContent = "Create account"; }
-    if (gg){ gg.disabled = false; gg.textContent = "Continue with Google"; }
-  };
-  async function attempt(fn, label){
-    cloudSetError(""); busy(true, label);
-    /* restoreLabels must run on success too: a successful sign-in closes the
-       dialog while the button still read "Working…" and stayed disabled, so the
-       next time it opened (after a sign-out) Sign in was dead. */
-    try { await fn(); closeCloudDialog(); }
-    catch(e){ cloudSetError((e && e.message) || "That did not work."); }
-    finally { restoreLabels(); }
-  }
-  const si = $("#cloud-signin");
-  if (si) si.addEventListener("click", () => {
-    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
-    if (!email.trim() || !pass) { cloudSetError("Enter your email and password."); return; }
-    attempt(() => cloudSignIn(email, pass), "#cloud-signin");
-  });
-  const su = $("#cloud-signup");
-  if (su) su.addEventListener("click", () => {
-    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
-    if (!email.trim()) { cloudSetError("Enter an email address."); return; }
-    if (String(pass).length < 6) { cloudSetError("Use a password of at least 6 characters."); return; }
-    attempt(() => cloudSignUp(email, pass), "#cloud-signup");
-  });
-  const gg = $("#cloud-google");
-  if (gg) gg.addEventListener("click", () => attempt(() => cloudSignInGoogle(), "#cloud-google"));
-  const pass = $("#cloud-pass");
-  if (pass) pass.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const b = $("#cloud-signin"); if (b) b.click(); } });
-
-  const sn = $("#cloud-syncnow");
-  if (sn) sn.addEventListener("click", async () => {
-    sn.disabled = true; sn.textContent = "Syncing…";
-    try { await cloudPull(); await cloudPush(); await refreshCloudImageIds(); }
-    catch(_){}
-    sn.disabled = false; sn.textContent = "Sync now";
-    renderCloudUI();
-    toast(DIRTY.size || DEAD.size ? "Some changes could not be sent yet — they are queued." : "Up to date.");
-  });
-  const ea = $("#cloud-exportall");
-  if (ea) ea.addEventListener("click", () => { cloudExportAll().catch(e => toast("Export failed: " + e.message)); });
-  const ra = $("#cloud-restoreall"), rf = $("#cloud-restore-file");
-  if (ra && rf) ra.addEventListener("click", () => { try { rf.click(); } catch(_){} });
-  if (rf) rf.addEventListener("change", async () => {
-    const f = rf.files && rf.files[0];
-    rf.value = "";
-    if (f) await cloudRestoreAll(f);
-  });
-  const so = $("#cloud-signout");
-  if (so) so.addEventListener("click", async () => {
-    const who = CLOUD_USER ? CLOUD_USER.email : "this account";
-    if (!await askConfirm("Sign out of " + who + "? Their notes stay safe in the cloud and this browser goes back to the notes stored locally on it.",
-        { title: "Sign out?", okLabel: "Sign out", danger: true })) return;
-    so.disabled = true;
-    try { await cloudSignOut(); } finally { so.disabled = false; }
-    closeCloudDialog();
-  });
-})();
-
-/* ---------------- boot ---------------- */
-applySettingsToControls(); applyCSSVars();
-initNotes();                        // notes library + content mirror (synchronous → refresh-safe)
-HIST_STORE = loadHistoryStore();
-committedBase = editor.value;
-updateHistUI();
-/* Cloud restore is deliberately async and after the local boot: the notes above
-   are already on screen from this browser's own store, so a slow or dead network
-   cannot delay or break the app. */
-cloudBoot().catch(() => {});
-/* Embedded images: let the browser store open (short grace period), migrate any
-   legacy inline base64 blobs into stored tags, then render ONCE. Migrating
-   before the first render keeps the preview from flickering or re-paginating
-   after load. */
-IMG_READY.then(async () => {
-  try {
-    const migrated = await extractInlineImages(editor.value);
-    if (migrated !== editor.value){
-      editor.value = migrated; committedBase = migrated; saveContent();
-    }
-  } catch(e){ console.error(e); }
-  renderNow().catch(reportRenderError);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => queueRepaginate()).catch(() => {});
-});
-/* Last-resort flush: a tab close, refresh or backgrounding can never cost a
-   keystroke, an undo step or the note library. */
-function flushEverything(){
-  commitPendingEdit(); persistHistory(); flushNotesSave();
-  const payload = JSON.stringify({ v: MIRROR_V, id: (curNote && curNote.id) || "", text: editor.value });
-  lsSet(LS_CONTENT, payload, false);
-}
-/* pagehide fires for a close, a reload and a bfcache freeze — including on iOS,
-   where beforeunload does not. Registering beforeunload as well only cost us the
-   back/forward cache, so it is gone. */
-window.addEventListener("pagehide", flushEverything);
-/* Two tabs used to fight silently: whichever one saved last won, and closing a
-   stale tab could overwrite newer work. Now the tab with nothing unsaved adopts
-   what the other one wrote, and a tab with unsaved edits is warned instead of
-   being clobbered without a word. */
-lastWrittenValue = editor.value;
-/* Two tabs must never overwrite each other's *notes*.
-   - A mirror write belongs to a note id: if it is not the note open here, it is
-     ignored. (It used to be a bare string, so tab A showed and then saved tab
-     B's different note over its own.)
-   - A library write is merged when this tab is clean (adopt) or dirty (fold the
-     other tab's notes in and keep typing), never written back blindly. */
-function onForeignMirror(newValue){
-  const parsed = (() => {
-    try { const o = JSON.parse(newValue); if (o && o.v === MIRROR_V && typeof o.text === "string") return o; } catch(_){}
-    return { id: "", text: newValue };
-  })();
-  if (parsed.id && curNote && parsed.id !== curNote.id) return;   // another note's text
-  if (parsed.text === editor.value || parsed.text === lastWrittenValue) return;
-  if (editor.value === lastWrittenValue){
-    editor.value = parsed.text;
-    committedBase = parsed.text;
-    lastWrittenValue = parsed.text;
-    queueRender();
-    try { toast("This note was updated in another tab."); } catch(_){}
-  } else {
-    try { toast("Another tab changed this note — your unsaved edits here will overwrite it."); } catch(_){}
-  }
-}
-function onForeignNotes(newValue){
-  const remote = parseNotesStore(newValue);
-  if (!remote) return;
-  lastNotesRaw = newValue;
-  const clean = editor.value === lastWrittenValue;
-  const mineId = curNote && curNote.id;
-  if (clean){
-    /* Nothing unsaved here, so take the other tab's library — but stay on the
-       note this tab is reading unless that note is gone. Jumping to a different
-       note just because another tab opened one is jarring, and it is how the
-       old code let one note's text land in another note's page. */
-    const remoteMine = mineId ? remote.notes.find(n => n.id === mineId) : null;
-    NOTES_STORE = remote;
-    pruneHistory(HIST_STORE, NOTES_STORE);
-    let msg = "";
-    if (remoteMine){
-      curNote = remoteMine;
-      NOTES_STORE.current = remoteMine.id;
-      if (remoteMine.content !== editor.value){
-        editor.value = remoteMine.content;
-        committedBase = remoteMine.content;
-        lastWrittenValue = remoteMine.content;
-        queueRender();
-        msg = "This note was updated in another tab.";
-      }
-    } else {
-      curNote = NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || NOTES_STORE.notes[0];
-      NOTES_STORE.current = curNote.id;
-      editor.value = curNote.content;
-      committedBase = curNote.content;
-      lastWrittenValue = curNote.content;
-      queueRender();
-      msg = "That note was deleted in another tab — showing \"" + curNote.title + "\".";
-    }
-    const titleEl = $("#note-title"); if (titleEl) titleEl.value = curNote.title;
-    writeMirror(curNote.content);
-    updateHistUI(); renderNotesList();
-    if (msg){ try { toast(msg); } catch(_){} }
-  } else {
-    // keep typing, but do not lose the other tab's notes
-    NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
-    curNote = NOTES_STORE.notes.find(n => n.id === (curNote && curNote.id)) || curNote;
-    renderNotesList();
-    try { toast("Another tab changed your notes — both sets kept."); } catch(_){}
-  }
-}
-window.addEventListener("storage", e => {
-  if (e.newValue === null) return;
-  /* Compared against this profile's keys, so a second tab signed into a
-     different account is (correctly) ignored instead of merging its notes in. */
-  if (e.key === nsKey(LS_CONTENT)) return onForeignMirror(e.newValue);
-  if (e.key === nsKey(LS_NOTES)) return onForeignNotes(e.newValue);
-  if (e.key === nsKey(LS_HISTORY)){
-    try {
-      const parsed = JSON.parse(e.newValue);
-      if (parsed && parsed.notes && typeof parsed.notes === "object" && editor.value !== lastWrittenValue){
-        HIST_STORE = loadHistoryStore(); updateHistUI();   // adopt theirs, no merge fight over undo steps
-      }
-    } catch(_){}
-  }
-});
-/* No connection is a normal state here: every asset is local and the service
-   worker keeps them. Say so plainly instead of letting people wonder whether
-   their work is still going anywhere. */
-function setNetState(){
-  const el = document.getElementById("net-state");
-  if (!el) return;
-  const offline = navigator.onLine === false;
-  el.hidden = !offline;
-  document.documentElement.classList.toggle("is-offline", offline);
-}
-window.addEventListener("online", () => {
-  setNetState();
-  try { toast("Back online."); } catch(_){}
-  /* Anything queued while offline goes now, and the cloud copy is re-read in
-     case another device wrote in the meantime. */
-  try { if (CLOUD_ON){
-    cloudPush().catch(() => {});
-    cloudPull().catch(() => {});            // pull also re-queues never-uploaded images
-  } } catch(_){}
-});
-window.addEventListener("offline", () => { setNetState(); try { toast("No connection — editing and Export still work."); } catch(_){} });
-try { setNetState(); } catch(_){}
-
-/* A back/forward cache restore brings the page back without re-reading storage. */
-window.addEventListener("pageshow", e => {
-  if (!e.persisted) return;
-  const disk = lsGet(LS_NOTES);
-  if (disk && disk !== lastNotesRaw) onForeignNotes(disk);
-  const mirror = readMirror();
-  if (mirror && !mirror.legacy && mirror.id === (curNote && curNote.id) && mirror.text !== editor.value && editor.value === lastWrittenValue){
-    editor.value = mirror.text; lastWrittenValue = mirror.text; committedBase = mirror.text; queueRender();
-  }
-});
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushEverything(); });
-
-/* ---------------- editor find bar (Ctrl/Cmd+F) ----------------
-   Read-only: it never touches editor.value or the document model. Hits are
-   painted in a metrics-matched overlay above the textarea, and every jump also
-   selects the hit in the field so Escape lands you on the found words. */
-(function editorFindBar(){
-  const bar = $("#editor-search");
-  const input = $("#editor-search-input");
-  const countEl = $("#editor-search-count");
-  const caseBtn = $("#editor-search-case");
-  const prevBtn = $("#editor-search-prev");
-  const nextBtn = $("#editor-search-next");
-  const closeBtn = $("#editor-search-close");
-  const findBtn = $("#btn-find");
-  const mirror = $("#editor-highlights");
-  if (!bar || !input || !countEl || !caseBtn || !prevBtn || !nextBtn || !closeBtn || !mirror) return;
-
-  const ResizeObserverCtor = typeof window.ResizeObserver === "function" ? window.ResizeObserver : null;
-  const MAX_MATCHES = 5000;   // total hits we count
-  const MAX_MARKS = 1200;     // hits we paint (keeps huge documents responsive)
-  let isOpen = false;
-  let matches = [];
-  let index = -1;
-  let caseSensitive = false;
-  let lastValue = null;
-  let inputTimer = null;
-  let docTimer = null;
-  let watchTimer = null;
-
-  function lineHeight(){
-    const lh = parseFloat(getComputedStyle(editor).lineHeight);
-    return isFinite(lh) && lh > 0 ? lh : 20;
-  }
-
-  /* keep the overlay box and its scroll position glued to the textarea */
-  function syncOverlay(){
-    mirror.style.width = editor.clientWidth + "px";
-    mirror.style.height = editor.clientHeight + "px";
-    mirror.scrollTop = editor.scrollTop;
-  }
-
-  /* Safety net: if this browser ever wraps the mirror differently from the
-     textarea, hide the marks rather than showing misplaced ones. Find and
-     navigation keep working either way. */
-  function verifyOverlay(){
-    let ok = true;
-    try {
-      if (editor.scrollHeight > editor.clientHeight + 2){
-        ok = Math.abs(mirror.scrollHeight - editor.scrollHeight) <= Math.max(40, lineHeight() * 2);
-      }
-    } catch(_) { ok = false; }
-    mirror.classList.toggle("off", !ok);
-  }
-
-  function collect(query){
-    const out = [];
-    if (!query) return out;
-    const raw = editor.value;
-    let hay = raw, needle = query;
-    if (!caseSensitive){
       const lowerHay = raw.toLowerCase(), lowerNeedle = query.toLowerCase();
       // only fold case when it does not shift offsets (rare characters can)
       if (lowerHay.length === raw.length && lowerNeedle.length === query.length){
@@ -1193,3 +725,674 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   setOpen(pref === "open" ? true : (pref === "closed" ? false : !narrow), false, false);
   scheduleBuild();
 })();
+
+/* =====================================================================================
+   Uni.note merge — Home page, folders and the Read view
+   -------------------------------------------------------------------------------------
+   Ported from github.com/tewodros-abebe-learns/Uni-note (React/Vite build) into this
+   zero-build single file. Uni.note semantics kept 1:1:
+     • themes light | dark | black ("Full Dark", OLED), default dark, legacy ids mapped
+     • five reading faces, ids persisted, stacks resolved, serif gets looser leading
+     • @@align:size@@ media directives: left|center|right × small|medium|large|full
+       = 35 / 65 / 85 / 100 % of the measure, stray @@ markers cleaned up
+     • Home: hero, search with "/" hint, Recent notes rows, Folders rows
+   Deliberate deviation: YouTube stays a link card here, never an iframe, so print/PDF
+   output keeps working. Folders live in this browser, scoped per signed-in account;
+   notes and images remain the cloud-synced data.
+   ===================================================================================== */
+const HOME_KEY = "cs-studio:home:v1";
+const READ_KEY = "cs-studio:readprefs:v1";
+try { ACCOUNT_SCOPED.add(HOME_KEY); } catch(_){}
+
+const READ_THEMES = [
+  { id:"light", name:"Light",     sub:"Warm paper" },
+  { id:"dark",  name:"Dark",      sub:"Default" },
+  { id:"black", name:"Full Dark", sub:"OLED black" }
+];
+const READ_FONTS = {
+  "google":         { name:"Google Sans",     sub:"Clean UI sans",   varName:"--rf-google",  serif:false, sample:"Aa" },
+  "source-serif":   { name:"Source Serif",    sub:"Study serif",     varName:"--rf-serif",   serif:true,  sample:"Aa" },
+  "lora":            { name:"Lora",            sub:"Calligraphic",    varName:"--rf-lora",    serif:true,  sample:"Aa" },
+  "lexend":          { name:"Lexend",          sub:"Reading ease",    varName:"--rf-lexend",  serif:false, sample:"Aa" },
+  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Code & notes",    varName:"--rf-mono",    serif:false, sample:"Aa" }
+};
+const READ_FONT_ORDER = ["google","source-serif","lora","lexend","jetbrains-mono"];
+const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720 };
+
+function normalizeReadTheme(t){
+  const legacy = { paper:"light", sepia:"light", alabaster:"light", sunset:"light",
+                   midnight:"dark", royal:"dark", forest:"dark", nord:"dark", obsidian:"black" };
+  const s = String(t == null ? "" : t).trim().toLowerCase();
+  if (READ_THEMES.some(x => x.id === s)) return s;
+  return legacy[s] || READ_DEFAULTS.theme;
+}
+function normalizeReadFont(id){
+  const legacy = { merriweather:"source-serif", serif:"source-serif", comic:"lexend", sans:"google",
+                   "product-sans":"google", mono:"jetbrains-mono", georgia:"source-serif", jakarta:"lexend" };
+  const s = String(id == null ? "" : id).trim().toLowerCase();
+  if (READ_FONTS[s]) return s;
+  return READ_FONTS[legacy[s]] ? legacy[s] : READ_DEFAULTS.font;
+}
+function normalizeReadPrefs(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const num = (v, min, max, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : dflt; };
+  return {
+    theme:  normalizeReadTheme(src.theme),
+    font:   normalizeReadFont(src.font),
+    size:   num(src.size, 14, 34, READ_DEFAULTS.size),
+    weight: Math.round(num(src.weight, 300, 700, READ_DEFAULTS.weight) / 50) * 50,
+    width:  num(src.width, 460, 1040, READ_DEFAULTS.width)
+  };
+}
+let READ_PREFS = normalizeReadPrefs(null);
+try { READ_PREFS = normalizeReadPrefs(JSON.parse(lsGet(READ_KEY) || "null")); } catch(_){}
+function saveReadPrefs(patch){
+  READ_PREFS = normalizeReadPrefs({ ...READ_PREFS, ...(patch || {}) });
+  try { lsSet(READ_KEY, JSON.stringify(READ_PREFS)); } catch(_){}
+  applyReadPrefs();
+}
+
+/* ---------- folders (this device, per signed-in account) ---------- */
+let _homeCache = null, _homeCacheKey = null;
+function normalizeHome(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const list = Array.isArray(src.folders) ? src.folders : [];
+  const folders = [];
+  list.forEach((f, i) => {
+    if (!f || typeof f !== "object") return;
+    const id = String(f.id || "").slice(0, 64);
+    if (!id || folders.some(x => x.id === id)) return;
+    if (folders.length >= 200) return;
+    const nm = String(f.name == null ? "" : f.name).trim().slice(0, 80);
+    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i });
+  });
+  folders.sort((a, b) => a.order - b.order);
+  const folderOf = {};
+  const map = (src.folderOf && typeof src.folderOf === "object" && !Array.isArray(src.folderOf)) ? src.folderOf : {};
+  Object.keys(map).forEach(k => {
+    const v = String(map[k] || "");
+    if (v && folders.some(f => f.id === v)) folderOf[String(k).slice(0, 64)] = v;
+  });
+  return { v:1, folders, folderOf };
+}
+function homeState(){
+  let k = HOME_KEY;
+  try { k = nsKey(HOME_KEY); } catch(_){}
+  if (_homeCache && _homeCacheKey === k) return _homeCache;
+  let parsed = null;
+  try { parsed = JSON.parse(lsGet(HOME_KEY) || "null"); } catch(_){ parsed = null; }
+  _homeCache = normalizeHome(parsed);
+  _homeCacheKey = k;
+  return _homeCache;
+}
+function saveHome(patch){
+  const st = normalizeHome({ ...homeState(), ...(patch || {}) });
+  _homeCache = st;
+  try { lsSet(HOME_KEY, JSON.stringify(st)); } catch(_){}
+  return st;
+}
+function folderName(fid){
+  if (!fid) return "";
+  const f = homeState().folders.find(x => x.id === fid);
+  return f ? f.name : "";
+}
+function createFolder(name){
+  const nm = String(name || "").trim().slice(0, 80) || "Untitled folder";
+  const st = homeState();
+  const id = uid("fld");
+  const order = st.folders.length ? Math.max(...st.folders.map(f => f.order)) + 1 : 0;
+  saveHome({ folders: st.folders.concat([{ id, name: nm, order }]) });
+  return id;
+}
+function renameFolder(fid, name){
+  const nm = String(name || "").trim().slice(0, 80);
+  if (!nm) return false;
+  saveHome({ folders: homeState().folders.map(f => f.id === fid ? { ...f, name: nm } : f) });
+  return true;
+}
+function deleteFolder(fid){
+  const st = homeState();
+  const folderOf = { ...st.folderOf };
+  Object.keys(folderOf).forEach(k => { if (folderOf[k] === fid) delete folderOf[k]; });
+  saveHome({ folders: st.folders.filter(f => f.id !== fid), folderOf });
+}
+function noteFolder(fid){ return fid ? homeState().folderOf[fid] || "" : ""; }
+function setNoteFolder(noteId, fid){
+  const folderOf = { ...homeState().folderOf };
+  if (fid) folderOf[noteId] = fid; else delete folderOf[noteId];
+  saveHome({ folderOf });
+}
+
+/* ---------- small helpers ---------- */
+function escHtml(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+    ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+function noteWords(n){
+  const t = String((n && n.content) || "").replace(/[#>*_`~\-\[\]()!]/g, " ");
+  const w = t.split(/\s+/).filter(Boolean);
+  return w.length;
+}
+function fmtWhen(ts){
+  const d = new Date(Number(ts) || Date.now());
+  if (!Number.isFinite(d.getTime())) return "";
+  const diff = Date.now() - d.getTime();
+  if (diff < 60000) return "just now";
+  if (diff < 3600000) return Math.max(1, Math.round(diff / 60000)) + " min ago";
+  if (diff < 86400000) return Math.round(diff / 3600000) + " h ago";
+  if (diff < 604800000) return Math.round(diff / 86400000) + " d ago";
+  return d.toLocaleDateString(undefined, { month:"short", day:"numeric", year:"numeric" });
+}
+function homeConfirm(msg){
+  /* reuse the app's own confirm dialog when it exposes one, else fall back */
+  try {
+    const fn = ["askConfirm","askUser","ask","showConfirm","confirmDialog"]
+      .map(n => (typeof window[n] === "function" ? window[n] : null)).find(Boolean);
+    if (fn) return Promise.resolve(fn(msg));
+  } catch(_){}
+  let ok = false;
+  try { ok = window.confirm(msg); } catch(_){ ok = false; }
+  return Promise.resolve(ok);
+}
+/* Call one of the desk's own functions by name. Deliberately NOT arity-aware:
+   trimming arguments to fn.length silently drops the note id from switchToNote()
+   whenever the function is wrapped, and then the app switches to (or creates) the
+   wrong note. Pass every argument and let the callee ignore what it does not use. */
+function uniCall(name, ...args){
+  try {
+    const fn = window[name];
+    if (typeof fn === "function"){ fn.apply(null, args); return true; }
+  } catch(_){}
+  return false;
+}
+
+/* ---------- Home ---------- */
+let homeQuery = "";
+let homeFolderFilter = "";
+
+function homeNotes(){
+  const list = (NOTES_STORE && Array.isArray(NOTES_STORE.notes)) ? NOTES_STORE.notes.slice() : [];
+  return list.sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+}
+function homeMatches(n, q){
+  if (!q) return true;
+  const hay = (String(n.title || "") + " " + String(n.content || "")).toLowerCase();
+  return hay.indexOf(q) !== -1;
+}
+function highlight(text, q){
+  const safe = escHtml(text);
+  if (!q) return safe;
+  const i = String(text).toLowerCase().indexOf(q);
+  if (i === -1) return safe;
+  return escHtml(String(text).slice(0, i)) + "<mark class=\"hl\">" +
+         escHtml(String(text).slice(i, i + q.length)) + "</mark>" +
+         escHtml(String(text).slice(i + q.length));
+}
+function rowHtml(opts){
+  const acts = (opts.actions || []).map(a =>
+    `<button class="btn small ghost" type="button" data-act="${escHtml(a.act)}" data-id="${escHtml(opts.id)}" title="${escHtml(a.title || a.label)}">` +
+    `<span class="btn-label">${escHtml(a.label)}</span></button>`).join("");
+  return `<div class="row" data-row="${escHtml(opts.id)}">
+    <span class="row-ico" aria-hidden="true">${opts.icon || ""}</span>
+    <span class="row-main" data-act="${escHtml(opts.openAct)}" data-id="${escHtml(opts.id)}" role="button" tabindex="0">
+      <span class="row-title">${opts.title}</span>
+      <span class="row-meta">${opts.meta}</span>
+    </span>
+    <span class="row-acts">${acts}
+      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete" title="Delete">
+        <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>` : ""}
+    </span>
+  </div>`;
+}
+const ICO_NOTE = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg>';
+const ICO_FOLDER = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+
+function renderHome(){
+  const recent = $("#home-recent"), folders = $("#home-folders");
+  if (!recent || !folders) return;
+  const q = homeQuery.trim().toLowerCase();
+  const st = homeState();
+  const all = homeNotes();
+
+  /* recent notes, optionally narrowed to one folder */
+  let notes = all.filter(n => homeMatches(n, q));
+  if (homeFolderFilter) notes = notes.filter(n => noteFolder(n.id) === homeFolderFilter);
+  const label = $("#home-recent-label");
+  if (label){
+    label.innerHTML = homeFolderFilter
+      ? `Notes in <span class="chip">${escHtml(folderName(homeFolderFilter) || "folder")}<button type="button" data-act="clear-folder" aria-label="Show all notes">✕</button></span>`
+      : "Recent notes";
+  }
+  if (!notes.length){
+    recent.innerHTML = `<div class="home-empty">${
+      all.length ? "Nothing matches that search yet." :
+      "No notes yet — <strong>New note</strong> above, or open the editor and start writing. Notes sync to your cloud account as soon as you sign in."
+    }</div>`;
+  } else {
+    recent.innerHTML = notes.slice(0, 30).map(n => {
+      const w = noteWords(n), fld = folderName(noteFolder(n.id));
+      const meta = [fmtWhen(n.updated), w + (w === 1 ? " word" : " words")].concat(fld ? [fld] : []).join(" · ");
+      return rowHtml({
+        id: n.id, icon: ICO_NOTE, openAct: "open-note", deleteAct: "del-note", deletable: true,
+        title: highlight(String(n.title || "Untitled note").slice(0, 90), q),
+        meta: escHtml(meta),
+        actions: [{ act:"open-note", label:"Open" }, { act:"read-note", label:"Read" }]
+      });
+    }).join("");
+  }
+
+  /* folders */
+  const shownFolders = st.folders.filter(f => !q || f.name.toLowerCase().indexOf(q) !== -1);
+  if (!shownFolders.length){
+    folders.innerHTML = `<div class="home-empty">${
+      st.folders.length ? "No folder matches that search." :
+      "No folders yet. Use <strong>New folder</strong> to group notes — a folder keeps its notes together on this device."
+    }</div>`;
+  } else {
+    folders.innerHTML = shownFolders.map(f => {
+      const count = all.filter(n => noteFolder(n.id) === f.id).length;
+      return rowHtml({
+        id: f.id, icon: ICO_FOLDER, openAct: "open-folder", deleteAct: "del-folder", deletable: true,
+        title: highlight(f.name, q),
+        meta: escHtml(count + (count === 1 ? " note" : " notes")),
+        actions: [{ act:"open-folder", label:"Open" }, { act:"rename-folder", label:"Rename" }]
+      });
+    }).join("");
+  }
+}
+function showHome(){
+  const v = $("#view-home");
+  if (!v) return;
+  renderHome();
+  v.hidden = false;
+  document.documentElement.classList.add("on-home");
+  try { lsSet("cs-studio:homeview:v1", "home"); } catch(_){}
+}
+function showEditor(){
+  const v = $("#view-home");
+  if (v) v.hidden = true;
+  document.documentElement.classList.remove("on-home");
+  try { lsSet("cs-studio:homeview:v1", "editor"); } catch(_){}
+}
+function homeIsOpen(){
+  const v = $("#view-home");
+  return !!(v && !v.hidden);
+}
+function openNoteFromHome(id){
+  const n = homeNotes().find(x => x.id === id);
+  if (!n) return false;
+  showEditor();
+  uniCall("switchToNote", id);
+  uniCall("renderNotesList");
+  return true;
+}
+function newNoteFromHome(){
+  showEditor();
+  uniCall("createNote");
+  homeFolderFilter && curNote && setNoteFolder(curNote.id, homeFolderFilter);
+  renderHome();
+}
+
+/* ---------- Read view ---------- */
+function readMarkdownToNode(md){
+  const errs = [];
+  let out = null;
+  try { out = renderMarkdown(md, errs); } catch(_){ out = null; }
+  if (out && typeof out === "object" && out.nodeType) return out;
+  const holder = document.createElement("div");
+  holder.innerHTML = String(out == null ? "" : out);
+  return holder;
+}
+/* @@align:size@@ — attach the directive to the nearest media element and clean the marker */
+function findMediaForTextNode(tn){
+  const sel = "img, .yt-card, [data-yt], a[href*='youtube.com'], a[href*='youtu.be']";
+  let node = tn.parentElement;
+  for (let guard = 0; node && node.id !== "read-page" && guard < 8; guard++, node = node.parentElement){
+    const kids = Array.from(node.children);
+    const idx = kids.indexOf(tn.parentElement);
+    for (let i = (idx === -1 ? kids.length - 1 : idx - 1); i >= 0; i--){
+      if (kids[i].matches && kids[i].matches(sel)) return kids[i];
+      const hit = kids[i].querySelector && kids[i].querySelector(sel);
+      if (hit) return hit;
+    }
+    if (node.matches && node.matches(sel)) return node;
+    const own = node.querySelector && node.querySelector(sel);
+    if (own) return own;
+  }
+  return null;
+}
+function wrapMedia(el, align, size){
+  if (!el || !el.parentElement) return;
+  let box = el.closest ? el.closest(".md-media") : null;
+  if (!box){
+    const block = el.parentElement;
+    const only = block && block.children.length === 1 && !String(block.textContent || "").trim();
+    if (only && block.tagName !== "LI" && block.tagName !== "TD"){
+      box = block;
+    } else {
+      box = document.createElement("span");
+      el.parentElement.insertBefore(box, el);
+      box.appendChild(el);
+    }
+  }
+  box.classList.add("md-media");
+  if (align) box.setAttribute("data-align", align);
+  if (size) box.setAttribute("data-size", size);
+}
+function applyMediaDirectives(root){
+  if (!root) return 0;
+  const hits = [];
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let tn;
+    while ((tn = walker.nextNode())){
+      if (tn.nodeValue && tn.nodeValue.indexOf("@@") !== -1) hits.push(tn);
+    }
+  } catch(_){ /* no TreeWalker: markers simply stay inert text */ }
+  let applied = 0;
+  hits.forEach(tn => {
+    const re = /@@\s*([a-zA-Z]*)\s*(?::\s*([a-zA-Z]*)\s*)?@@/g;
+    const text = tn.nodeValue;
+    let m, align = "", size = "";
+    while ((m = re.exec(text))){
+      const a = String(m[1] || "").toLowerCase(), b = String(m[2] || "").toLowerCase();
+      if (/^(left|center|right)$/.test(a)) align = a;
+      if (/^(small|medium|large|full)$/.test(b)) size = b;
+      else if (/^(small|medium|large|full)$/.test(a)) size = a;
+    }
+    tn.nodeValue = text.replace(/@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/g, "");
+    if (!align && !size) return;
+    const target = findMediaForTextNode(tn);
+    if (target){ wrapMedia(target, align, size); applied++; }
+  });
+  root.querySelectorAll("p, div").forEach(p => {
+    if (p.classList.contains("md-media")) return;
+    if (!String(p.textContent || "").trim() && !p.querySelector("img,svg,iframe,video,a")) p.remove();
+  });
+  return applied;
+}
+function renderRead(){
+  const page = $("#read-page"), titleEl = $("#read-title");
+  if (!page) return;
+  const n = curNote;
+  if (titleEl) titleEl.textContent = (n && n.title) ? String(n.title) : "Reading";
+  page.innerHTML = "";
+  if (!n){
+    page.innerHTML = '<div class="read-empty">No note is open.<br>Go back and pick a note first.</div>';
+    return;
+  }
+  const src = readMarkdownToNode(String(n.content || ""));
+  while (src.firstChild) page.appendChild(src.firstChild);
+  /* identical treatment to the preview: YouTube link cards, math, cleanup */
+  try { postProcess(page); } catch(_){}
+  applyMediaDirectives(page);
+  applyReadPrefs();
+  const sc = $("#read-scroll");
+  if (sc) sc.scrollTop = 0;
+}
+function applyReadPrefs(){
+  const v = $("#view-read");
+  if (!v) return;
+  const def = READ_FONTS[READ_PREFS.font] || READ_FONTS[READ_DEFAULTS.font];
+  v.dataset.rdtheme = READ_PREFS.theme;
+  v.style.setProperty("--rd-font", "var(" + def.varName + ")");
+  v.style.setProperty("--rd-size", READ_PREFS.size + "px");
+  v.style.setProperty("--rd-weight", String(READ_PREFS.weight));
+  v.style.setProperty("--rd-w", READ_PREFS.width + "px");
+  const page = $("#read-page");
+  if (page) page.classList.toggle("serif", !!def.serif);
+
+  const themes = $("#pf-themes");
+  if (themes && !themes.childElementCount){
+    themes.innerHTML = READ_THEMES.map(t =>
+      `<button class="pf-card" type="button" role="radio" data-theme-id="${t.id}" aria-checked="false">
+        <span class="pf-swatch t-${t.id}" aria-hidden="true">Aa</span>
+        <span class="pf-name">${escHtml(t.name)}</span><span class="pf-sub">${escHtml(t.sub)}</span>
+      </button>`).join("");
+  }
+  const fonts = $("#pf-fonts");
+  if (fonts && !fonts.childElementCount){
+    fonts.innerHTML = READ_FONT_ORDER.map(id => {
+      const f = READ_FONTS[id];
+      return `<button class="pf-card" type="button" role="radio" data-font-id="${id}" aria-checked="false">
+        <span class="pf-swatch" style="font-family:var(${f.varName})" aria-hidden="true">${escHtml(f.sample)}</span>
+        <span class="pf-name" style="font-family:var(${f.varName})">${escHtml(f.name)}</span>
+        <span class="pf-sub">${escHtml(f.sub)}</span>
+      </button>`;
+    }).join("");
+  }
+  if (themes) themes.querySelectorAll("[data-theme-id]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.themeId === READ_PREFS.theme ? "true" : "false"));
+  if (fonts) fonts.querySelectorAll("[data-font-id]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.fontId === READ_PREFS.font ? "true" : "false"));
+  [["pf-size","size","px"],["pf-weight","weight",""],["pf-width","width","px"]].forEach(([id, key, unit]) => {
+    const input = $("#" + id), out = $("#" + id + "-val");
+    if (input && document.activeElement !== input) input.value = READ_PREFS[key];
+    if (out) out.textContent = READ_PREFS[key] + unit;
+  });
+}
+function openRead(){
+  const v = $("#view-read");
+  if (!v) return;
+  if (!curNote){ try { toast("Open a note first"); } catch(_){} return; }
+  v.hidden = false;
+  applyReadPrefs();
+  renderRead();
+  document.documentElement.classList.add("on-read");
+  try { $("#btn-read-prefs").focus(); } catch(_){}
+}
+function closeRead(){
+  const v = $("#view-read");
+  if (v) v.hidden = true;
+  const p = $("#read-prefs");
+  if (p){ p.hidden = true; }
+  const t = $("#btn-read-prefs");
+  if (t) t.setAttribute("aria-expanded", "false");
+  document.documentElement.classList.remove("on-read");
+}
+function readIsOpen(){
+  const v = $("#view-read");
+  return !!(v && !v.hidden);
+}
+
+/* ---------- folder dialog ---------- */
+let folderDlgMode = "create", folderDlgId = "";
+function openFolderDlg(mode, id){
+  const dlg = $("#folderdlg");
+  if (!dlg) return;
+  folderDlgMode = mode; folderDlgId = id || "";
+  const title = $("#folderdlg-title"), msg = $("#folderdlg-msg"),
+        input = $("#folder-name"), ok = $("#folder-ok");
+  if (mode === "rename"){
+    if (title) title.textContent = "Rename folder";
+    if (msg) msg.textContent = "The notes inside stay where they are.";
+    if (input) input.value = folderName(id) || "";
+    if (ok) ok.textContent = "Save";
+  } else {
+    if (title) title.textContent = "New folder";
+    if (msg) msg.textContent = "Folders group your notes on this device. Notes and images still sync to your cloud account.";
+    if (input) input.value = "";
+    if (ok) ok.textContent = "Create";
+  }
+  try { dlg.showModal(); } catch(_){ try { dlg.setAttribute("open",""); } catch(__){} }
+  if (input) setTimeout(() => { try { input.focus(); input.select(); } catch(_){} }, 30);
+}
+
+/* ---------- wiring ---------- */
+function initUniMerge(){
+  const readBtn = $("#btn-read");
+  if (readBtn && !readBtn.dataset.wired){
+    readBtn.dataset.wired = "1";
+    readBtn.addEventListener("click", () => openRead());
+  }
+  const backBtn = $("#btn-read-back"), closeBtn = $("#btn-read-close"), editBtn = $("#btn-read-edit");
+  if (backBtn && !backBtn.dataset.wired){ backBtn.dataset.wired = "1"; backBtn.addEventListener("click", () => closeRead()); }
+  if (closeBtn && !closeBtn.dataset.wired){ closeBtn.dataset.wired = "1"; closeBtn.addEventListener("click", () => closeRead()); }
+  if (editBtn && !editBtn.dataset.wired){
+    editBtn.dataset.wired = "1";
+    editBtn.addEventListener("click", () => { closeRead(); showEditor(); });
+  }
+  const prefsBtn = $("#btn-read-prefs"), prefs = $("#read-prefs");
+  if (prefsBtn && !prefsBtn.dataset.wired){
+    prefsBtn.dataset.wired = "1";
+    prefsBtn.addEventListener("click", () => {
+      if (!prefs) return;
+      prefs.hidden = !prefs.hidden;
+      prefsBtn.setAttribute("aria-expanded", prefs.hidden ? "false" : "true");
+      if (!prefs.hidden) applyReadPrefs();
+    });
+  }
+  const themes = $("#pf-themes"), fonts = $("#pf-fonts");
+  if (themes && !themes.dataset.wired){
+    themes.dataset.wired = "1";
+    themes.addEventListener("click", e => {
+      const b = e.target.closest("[data-theme-id]");
+      if (b) saveReadPrefs({ theme: b.dataset.themeId });
+    });
+  }
+  if (fonts && !fonts.dataset.wired){
+    fonts.dataset.wired = "1";
+    fonts.addEventListener("click", e => {
+      const b = e.target.closest("[data-font-id]");
+      if (b) saveReadPrefs({ font: b.dataset.fontId });
+    });
+  }
+  [["pf-size","size"],["pf-weight","weight"],["pf-width","width"]].forEach(([id, key]) => {
+    const input = $("#" + id);
+    if (!input || input.dataset.wired) return;
+    input.dataset.wired = "1";
+    input.addEventListener("input", () => {
+      const patch = {}; patch[key] = Number(input.value);
+      saveReadPrefs(patch);
+    });
+  });
+
+  /* home */
+  const homeBtn = $("#btn-home");
+  if (homeBtn && !homeBtn.dataset.wired){ homeBtn.dataset.wired = "1"; homeBtn.addEventListener("click", () => showHome()); }
+  const enter = $("#btn-home-enter");
+  if (enter && !enter.dataset.wired){ enter.dataset.wired = "1"; enter.addEventListener("click", () => showEditor()); }
+  const cloudJump = $("#btn-home-cloud");
+  if (cloudJump && !cloudJump.dataset.wired){
+    cloudJump.dataset.wired = "1";
+    cloudJump.addEventListener("click", () => { const b = $("#btn-cloud"); if (b) b.click(); });
+  }
+  const newNote = $("#btn-home-newnote");
+  if (newNote && !newNote.dataset.wired){ newNote.dataset.wired = "1"; newNote.addEventListener("click", () => newNoteFromHome()); }
+  const newFolder = $("#btn-home-newfolder");
+  if (newFolder && !newFolder.dataset.wired){
+    newFolder.dataset.wired = "1";
+    newFolder.addEventListener("click", () => openFolderDlg("create", ""));
+  }
+  const search = $("#home-search");
+  if (search && !search.dataset.wired){
+    search.dataset.wired = "1";
+    search.addEventListener("input", () => { homeQuery = search.value || ""; renderHome(); });
+  }
+  const clickables = [["home-recent", 1], ["home-folders", 1], ["home-recent-label", 1]];
+  clickables.forEach(([id]) => {
+    const box = $("#" + id);
+    if (!box || box.dataset.wired) return;
+    box.dataset.wired = "1";
+    const run = act => {
+      const el = act.target.closest("[data-act]");
+      if (!el) return;
+      const a = el.dataset.act, idv = el.dataset.id;
+      if (a === "open-note"){ openNoteFromHome(idv); }
+      else if (a === "read-note"){ if (openNoteFromHome(idv)) openRead(); }
+      else if (a === "del-note"){
+        const n = homeNotes().find(x => x.id === idv);
+        homeConfirm('Delete "' + ((n && n.title) || "this note") + '"? This cannot be undone.').then(ok => {
+          if (!ok) return;
+          setNoteFolder(idv, "");
+          uniCall("deleteNote", idv);          // deleteNote(id) splices, re-selects and tombstones
+          renderHome();
+          uniCall("renderNotesList");
+        });
+      }
+      else if (a === "open-folder"){ homeFolderFilter = idv; homeQuery = ""; if (search) search.value = ""; renderHome(); }
+      else if (a === "clear-folder"){ homeFolderFilter = ""; renderHome(); }
+      else if (a === "rename-folder"){ openFolderDlg("rename", idv); }
+      else if (a === "del-folder"){
+        homeConfirm('Delete the folder "' + (folderName(idv) || "") + '"? Its notes are kept.').then(ok => {
+          if (!ok) return;
+          deleteFolder(idv);
+          if (homeFolderFilter === idv) homeFolderFilter = "";
+          renderHome();
+        });
+      }
+    };
+    box.addEventListener("click", run);
+    box.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const el = e.target.closest && e.target.closest("[data-act]");
+      if (!el) return;
+      e.preventDefault(); el.click();
+    });
+  });
+
+  const form = $("#folder-form");
+  if (form && !form.dataset.wired){
+    form.dataset.wired = "1";
+    form.addEventListener("submit", e => {
+      const btn = e.submitter || document.activeElement;
+      const val = btn && btn.value ? btn.value : "cancel";
+      if (val !== "ok") return;
+      const name = ($("#folder-name") || {}).value || "";
+      if (!String(name).trim()){ try { toast("Give the folder a name"); } catch(_){} return; }
+      if (folderDlgMode === "rename"){
+        renameFolder(folderDlgId, name);
+        try { toast("Folder renamed"); } catch(_){}
+      } else {
+        createFolder(name);
+        try { toast("Folder created"); } catch(_){}
+      }
+      renderHome();
+    });
+  }
+
+  /* keyboard: "/" focuses search on home, Escape leaves the reading view */
+  if (!document.documentElement.dataset.uniKeys){
+    document.documentElement.dataset.uniKeys = "1";
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && readIsOpen()){ closeRead(); return; }
+      const tag = (e.target && e.target.tagName || "").toLowerCase();
+      const typing = tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable);
+      if (e.key === "/" && !typing && homeIsOpen()){
+        const s = $("#home-search");
+        if (s){ e.preventDefault(); s.focus(); }
+      }
+    });
+  }
+
+  /* keep the reading view honest when the note list changes underneath it */
+  if (typeof MutationObserver === "function"){
+    try {
+      new MutationObserver(() => { if (homeIsOpen()) renderHome(); })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ["data-profile"] });
+    } catch(_){}
+  }
+
+  applyReadPrefs();
+  /* Uni.note lands on Home; honour a deep link (#editor) for people who want the desk */
+  const hash = String(location.hash || "").toLowerCase();
+  let prefView = "";
+  try { prefView = lsGet("cs-studio:homeview:v1") || ""; } catch(_){}
+  if (hash === "#editor") showEditor();
+  else if (hash === "#home") showHome();
+  else showHome();
+}
+
+/* Re-render Home after the notes library changes (create/delete/switch/cloud pull). */
+function uniRefresh(){
+  try { if (homeIsOpen()) renderHome(); if (readIsOpen()) renderRead(); } catch(_){}
+}
+try {
+  if (typeof MutationObserver === "function"){
+    const notesList = $("#notes-list");
+    if (notesList) new MutationObserver(() => uniRefresh()).observe(notesList, { childList: true });
+  }
+} catch(_){}
+
+initUniMerge();

@@ -11,7 +11,7 @@
  *     makes vendor/ and the fonts instant on later visits.
  * Bump VERSION when the shell changes shape; old caches are dropped on activate.
  */
-const VERSION = "3";   // v3 adds the Supabase client to the shell
+const VERSION = "4";   // v4 adds the Uni.note reading faces (Home + Read merge)
 const CACHE = "gnote-shell-v" + VERSION;
 const CORE = [
   "./",
@@ -62,6 +62,22 @@ const FONTS = [
   "./vendor/fonts/GoogleSans-700-normal.woff2",
   "./vendor/fonts/GoogleSans-400-italic.woff2",
   "./vendor/fonts/GoogleSans-700-italic.woff2",
+  /* Uni.note reading faces — Lora, Source Serif, Lexend, JetBrains Mono */
+  "./vendor/fonts/JetBrainsMono-Bold.woff2",
+  "./vendor/fonts/JetBrainsMono-Medium.woff2",
+  "./vendor/fonts/JetBrainsMono-Regular.woff2",
+  "./vendor/fonts/Lexend-Medium.woff2",
+  "./vendor/fonts/Lexend-Regular.woff2",
+  "./vendor/fonts/Lexend-SemiBold.woff2",
+  "./vendor/fonts/Lora-Bold.woff2",
+  "./vendor/fonts/Lora-Italic.woff2",
+  "./vendor/fonts/Lora-Medium.woff2",
+  "./vendor/fonts/Lora-Regular.woff2",
+  "./vendor/fonts/Lora-SemiBold.woff2",
+  "./vendor/fonts/SourceSerif-Bold.woff2",
+  "./vendor/fonts/SourceSerif-Italic.woff2",
+  "./vendor/fonts/SourceSerif-Regular.woff2",
+  "./vendor/fonts/SourceSerif-SemiBold.woff2",
 ];
 const NAV_TIMEOUT = 3500;      // slow network still gets a cached shell quickly
 

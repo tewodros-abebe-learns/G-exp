@@ -8,7 +8,7 @@ so the match is real: the exported PDF embeds the same LiberationSerif + KaTeX f
 
 ## Use it
 
-- **Live:** **https://g-note-cloud.vercel.app** — works with no account at all, and nothing you paste leaves your browser unless you sign in and ask it to. (The original, cloud-free edition still lives at https://g-note-beta.vercel.app.)
+- **Live:** **https://mi-note-taking.vercel.app** (same app, also served at https://g-note-cloud.vercel.app) — works with no account at all, and nothing you paste leaves your browser unless you sign in and ask it to. (The original, cloud-free edition still lives at https://g-note-beta.vercel.app.)
 - **Offline / anywhere:** unzip `g-note.zip`, keep `index.html` and `vendor/` together, and open `index.html` in Chrome/Edge (or serve the folder with any static server, e.g. `python3 -m http.server`). All libraries and fonts are vendored — no internet needed.
 
 The two versions run the *identical* app code. The folder version (`index.html` + `vendor/`) is fully self-contained; the deployed version loads the same pinned library versions and metric-identical fonts from CDN (see *Deployment* below).
@@ -23,6 +23,35 @@ Everything is stored **in your browser** (synchronous `localStorage`, plus Index
 - **Images without the base64 wall:** pasted/dropped/inserted images are stored in the browser and appear in the editor as a short `![name](gnote-img:…)` tag — easy to move or delete like any line. The preview and the exported PDF still show the full image (tags are expanded right before rendering). **Save .md** writes a fully self-contained file with the image data inlined; importing such a file migrates its blobs back into tags.
 - **Dark mode:** the moon button themes the interface (persisted per browser). The sheet and the PDF always keep exactly the colours you designed — dark mode never leaks into print.
 - Corrupt/foreign storage values are normalised or ignored safely; if storage is full or blocked you get one clear toast and **Save .md** still works.
+
+## Home & Read — the Uni.note merge
+
+Two things came over from [Uni.note](https://github.com/tewodros-abebe-learns/Uni-note) and were rebuilt
+inside this app's zero-build, Supabase-backed architecture — no React, no second backend, no build step:
+
+- **A Home page.** The app now lands on Home: a hero card, a search box (press `/` to jump into it),
+  **Recent notes** rows and **Folders** rows. Open a note, open it straight into Read, rename or delete it,
+  or create a folder and filter the list to it. *Open editor* (or the home icon in the top bar, or `#editor`
+  in the URL) drops you at the desk.
+- **A Read button, immediately left of Share.** It opens the note as a distraction-free page with its own
+  **Preferences**: three themes (Light, Dark, and Full Dark for OLED screens), five reading faces
+  (Google Sans, Source Serif, Lora, Lexend, JetBrains Mono — all bundled, so they work offline), and
+  Font size / Weight / Measure sliders. Serif faces get looser leading, exactly as Uni.note does.
+  Preferences are remembered on the device and apply to every note.
+- **`@@align:size@@` media directives.** Put `@@center:large@@` after an image or a YouTube link and the
+  reading view honours it: `left|center|right` and `small|medium|large|full` = 35 / 65 / 85 / 100 % of the
+  measure. Unrecognised markers are cleaned out of the text instead of being shown.
+
+Two deliberate differences, both to protect what already worked:
+
+1. **YouTube stays a link card, never an iframe.** Uni.note embeds players; this app has to render the same
+   content to PDF for Export and Share, and an iframe cannot survive that. A gate asserts no `<iframe>` can
+   appear in the reading view.
+2. **Folders live in the browser, per signed-in account.** Notes and images remain the cloud-synced data;
+   folder grouping is device metadata, namespaced by account so switching accounts never mixes them.
+
+Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**49 checks**), which runs next to the two
+existing suites — all three must end `CLEAN` before a deploy.
 
 ## Cloud sync (optional) — **Cloud** button, top bar
 
@@ -103,7 +132,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
 2. Run the two no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks) and `node test_cloud_local.mjs` (58 checks). Both must end `CLEAN`.
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks) and `node test_unimerge_jsdom.mjs` (49 checks). All three must end `CLEAN`.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync these notes to your other devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
@@ -139,7 +168,12 @@ Two origin-related notes:
 - `tools/tests/` — Playwright suites: `test_final_audit_a.py` (multi-page, multi-image, feature-collision, hostile-content), `test_final_audit_b.py` (preference matrix, import/export edges, per-note isolation, responsive 320→1500px, storage-blocked boot), plus the persistence/undo/notes/dark/images, flow-modes/UI, new-features, and deploy-build regressions. Serve the folder over `python3 -m http.server 8000` (deploy on `:8010`) and run them from `tools/tests/`.
   Two suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
   - `test_features_jsdom.mjs` — **48 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify, the multi-tab merge rules, settings, flush, and that a pasted **YouTube URL becomes a safe link** (never an iframe).
-  - `test_cloud_local.mjs` — **58 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
+  - `test_unimerge_jsdom.mjs` — **49 checks** on the Uni.note merge: Read sits left of Share, the reading
+    preferences (themes, five faces, size/weight/measure) apply and persist, legacy theme and font ids map,
+    every `@@align:size@@` combination lands on the right element with the right width and no marker survives,
+    **no iframe ever reaches the reading view**, Home renders/searches/opens/deletes, folders create, rename,
+    filter and delete without losing notes, and folder state is account-scoped.
+  - `test_cloud_local.mjs` — **63 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
 
   Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.
 

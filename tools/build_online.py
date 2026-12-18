@@ -71,6 +71,24 @@ for _w, _style in [('400', 'normal'), ('500', 'normal'), ('700', 'normal'), ('40
     assert _local in css, _local
     css = css.replace(_local, _cdn)
 
+# Uni.note reading faces: bundled locally, mirrored to the same Fontsource files.
+for _fam, _slug, _weights in [
+    ('Source Serif',   'source-serif-4',  [('400', 'normal'), ('600', 'normal'), ('700', 'normal'), ('400', 'italic')]),
+    ('Lora',           'lora',            [('400', 'normal'), ('500', 'normal'), ('600', 'normal'), ('700', 'normal'), ('400', 'italic')]),
+    ('Lexend',         'lexend',          [('400', 'normal'), ('500', 'normal'), ('600', 'normal')]),
+    ('JetBrains Mono', 'jetbrains-mono',  [('400', 'normal'), ('500', 'normal'), ('700', 'normal')]),
+]:
+    _base = _fam.replace(' ', '')
+    _suffix = {('400', 'normal'): 'Regular', ('500', 'normal'): 'Medium', ('600', 'normal'): 'SemiBold',
+               ('700', 'normal'): 'Bold', ('400', 'italic'): 'Italic'}
+    for _w, _style in _weights:
+        _local = (f'@font-face{{font-family:"{_fam}";src:url("vendor/fonts/{_base}-{_suffix[(_w, _style)]}.woff2") '
+                  f'format("woff2");font-weight:{_w};font-style:{_style};font-display:swap}}')
+        _cdn = (f'@font-face{{font-family:"{_fam}";src:url("{FS}/{_slug}@latest/latin-{_w}-{_style}.woff2") '
+                f'format("woff2");font-weight:{_w};font-style:{_style};font-display:swap}}')
+        assert _local in css, _local
+        css = css.replace(_local, _cdn)
+
 assert 'vendor/' not in css
 
 marker = '/* ============================= Preview canvas'

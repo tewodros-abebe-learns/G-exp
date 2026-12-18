@@ -1,144 +1,3 @@
-    ALLOW_DATA_ATTR:false
-  });
-
-  // 6) restore protected chunks; render math with KaTeX
-  html = html.replace(/\uE000(\d+)\uE001/g, (m, idx) => {
-    const it = store[+idx]; if(!it) return m;
-    if(it.kind === "code")  return "<pre><code>" + escapeHtml(it.text) + "</code></pre>";
-    if(it.kind === "icode") return "<code>" + escapeHtml(it.text) + "</code>";
-    try {
-      const out = katex.renderToString(it.text, { displayMode: !!it.display, throwOnError:true, strict:false, trust:false, output:"htmlAndMathml" });
-      return it.display ? '<div class="math-display">' + out + "</div>" : out;
-    } catch(e){
-      errors.push((it.display ? "$$" : "$") + it.text.slice(0,160) + "  →  " + e.message);
-      return '<span class="math-error" title="KaTeX error">' + escapeHtml((it.display?"$$":"$") + it.text + (it.display?"$$":"$")) + "</span>";
-    }
-  });
-  // a display-math token standing alone became <p>…</p> — unwrap it
-  html = html.replace(/<p>(<div class="math-display">[\s\S]*?<\/div>)<\/p>/g, "$1");
-
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html;
-  postProcess(tmp);
-  return tmp;
-}
-
-/* Extra space after sentence-ending punctuation ("double spacing", tunable).
-   Wraps the sentence-final word+punctuation in .sent-end (margin-right comes
-   from --sentence-gap). Only matches inside a single text node, requires the
-   next sentence to start with a capital/digit/quote, and never touches
-   code, pre or KaTeX. At the default 0 the rendered sheet is the untouched
-   GPAI original. Text content is unchanged, so the exported PDF's text
-   (and word counts) stay exact. */
-function applySentenceSpacing(root){
-  if (!(S.sentenceSpacing > 0)) return;
-  const re = /(\S*?[.!?]+["'”’)\]]*)(\s+)(?=[A-Z0-9"“‘'(])/;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(node){
-      if (!node.nodeValue || !/[.!?]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
-      const p = node.parentElement;
-      if (!p || p.closest("code,pre,.katex,.math-error,script,style")) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    }
-  });
-  const nodes = [];
-  let n;
-  while ((n = walker.nextNode())) nodes.push(n);
-  const globalRe = new RegExp(re.source, "g");
-  nodes.forEach(node => {
-    const text = node.nodeValue;
-    if (!re.test(text)) return;
-    const frag = document.createDocumentFragment();
-    let last = 0, m;
-    globalRe.lastIndex = 0;
-    while ((m = globalRe.exec(text))){
-      const wordEnd = m.index + m[1].length;
-      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-      const span = document.createElement("span");
-      span.className = "sent-end";
-      span.textContent = m[1];
-      frag.appendChild(span);
-      last = wordEnd; // the original whitespace stays as plain text in the next slice
-    }
-    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-    node.replaceWith(frag);
-  });
-}
-function postProcess(root){
-  // links: new tab on screen; still clickable in PDF (same-page anchors stay same-tab)
-  root.querySelectorAll("a[href]").forEach(a => {
-    const href = a.getAttribute("href") || "";
-    if (href.startsWith("#")) { a.removeAttribute("target"); a.removeAttribute("rel"); }
-    else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
-  });
-  // SVG <use> may reference local defs/markers only; never fetch an external document.
-  root.querySelectorAll("use").forEach(u => {
-    ["href", "xlink:href"].forEach(attr => {
-      const value = u.getAttribute(attr);
-      if (value && !value.startsWith("#")) u.removeAttribute(attr);
-    });
-    const xlink = u.getAttributeNS && u.getAttributeNS("http://www.w3.org/1999/xlink", "href");
-    if (xlink && !xlink.startsWith("#")) u.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
-  });
-  // images → figure (+ caption from title if present, else no forced caption)
-  root.querySelectorAll("img").forEach(img => {
-    img.loading = "eager"; img.decoding = "sync";
-    // No load listener here: imagesReady() already waits for load before
-    // pagination. Listening unconditionally made every render queue another
-    // render (new <img> → load → render → …) for any document with an image.
-    // an image that is the sole content of a <p> becomes a top-level <figure>
-    const par = img.parentElement;
-    if (par && par.tagName === "P" && par.childElementCount === 1 && !par.textContent.trim()){
-      const fig = document.createElement("figure");
-      par.replaceWith(fig); fig.appendChild(img);
-      const cap = img.getAttribute("title");
-      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
-    } else if (par && par.tagName !== "FIGURE") {
-      const fig = document.createElement("figure");
-      img.replaceWith(fig); fig.appendChild(img);
-      const cap = img.getAttribute("title");
-      if (cap) { const fc = document.createElement("figcaption"); fc.textContent = cap; fig.appendChild(fc); }
-    }
-  });
-  // a lone <svg> inside a <p> becomes a figure (atomic for the paginator)
-  root.querySelectorAll("p > svg").forEach(svg => {
-    const p = svg.parentElement;
-    // Ignore text inside the SVG itself (labels); only reject real prose around it.
-    const onlySvg = p && [...p.childNodes].every(n => n === svg || (n.nodeType === 3 && !n.textContent.trim()));
-    if (p && p.childElementCount === 1 && onlySvg){
-      const fig = document.createElement("figure"); p.replaceWith(fig); fig.appendChild(svg);
-    }
-  });
-  // tables → wrapper (lets the paginator split by rows)
-  root.querySelectorAll("table").forEach(t => {
-    if (t.parentElement && t.parentElement.classList.contains("table-wrap")) return;
-    const w = document.createElement("div"); w.className = "table-wrap";
-    t.replaceWith(w); w.appendChild(t);
-  });
-  // heading semantics: first H1 = document title; later H1s look like sections.
-  // A lone short paragraph immediately before the first H1 becomes the kicker line ("G11, Phy, U4:").
-  const h1s = root.querySelectorAll("h1");
-  h1s.forEach((h, i) => { if (i > 0) h.classList.add("sectionlike"); });
-  if (h1s.length){
-    let prev = h1s[0].previousElementSibling;
-    if (prev && prev.tagName === "P" && prev.textContent.trim().length <= 60) prev.classList.add("doc-kicker-line"), prev.style.marginBottom = ".1em";
-  }
-  applySentenceSpacing(root);
-}
-
-/* ---------------- pagination: blocks → columns → pages ---------------- */
-function newPage(pagesRoot, pageNo){
-  const page = document.createElement("section");
-  page.className = "page";
-  const cols = [];
-  for (let i = 0; i < S.cols; i++){
-    const c = document.createElement("div");
-    c.className = "col sheet" + (S.rules ? " rules" : "") + (S.justify ? "" : " no-justify") + (S.hyphens ? "" : " no-hyphens");
-    page.appendChild(c); cols.push(c);
-  }
-  if (S.footer || S.pageno){
-    const f = document.createElement("div"); f.className = "pagefoot";
-    f.innerHTML = "<span>" + escapeHtml(S.footer || "") + "</span><span>" + (S.pageno ? pageNo : "") + "</span>";
     page.appendChild(f);
   }
   pagesRoot.appendChild(page);
@@ -1135,3 +994,298 @@ function askConfirm(message, opts = {}){
 $("#btn-notes").addEventListener("click", () => {
   renderNotesList();
   try { notesDlg.showModal(); } catch(e){ notesDlg.setAttribute("open", ""); }
+});
+$("#btn-notes-close").addEventListener("click", () => notesDlg.close());
+$("#btn-new-note").addEventListener("click", () => {
+  notesDlg.close();
+  createNote();
+  toast("New note — give it a name above the editor");
+  const el = $("#note-title");
+  if (el){ el.focus(); el.select(); }
+});
+$("#btn-theme").addEventListener("click", () => setSettings({ uiTheme: S.uiTheme === "dark" ? "light" : "dark" }, false));
+$("#btn-download-md").addEventListener("click", () => {
+  // Tags are expanded so the saved .md is fully self-contained (images included).
+  const url = URL.createObjectURL(new Blob([expandRefs(editor.value)], { type:"text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = (safeFileName(curNote && curNote.title) || "g-note") + ".md";
+  document.body.appendChild(a); // required by some browsers for a synthetic download click
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+});
+const APP_TITLE = document.title;
+/* The sheet is only safe to hand to the browser once the chosen face is in, every
+   image is decoded and the layout has actually been painted. imagesReady() gives a
+   slow photo 2.5 s and then paginates provisionally, which is exactly what an
+   Export must not do — on a phone that is when a pasted photo is still arriving. */
+async function waitForSheetImages(budget){
+  const until = Date.now() + budget;
+  for (;;){
+    /* Only images that are still *arriving* are worth waiting for. One that is
+       complete with no pixels is broken (dead URL, blocked host) — it will never
+       improve, so Export must not sit on it. */
+    const pending = [...document.querySelectorAll("#pages img")].filter(i => !i.complete);
+    if (!pending.length) return true;
+    if (Date.now() > until) return false;
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
+async function waitForPrintReady(budget){
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, wait(budget)]);
+  } catch(_){}
+  await waitForSheetImages(budget);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));  // one painted frame
+}
+$("#btn-print").addEventListener("click", async () => {
+  const btn = $("#btn-print");
+  if (btn.disabled) return;
+  if (pdfBuildInFlight){ toast("The PDF is being prepared — one moment."); return; }
+  if (typeof window.print !== "function"){
+    toast("This browser can't open a print dialog — use Share to get a PDF file.");
+    return;
+  }
+  btn.disabled = true;
+  holdRenderForPrint(true);            // nothing may re-paginate while the browser captures
+  const slowNotice = setTimeout(() => toast("Waiting for the sheet to finish loading…"), 700);
+  try {
+    await flushRender();               // never print a stale preview after a just-typed edit / slider move
+    await waitForPrintReady(10000);    // fonts in, slow images decoded, layout painted
+    await flushRender();               // paginate once more now that everything has landed
+    document.title = safeFileName(curNote && curNote.title) || "g-note";   // nice default PDF filename = note name
+    window.print();
+  } catch(e) {
+    reportRenderError(e);
+  } finally {
+    clearTimeout(slowNotice);
+    holdRenderForPrint(false);
+    document.title = APP_TITLE;
+    btn.disabled = false;
+  }
+});
+/* Covers Ctrl/⌘+P as well: freeze the sheet for the capture, and keep the tab
+   title pointing at the note so the suggested file name is the note's name. */
+window.addEventListener("beforeprint", () => { holdRenderForPrint(true); });
+window.addEventListener("afterprint", () => { holdRenderForPrint(false); document.title = APP_TITLE; });
+
+/* ---------------- Share: a real PDF file ----------------
+   Export goes through the browser's print dialog, which owns the PDF and never
+   hands the file to the page. Share builds the PDF itself instead — every
+   rendered sheet page is rasterised at print resolution and laid into a
+   jsPDF document at the exact paper size — so the actual file can go straight
+   into the phone's share sheet (WhatsApp, Gmail, Drive…) or be downloaded. */
+let PDF_LIBS = null;
+function loadScriptOnce(src){
+  return new Promise((resolve, reject) => {
+    const abs = new URL(src, location.href).href;
+    if ([...document.scripts].some(s => s.src === abs)) return resolve();
+    const el = document.createElement("script");
+    el.src = src; el.async = true;
+    el.onload = () => resolve();
+    el.onerror = () => reject(new Error("Could not load " + src));
+    document.head.appendChild(el);
+  });
+}
+function loadPdfLibs(){
+  if (!PDF_LIBS){
+    PDF_LIBS = (async () => {
+      await loadScriptOnce("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js");
+      await loadScriptOnce("https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js");
+      if (typeof window.html2canvas !== "function" || !window.jspdf || typeof window.jspdf.jsPDF !== "function"){
+        throw new Error("PDF engine unavailable");
+      }
+      return { html2canvas: window.html2canvas, jsPDF: window.jspdf.jsPDF };
+    })().catch(err => { PDF_LIBS = null; throw err; });
+  }
+  return PDF_LIBS;
+}
+/* A long sheet can take a while to rasterise page by page, so the scrim carries
+   a Cancel button: the loop between pages checks the flag and bails out cleanly
+   instead of leaving someone stuck behind an overlay they cannot dismiss. */
+let exportCancel = false;
+let pdfBuildInFlight = false;   // two builds at once fight over the preview's transform
+function pdfBusy(show, msg, cancellable){
+  let el = $("#pdf-busy");
+  if (!show){ if (el) el.remove(); exportCancel = false; return; }
+  if (!el){
+    el = document.createElement("div");
+    el.id = "pdf-busy";
+    el.className = "pdf-busy";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.innerHTML = '<div class="pdf-busy-card"><span class="pdf-spin" aria-hidden="true"></span><span id="pdf-busy-msg"></span>' +
+                   '<button type="button" class="btn small ghost" id="pdf-cancel" hidden>Cancel</button></div>';
+    document.body.appendChild(el);
+    const btn = el.querySelector("#pdf-cancel");
+    if (btn) btn.addEventListener("click", () => { exportCancel = true; btn.disabled = true; btn.textContent = "Cancelling…"; });
+  }
+  const m = $("#pdf-busy-msg"), c = $("#pdf-cancel");
+  if (m && msg) m.textContent = msg;
+  if (c) c.hidden = !cancellable;
+  if (cancellable) c.disabled = false, c.textContent = "Cancel";
+  if (show) exportCancel = false;
+}
+async function buildPdfBlob(){
+  if (pdfBuildInFlight) throw new Error("busy");
+  pdfBuildInFlight = true;
+  try { return await buildPdfBlobInner(); }
+  finally { pdfBuildInFlight = false; }
+}
+async function buildPdfBlobInner(){
+  /* captured first: flushing the render (below) re-paginates the sheet, which
+     drops the preview back to the top before we ever get to measure it */
+  const savedAnchor = computePreviewAnchor();
+  await flushRender();                                   // share exactly what is on screen
+  const { html2canvas, jsPDF } = await loadPdfLibs();
+  const pagesEl = $("#pages");
+  const pages = [...pagesEl.querySelectorAll(".page")];
+  if (!pages.length) throw new Error("Nothing to export");
+  /* WYSIWYG: the preview is scaled with CSS zoom, which confuses the copy the
+     rasteriser makes, so it is briefly neutralised (behind a scrim). */
+  /* Shared PDFs are read on phones, so they need real resolution: a 2x raster is
+     only ~190 dpi and looks soft the moment you pinch in. Text sheets are stored
+     losslessly (a text page compresses well as PNG and stays crisp); sheets with
+     photos stay JPEG, where PNG would balloon the file. */
+  const hasPhoto = !!pagesEl.querySelector("img");
+  /* Long sheets are rasterised page by page, so a 20-page book would spend
+     minutes on a phone. Quality stays 3x where it matters (one or two pages,
+     which is what a cheat sheet almost always is) and steps down with length;
+     phones and tablets get a lower ceiling, and the pixel budget is capped so a
+     huge paper size can never allocate a canvas the browser refuses. */
+  const coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  let scale = pages.length <= 2 ? 3 : pages.length <= 6 ? 2.25 : pages.length <= 20 ? 1.75 : 1.5;
+  if (coarse) scale = Math.min(scale, 2);
+  const first = pages[0];
+  if (first){
+    const w = first.offsetWidth || 794, h = first.offsetHeight || 1123;
+    const budget = 16e6;                       // iOS caps canvases near 16.7 MP
+    scale = Math.max(1, Math.min(scale, Math.sqrt(budget / (w * h))));
+    scale = Math.round(scale * 100) / 100;
+  }
+  /* very long sheets also switch to JPEG: lossless pages would add tens of MB */
+  const lossless = !hasPhoto && pages.length <= 6;
+  const prevTransform = pagesEl.style.transform;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--sheet-bg").trim() || "#ffffff";
+  /* rendering at 100% collapses the preview's layout and the flush above
+     re-paginates it — both would drop the reader back to the top */
+  applyPreviewAnchor(savedAnchor);
+  exportCancel = false;
+  pdfBusy(true, pages.length > 2 ? "Preparing PDF… " + pages.length + " pages" : "Preparing PDF…", pages.length > 2);
+  pagesEl.style.transform = "none";   // rasterise the real, unscaled page
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  try {
+    const a4 = S.paper !== "letter";
+    const wmm = a4 ? 210 : 215.9, hmm = a4 ? 297 : 279.4;
+    const pdf = new jsPDF({ unit: "mm", format: [wmm, hmm], orientation: "portrait", compress: true });
+    const title = (curNote && curNote.title) || "G/note sheet";
+    try { pdf.setProperties({ title, creator: "G/note", subject: "Cheat sheet" }); } catch(_){}
+    for (let i = 0; i < pages.length; i++){
+      if (exportCancel) throw new Error("cancelled");
+      pdfBusy(true, "Preparing PDF… page " + (i + 1) + " of " + pages.length, true);
+      await new Promise(r => setTimeout(r, 30));         // let that message paint
+      const canvas = await html2canvas(pages[i], {
+        scale, backgroundColor: bg, logging: false, useCORS: true, imageTimeout: 20000,
+        windowWidth: document.documentElement.clientWidth,
+      });
+      if (i) pdf.addPage([wmm, hmm], "portrait");
+      if (lossless) pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, wmm, hmm, undefined, "FAST");
+      else pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, wmm, hmm, undefined, "FAST");
+    }
+    return { blob: pdf.output("blob"), name: (safeFileName((curNote && curNote.title)) || "g-note") + ".pdf", pages: pages.length };
+  } finally {
+    pagesEl.style.transform = prevTransform;
+    applyPreviewAnchor(savedAnchor);
+    requestAnimationFrame(() => applyPreviewAnchor(savedAnchor));   // in case the browser lays out again
+    pdfBusy(false);
+  }
+}
+function saveBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+
+/* Handing a file to the system share sheet needs a *fresh* user gesture. Building
+   the PDF takes seconds, which is longer than Chrome keeps that gesture alive, so
+   the direct attempt often fails — and the old code then quietly downloaded the
+   file instead, which made Share look like a second download button. Now the file
+   is offered in a small sheet whose tap is itself the gesture. */
+function pdfFileOf(blob, name){
+  try { return new File([blob], name, { type: "application/pdf" }); }
+  catch(_) { const f = new Blob([blob], { type: "application/pdf" }); f.name = name; return f; }
+}
+function canShareFile(file){
+  try {
+    if (typeof navigator.share !== "function") return false;
+    if (typeof navigator.canShare !== "function") return true;   // older API: try it
+    return navigator.canShare({ files: [file] });
+  } catch(_) { return false; }
+}
+async function tryShare(file, title){
+  try {
+    await navigator.share({ files: [file], title, text: "Cheat sheet from G/note" });
+    return "shared";
+  } catch (err){
+    if (err && err.name === "AbortError") return "aborted";      // they backed out on purpose
+    return "blocked";                                           // no gesture / unsupported
+  }
+}
+let shareCardEl = null;
+function hideShareCard(){
+  if (shareCardEl){ shareCardEl.remove(); shareCardEl = null; }
+  document.removeEventListener("keydown", onShareCardKey, true);
+}
+function onShareCardKey(e){ if (e.key === "Escape") hideShareCard(); }
+function showShareCard(st){
+  hideShareCard();
+  const kb = Math.max(1, Math.round(st.blob.size / 1024));
+  const card = document.createElement("div");
+  card.id = "share-card";
+  card.className = "share-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "Share the finished PDF");
+
+  const head = document.createElement("div");
+  head.className = "share-card-head";
+  const title = document.createElement("strong");
+  title.textContent = "PDF ready";
+  const sub = document.createElement("span");
+  sub.className = "share-card-sub";
+  sub.textContent = st.pages + (st.pages === 1 ? " page" : " pages") + " · " + kb + " KB";
+  head.append(title, sub);
+
+  const actions = document.createElement("div");
+  actions.className = "share-card-actions";
+  if (st.canFile){
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "btn primary"; go.id = "share-go";
+    go.textContent = "Share PDF";
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      const res = await tryShare(st.file, st.title);
+      go.disabled = false;
+      if (res !== "blocked") hideShareCard();
+      else toast("This browser blocked the share sheet — download it instead");
+    });
+    actions.appendChild(go);
+  }
+  const dl = document.createElement("button");
+  dl.type = "button"; dl.className = "btn"; dl.id = "share-dl";
+  dl.textContent = "Download";
+  dl.addEventListener("click", () => { saveBlob(st.blob, st.name); hideShareCard(); toast("Saved " + st.name); });
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "btn ghost icon-only"; x.id = "share-x";
+  x.setAttribute("aria-label", "Close");
+  x.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  x.addEventListener("click", hideShareCard);
+  actions.append(dl, x);
+  card.append(head, actions);
+  if (!st.canFile){
+    const note = document.createElement("p");
+    note.className = "share-card-note";
+    note.textContent = "This browser can't hand files to other apps. Download it and attach it yourself.";

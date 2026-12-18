@@ -1,298 +1,3 @@
-});
-$("#btn-notes-close").addEventListener("click", () => notesDlg.close());
-$("#btn-new-note").addEventListener("click", () => {
-  notesDlg.close();
-  createNote();
-  toast("New note — give it a name above the editor");
-  const el = $("#note-title");
-  if (el){ el.focus(); el.select(); }
-});
-$("#btn-theme").addEventListener("click", () => setSettings({ uiTheme: S.uiTheme === "dark" ? "light" : "dark" }, false));
-$("#btn-download-md").addEventListener("click", () => {
-  // Tags are expanded so the saved .md is fully self-contained (images included).
-  const url = URL.createObjectURL(new Blob([expandRefs(editor.value)], { type:"text/markdown;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = (safeFileName(curNote && curNote.title) || "g-note") + ".md";
-  document.body.appendChild(a); // required by some browsers for a synthetic download click
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-});
-const APP_TITLE = document.title;
-/* The sheet is only safe to hand to the browser once the chosen face is in, every
-   image is decoded and the layout has actually been painted. imagesReady() gives a
-   slow photo 2.5 s and then paginates provisionally, which is exactly what an
-   Export must not do — on a phone that is when a pasted photo is still arriving. */
-async function waitForSheetImages(budget){
-  const until = Date.now() + budget;
-  for (;;){
-    /* Only images that are still *arriving* are worth waiting for. One that is
-       complete with no pixels is broken (dead URL, blocked host) — it will never
-       improve, so Export must not sit on it. */
-    const pending = [...document.querySelectorAll("#pages img")].filter(i => !i.complete);
-    if (!pending.length) return true;
-    if (Date.now() > until) return false;
-    await new Promise(r => setTimeout(r, 120));
-  }
-}
-async function waitForPrintReady(budget){
-  const wait = ms => new Promise(r => setTimeout(r, ms));
-  try {
-    if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, wait(budget)]);
-  } catch(_){}
-  await waitForSheetImages(budget);
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));  // one painted frame
-}
-$("#btn-print").addEventListener("click", async () => {
-  const btn = $("#btn-print");
-  if (btn.disabled) return;
-  if (pdfBuildInFlight){ toast("The PDF is being prepared — one moment."); return; }
-  if (typeof window.print !== "function"){
-    toast("This browser can't open a print dialog — use Share to get a PDF file.");
-    return;
-  }
-  btn.disabled = true;
-  holdRenderForPrint(true);            // nothing may re-paginate while the browser captures
-  const slowNotice = setTimeout(() => toast("Waiting for the sheet to finish loading…"), 700);
-  try {
-    await flushRender();               // never print a stale preview after a just-typed edit / slider move
-    await waitForPrintReady(10000);    // fonts in, slow images decoded, layout painted
-    await flushRender();               // paginate once more now that everything has landed
-    document.title = safeFileName(curNote && curNote.title) || "g-note";   // nice default PDF filename = note name
-    window.print();
-  } catch(e) {
-    reportRenderError(e);
-  } finally {
-    clearTimeout(slowNotice);
-    holdRenderForPrint(false);
-    document.title = APP_TITLE;
-    btn.disabled = false;
-  }
-});
-/* Covers Ctrl/⌘+P as well: freeze the sheet for the capture, and keep the tab
-   title pointing at the note so the suggested file name is the note's name. */
-window.addEventListener("beforeprint", () => { holdRenderForPrint(true); });
-window.addEventListener("afterprint", () => { holdRenderForPrint(false); document.title = APP_TITLE; });
-
-/* ---------------- Share: a real PDF file ----------------
-   Export goes through the browser's print dialog, which owns the PDF and never
-   hands the file to the page. Share builds the PDF itself instead — every
-   rendered sheet page is rasterised at print resolution and laid into a
-   jsPDF document at the exact paper size — so the actual file can go straight
-   into the phone's share sheet (WhatsApp, Gmail, Drive…) or be downloaded. */
-let PDF_LIBS = null;
-function loadScriptOnce(src){
-  return new Promise((resolve, reject) => {
-    const abs = new URL(src, location.href).href;
-    if ([...document.scripts].some(s => s.src === abs)) return resolve();
-    const el = document.createElement("script");
-    el.src = src; el.async = true;
-    el.onload = () => resolve();
-    el.onerror = () => reject(new Error("Could not load " + src));
-    document.head.appendChild(el);
-  });
-}
-function loadPdfLibs(){
-  if (!PDF_LIBS){
-    PDF_LIBS = (async () => {
-      await loadScriptOnce("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js");
-      await loadScriptOnce("https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js");
-      if (typeof window.html2canvas !== "function" || !window.jspdf || typeof window.jspdf.jsPDF !== "function"){
-        throw new Error("PDF engine unavailable");
-      }
-      return { html2canvas: window.html2canvas, jsPDF: window.jspdf.jsPDF };
-    })().catch(err => { PDF_LIBS = null; throw err; });
-  }
-  return PDF_LIBS;
-}
-/* A long sheet can take a while to rasterise page by page, so the scrim carries
-   a Cancel button: the loop between pages checks the flag and bails out cleanly
-   instead of leaving someone stuck behind an overlay they cannot dismiss. */
-let exportCancel = false;
-let pdfBuildInFlight = false;   // two builds at once fight over the preview's transform
-function pdfBusy(show, msg, cancellable){
-  let el = $("#pdf-busy");
-  if (!show){ if (el) el.remove(); exportCancel = false; return; }
-  if (!el){
-    el = document.createElement("div");
-    el.id = "pdf-busy";
-    el.className = "pdf-busy";
-    el.setAttribute("role", "status");
-    el.setAttribute("aria-live", "polite");
-    el.innerHTML = '<div class="pdf-busy-card"><span class="pdf-spin" aria-hidden="true"></span><span id="pdf-busy-msg"></span>' +
-                   '<button type="button" class="btn small ghost" id="pdf-cancel" hidden>Cancel</button></div>';
-    document.body.appendChild(el);
-    const btn = el.querySelector("#pdf-cancel");
-    if (btn) btn.addEventListener("click", () => { exportCancel = true; btn.disabled = true; btn.textContent = "Cancelling…"; });
-  }
-  const m = $("#pdf-busy-msg"), c = $("#pdf-cancel");
-  if (m && msg) m.textContent = msg;
-  if (c) c.hidden = !cancellable;
-  if (cancellable) c.disabled = false, c.textContent = "Cancel";
-  if (show) exportCancel = false;
-}
-async function buildPdfBlob(){
-  if (pdfBuildInFlight) throw new Error("busy");
-  pdfBuildInFlight = true;
-  try { return await buildPdfBlobInner(); }
-  finally { pdfBuildInFlight = false; }
-}
-async function buildPdfBlobInner(){
-  /* captured first: flushing the render (below) re-paginates the sheet, which
-     drops the preview back to the top before we ever get to measure it */
-  const savedAnchor = computePreviewAnchor();
-  await flushRender();                                   // share exactly what is on screen
-  const { html2canvas, jsPDF } = await loadPdfLibs();
-  const pagesEl = $("#pages");
-  const pages = [...pagesEl.querySelectorAll(".page")];
-  if (!pages.length) throw new Error("Nothing to export");
-  /* WYSIWYG: the preview is scaled with CSS zoom, which confuses the copy the
-     rasteriser makes, so it is briefly neutralised (behind a scrim). */
-  /* Shared PDFs are read on phones, so they need real resolution: a 2x raster is
-     only ~190 dpi and looks soft the moment you pinch in. Text sheets are stored
-     losslessly (a text page compresses well as PNG and stays crisp); sheets with
-     photos stay JPEG, where PNG would balloon the file. */
-  const hasPhoto = !!pagesEl.querySelector("img");
-  /* Long sheets are rasterised page by page, so a 20-page book would spend
-     minutes on a phone. Quality stays 3x where it matters (one or two pages,
-     which is what a cheat sheet almost always is) and steps down with length;
-     phones and tablets get a lower ceiling, and the pixel budget is capped so a
-     huge paper size can never allocate a canvas the browser refuses. */
-  const coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
-  let scale = pages.length <= 2 ? 3 : pages.length <= 6 ? 2.25 : pages.length <= 20 ? 1.75 : 1.5;
-  if (coarse) scale = Math.min(scale, 2);
-  const first = pages[0];
-  if (first){
-    const w = first.offsetWidth || 794, h = first.offsetHeight || 1123;
-    const budget = 16e6;                       // iOS caps canvases near 16.7 MP
-    scale = Math.max(1, Math.min(scale, Math.sqrt(budget / (w * h))));
-    scale = Math.round(scale * 100) / 100;
-  }
-  /* very long sheets also switch to JPEG: lossless pages would add tens of MB */
-  const lossless = !hasPhoto && pages.length <= 6;
-  const prevTransform = pagesEl.style.transform;
-  const bg = getComputedStyle(document.documentElement).getPropertyValue("--sheet-bg").trim() || "#ffffff";
-  /* rendering at 100% collapses the preview's layout and the flush above
-     re-paginates it — both would drop the reader back to the top */
-  applyPreviewAnchor(savedAnchor);
-  exportCancel = false;
-  pdfBusy(true, pages.length > 2 ? "Preparing PDF… " + pages.length + " pages" : "Preparing PDF…", pages.length > 2);
-  pagesEl.style.transform = "none";   // rasterise the real, unscaled page
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  try {
-    const a4 = S.paper !== "letter";
-    const wmm = a4 ? 210 : 215.9, hmm = a4 ? 297 : 279.4;
-    const pdf = new jsPDF({ unit: "mm", format: [wmm, hmm], orientation: "portrait", compress: true });
-    const title = (curNote && curNote.title) || "G/note sheet";
-    try { pdf.setProperties({ title, creator: "G/note", subject: "Cheat sheet" }); } catch(_){}
-    for (let i = 0; i < pages.length; i++){
-      if (exportCancel) throw new Error("cancelled");
-      pdfBusy(true, "Preparing PDF… page " + (i + 1) + " of " + pages.length, true);
-      await new Promise(r => setTimeout(r, 30));         // let that message paint
-      const canvas = await html2canvas(pages[i], {
-        scale, backgroundColor: bg, logging: false, useCORS: true, imageTimeout: 20000,
-        windowWidth: document.documentElement.clientWidth,
-      });
-      if (i) pdf.addPage([wmm, hmm], "portrait");
-      if (lossless) pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, wmm, hmm, undefined, "FAST");
-      else pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, wmm, hmm, undefined, "FAST");
-    }
-    return { blob: pdf.output("blob"), name: (safeFileName((curNote && curNote.title)) || "g-note") + ".pdf", pages: pages.length };
-  } finally {
-    pagesEl.style.transform = prevTransform;
-    applyPreviewAnchor(savedAnchor);
-    requestAnimationFrame(() => applyPreviewAnchor(savedAnchor));   // in case the browser lays out again
-    pdfBusy(false);
-  }
-}
-function saveBlob(blob, name){
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 8000);
-}
-
-/* Handing a file to the system share sheet needs a *fresh* user gesture. Building
-   the PDF takes seconds, which is longer than Chrome keeps that gesture alive, so
-   the direct attempt often fails — and the old code then quietly downloaded the
-   file instead, which made Share look like a second download button. Now the file
-   is offered in a small sheet whose tap is itself the gesture. */
-function pdfFileOf(blob, name){
-  try { return new File([blob], name, { type: "application/pdf" }); }
-  catch(_) { const f = new Blob([blob], { type: "application/pdf" }); f.name = name; return f; }
-}
-function canShareFile(file){
-  try {
-    if (typeof navigator.share !== "function") return false;
-    if (typeof navigator.canShare !== "function") return true;   // older API: try it
-    return navigator.canShare({ files: [file] });
-  } catch(_) { return false; }
-}
-async function tryShare(file, title){
-  try {
-    await navigator.share({ files: [file], title, text: "Cheat sheet from G/note" });
-    return "shared";
-  } catch (err){
-    if (err && err.name === "AbortError") return "aborted";      // they backed out on purpose
-    return "blocked";                                           // no gesture / unsupported
-  }
-}
-let shareCardEl = null;
-function hideShareCard(){
-  if (shareCardEl){ shareCardEl.remove(); shareCardEl = null; }
-  document.removeEventListener("keydown", onShareCardKey, true);
-}
-function onShareCardKey(e){ if (e.key === "Escape") hideShareCard(); }
-function showShareCard(st){
-  hideShareCard();
-  const kb = Math.max(1, Math.round(st.blob.size / 1024));
-  const card = document.createElement("div");
-  card.id = "share-card";
-  card.className = "share-card";
-  card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", "Share the finished PDF");
-
-  const head = document.createElement("div");
-  head.className = "share-card-head";
-  const title = document.createElement("strong");
-  title.textContent = "PDF ready";
-  const sub = document.createElement("span");
-  sub.className = "share-card-sub";
-  sub.textContent = st.pages + (st.pages === 1 ? " page" : " pages") + " · " + kb + " KB";
-  head.append(title, sub);
-
-  const actions = document.createElement("div");
-  actions.className = "share-card-actions";
-  if (st.canFile){
-    const go = document.createElement("button");
-    go.type = "button"; go.className = "btn primary"; go.id = "share-go";
-    go.textContent = "Share PDF";
-    go.addEventListener("click", async () => {
-      go.disabled = true;
-      const res = await tryShare(st.file, st.title);
-      go.disabled = false;
-      if (res !== "blocked") hideShareCard();
-      else toast("This browser blocked the share sheet — download it instead");
-    });
-    actions.appendChild(go);
-  }
-  const dl = document.createElement("button");
-  dl.type = "button"; dl.className = "btn"; dl.id = "share-dl";
-  dl.textContent = "Download";
-  dl.addEventListener("click", () => { saveBlob(st.blob, st.name); hideShareCard(); toast("Saved " + st.name); });
-  const x = document.createElement("button");
-  x.type = "button"; x.className = "btn ghost icon-only"; x.id = "share-x";
-  x.setAttribute("aria-label", "Close");
-  x.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-  x.addEventListener("click", hideShareCard);
-  actions.append(dl, x);
-  card.append(head, actions);
-  if (!st.canFile){
-    const note = document.createElement("p");
-    note.className = "share-card-note";
-    note.textContent = "This browser can't hand files to other apps. Download it and attach it yourself.";
     card.appendChild(note);
   }
   document.body.appendChild(card);
@@ -1145,3 +850,471 @@ async function cloudBoot(){
   cloudBooted = true;
   loadPending();
   setCloudStatus("off");
+  renderCloudUI();
+  if (!cloudReady()){ setCloudStatus("off"); return; }
+  try {
+    /* Restore whoever was signed in on this browser. The local notes for that
+       profile were already loaded synchronously at boot, so the app was usable
+       while this round-trip happened. */
+    const { data } = await SB.auth.getSession();
+    /* adoptSession owns the whole profile switch (seed from cloud → reload →
+       pending queue → one-time adoption of pre-account notes). Switching the
+       profile here first made that block look already-done and silently skipped
+       the seed, so a restored session on a fresh device would not pull the
+       account's notes down before initNotes() ran. */
+    if (data && data.session && data.session.user){
+      await adoptSession(data.session);
+    } else {
+      /* No live session. Deliberately NOT switching the profile: an explicit
+         sign-out already did that, and wiping the namespace here would hide
+         notes this browser holds perfectly good copies of. The app stays fully
+         usable offline; signing in again resumes syncing. */
+      cloudNote("Sign in to sync these notes to your other devices.");
+      setCloudStatus("off");
+      renderCloudUI();
+    }
+    SB.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
+      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
+      if (session && session.user) adoptSession(session, "").catch(() => {});
+    });
+  } catch(e){
+    console.error("cloud boot:", e);
+    setCloudStatus("error");
+  }
+}
+
+/* ---------------- cloud UI ---------------- */
+function renderCloudUI(){
+  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
+  if (!out || !inn) return;
+  const on = !!CLOUD_ON;
+  out.hidden = on; inn.hidden = !on;
+  const g = $("#cloud-google");
+  if (g) g.hidden = !(CLOUD_CFG.google && !on);
+  const gn = $("#cloud-google-note");
+  if (gn){
+    gn.hidden = !(!CLOUD_CFG.google && !on);
+    gn.textContent = "“Continue with Google” is not switched on yet (it needs the one-time step in CLOUD.md §4). Email sign-in works right now.";
+  }
+  const btn = $("#btn-cloud");
+  if (btn){
+    const label = btn.querySelector(".btn-label");
+    if (label) label.textContent = on ? "Cloud" : "Sign in";
+    btn.title = on ? "Cloud sync — " + (CLOUD_USER ? CLOUD_USER.email : "signed in")
+                   : "Sign in to sync your notes across devices";
+  }
+  if (on && CLOUD_USER){
+    const nameEl = $("#cloud-name"), mailEl = $("#cloud-acct-email");
+    if (nameEl) nameEl.textContent = CLOUD_USER.name || CLOUD_USER.email;
+    if (mailEl) mailEl.textContent = CLOUD_USER.email;
+    const av = $("#cloud-avatar");
+    if (av){
+      const initial = String(CLOUD_USER.name || CLOUD_USER.email || "?").charAt(0).toUpperCase();
+      if (CLOUD_USER.avatar){
+        const img = document.createElement("img");
+        img.id = "cloud-avatar"; img.className = "cloud-avatar";   // keep the round crop
+        img.src = CLOUD_USER.avatar; img.alt = "";
+        av.replaceWith(img);
+      } else if (av.tagName === "IMG"){
+        const d = document.createElement("div");
+        d.id = "cloud-avatar"; d.className = "cloud-avatar"; d.textContent = initial;
+        av.replaceWith(d);
+      } else av.textContent = initial;
+    }
+    const cnt = $("#cloud-counts");
+    if (cnt){
+      const n = NOTES_STORE ? NOTES_STORE.notes.length : 0;
+      const pend = DIRTY.size + DEAD.size;
+      cnt.textContent = n + " note" + (n === 1 ? "" : "s") + " on this device · "
+        + (imgCloudIds ? imgCloudIds.size + " image" + (imgCloudIds.size === 1 ? "" : "s") + " in the cloud"
+                       : "images upload as you add them")
+        + (pend ? " · " + pend + " change" + (pend === 1 ? "" : "s") + " waiting to send" : "");
+    }
+  }
+  const pill = document.getElementById("cloud-state");
+  if (pill) pill.hidden = !cloudReady();
+}
+function cloudSetError(msg){
+  const el = $("#cloud-err");
+  if (!el) return;
+  el.textContent = String(msg || "");
+  el.hidden = !msg;
+}
+function openCloudDialog(){
+  const dlg = $("#clouddlg");
+  if (!dlg) return;
+  renderCloudUI();
+  cloudSetError("");
+  try { dlg.showModal(); } catch(e){ dlg.setAttribute("open", ""); }
+  setTimeout(() => {
+    const f = CLOUD_ON ? $("#cloud-syncnow") : $("#cloud-email");
+    if (f) f.focus();
+  }, 0);
+}
+function closeCloudDialog(){
+  const dlg = $("#clouddlg");
+  if (!dlg) return;
+  try { dlg.close(); } catch(_){ dlg.removeAttribute("open"); }
+}
+function cloudDownload(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function cloudExportAll(){
+  if (!NOTES_STORE || !NOTES_STORE.notes.length){ toast("Nothing to export yet."); return; }
+  /* Gather every image the notes reference so the archive is self-contained. */
+  const ids = new Set();
+  NOTES_STORE.notes.forEach(n => imgIdsIn(n.content).forEach(i => ids.add(i)));
+  try { await imgEnsure([...ids]); } catch(_){}
+  const images = {};
+  ids.forEach(id => { const d = IMG_MAP.get(id); if (typeof d === "string") images[id] = d; });
+  const missing = [...ids].filter(id => !images[id]);
+  const archive = {
+    app: "G/note.", archive: 1,
+    exported: new Date().toISOString(),
+    account: (CLOUD_USER && CLOUD_USER.email) || "this browser",
+    notes: NOTES_STORE.notes.map(n => ({ id: n.id, title: n.title, content: n.content, created: n.created, updated: n.updated })),
+    images,
+  };
+  const when = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  cloudDownload(new Blob([JSON.stringify(archive)], { type: "application/json" }),
+                "g-note-backup-" + when + ".json");
+  toast("Exported " + archive.notes.length + " note(s)" + (missing.length ? " — " + missing.length + " image(s) were unavailable" : ""));
+}
+async function cloudRestoreAll(file){
+  let text = "";
+  try { text = await file.text(); } catch(e){ toast("Could not read that file."); return; }
+  let arc = null;
+  try { arc = JSON.parse(text); } catch(e){ toast("That is not a G/note. backup file."); return; }
+  if (!arc || !Array.isArray(arc.notes) || !arc.notes.length){ toast("That file has no notes in it."); return; }
+  const imgCount = arc.images ? Object.keys(arc.images).length : 0;
+  if (!await askConfirm("Restore " + arc.notes.length + " note(s)" + (imgCount ? " and " + imgCount + " image(s)" : "")
+      + " from " + (arc.exported ? new Date(arc.exported).toLocaleString() : "this backup")
+      + "? Notes already here are kept — a restored note only replaces its own older copy.",
+      { title: "Restore this backup?", okLabel: "Restore" })) return;
+  if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+  if (imgCount){
+    for (const [id, data] of Object.entries(arc.images)){
+      if (typeof data !== "string") continue;
+      try { await imgPut(id, data); } catch(_){}
+    }
+  }
+  let added = 0, replaced = 0;
+  arc.notes.forEach(raw => {
+    if (!raw || typeof raw.id !== "string" || typeof raw.content !== "string") return;
+    const n = { id: raw.id, title: String(raw.title || deriveTitle(raw.content)).slice(0, 120),
+                content: raw.content, created: +raw.created || Date.now(), updated: +raw.updated || Date.now() };
+    const mine = NOTES_STORE.notes.find(x => x.id === n.id);
+    if (!mine){ NOTES_STORE.notes.push(n); added++; DIRTY.add(n.id); }
+    else if ((n.updated || 0) > (mine.updated || 0)){ Object.assign(mine, n); replaced++; DIRTY.add(n.id); }
+  });
+  if (NOTES_STORE.notes.length && !NOTES_STORE.notes.some(x => x.id === NOTES_STORE.current)){
+    NOTES_STORE.current = NOTES_STORE.notes[0].id;
+  }
+  if (!added && !replaced){ toast("Nothing in that backup could be used."); return; }
+  saveNotesStore(); renderNotesList(); persistPending();
+  renderNow().catch(reportRenderError);
+  cloudPush().catch(() => {});
+  try { await pushMissingImages(true); } catch(_){}
+  toast("Restored: " + added + " added, " + replaced + " updated.");
+}
+(async function wireCloudUI(){
+  const btn = $("#btn-cloud"), pill = document.getElementById("cloud-state"), dlg = $("#clouddlg");
+  if (btn) btn.addEventListener("click", openCloudDialog);
+  if (pill) pill.addEventListener("click", openCloudDialog);
+  const c1 = $("#cloud-close"), c2 = $("#cloud-close2");
+  if (c1) c1.addEventListener("click", closeCloudDialog);
+  if (c2) c2.addEventListener("click", closeCloudDialog);
+  if (dlg) dlg.addEventListener("cancel", () => cloudSetError(""));
+
+  const busy = (on, label) => {
+    ["#cloud-signin", "#cloud-signup", "#cloud-google"].forEach(sel => {
+      const b = $(sel); if (!b) return;
+      b.disabled = !!on;
+      if (on && sel === label) b.textContent = "Working…";
+    });
+  };
+  const restoreLabels = () => {
+    const si = $("#cloud-signin"), su = $("#cloud-signup"), gg = $("#cloud-google");
+    if (si){ si.disabled = false; si.textContent = "Sign in"; }
+    if (su){ su.disabled = false; su.textContent = "Create account"; }
+    if (gg){ gg.disabled = false; gg.textContent = "Continue with Google"; }
+  };
+  async function attempt(fn, label){
+    cloudSetError(""); busy(true, label);
+    /* restoreLabels must run on success too: a successful sign-in closes the
+       dialog while the button still read "Working…" and stayed disabled, so the
+       next time it opened (after a sign-out) Sign in was dead. */
+    try { await fn(); closeCloudDialog(); }
+    catch(e){ cloudSetError((e && e.message) || "That did not work."); }
+    finally { restoreLabels(); }
+  }
+  const si = $("#cloud-signin");
+  if (si) si.addEventListener("click", () => {
+    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
+    if (!email.trim() || !pass) { cloudSetError("Enter your email and password."); return; }
+    attempt(() => cloudSignIn(email, pass), "#cloud-signin");
+  });
+  const su = $("#cloud-signup");
+  if (su) su.addEventListener("click", () => {
+    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
+    if (!email.trim()) { cloudSetError("Enter an email address."); return; }
+    if (String(pass).length < 6) { cloudSetError("Use a password of at least 6 characters."); return; }
+    attempt(() => cloudSignUp(email, pass), "#cloud-signup");
+  });
+  const gg = $("#cloud-google");
+  if (gg) gg.addEventListener("click", () => attempt(() => cloudSignInGoogle(), "#cloud-google"));
+  const pass = $("#cloud-pass");
+  if (pass) pass.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const b = $("#cloud-signin"); if (b) b.click(); } });
+
+  const sn = $("#cloud-syncnow");
+  if (sn) sn.addEventListener("click", async () => {
+    sn.disabled = true; sn.textContent = "Syncing…";
+    try { await cloudPull(); await cloudPush(); await refreshCloudImageIds(); }
+    catch(_){}
+    sn.disabled = false; sn.textContent = "Sync now";
+    renderCloudUI();
+    toast(DIRTY.size || DEAD.size ? "Some changes could not be sent yet — they are queued." : "Up to date.");
+  });
+  const ea = $("#cloud-exportall");
+  if (ea) ea.addEventListener("click", () => { cloudExportAll().catch(e => toast("Export failed: " + e.message)); });
+  const ra = $("#cloud-restoreall"), rf = $("#cloud-restore-file");
+  if (ra && rf) ra.addEventListener("click", () => { try { rf.click(); } catch(_){} });
+  if (rf) rf.addEventListener("change", async () => {
+    const f = rf.files && rf.files[0];
+    rf.value = "";
+    if (f) await cloudRestoreAll(f);
+  });
+  const so = $("#cloud-signout");
+  if (so) so.addEventListener("click", async () => {
+    const who = CLOUD_USER ? CLOUD_USER.email : "this account";
+    if (!await askConfirm("Sign out of " + who + "? Their notes stay safe in the cloud and this browser goes back to the notes stored locally on it.",
+        { title: "Sign out?", okLabel: "Sign out", danger: true })) return;
+    so.disabled = true;
+    try { await cloudSignOut(); } finally { so.disabled = false; }
+    closeCloudDialog();
+  });
+})();
+
+/* ---------------- boot ---------------- */
+applySettingsToControls(); applyCSSVars();
+initNotes();                        // notes library + content mirror (synchronous → refresh-safe)
+HIST_STORE = loadHistoryStore();
+committedBase = editor.value;
+updateHistUI();
+/* Cloud restore is deliberately async and after the local boot: the notes above
+   are already on screen from this browser's own store, so a slow or dead network
+   cannot delay or break the app. */
+cloudBoot().catch(() => {});
+/* Embedded images: let the browser store open (short grace period), migrate any
+   legacy inline base64 blobs into stored tags, then render ONCE. Migrating
+   before the first render keeps the preview from flickering or re-paginating
+   after load. */
+IMG_READY.then(async () => {
+  try {
+    const migrated = await extractInlineImages(editor.value);
+    if (migrated !== editor.value){
+      editor.value = migrated; committedBase = migrated; saveContent();
+    }
+  } catch(e){ console.error(e); }
+  renderNow().catch(reportRenderError);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => queueRepaginate()).catch(() => {});
+});
+/* Last-resort flush: a tab close, refresh or backgrounding can never cost a
+   keystroke, an undo step or the note library. */
+function flushEverything(){
+  commitPendingEdit(); persistHistory(); flushNotesSave();
+  const payload = JSON.stringify({ v: MIRROR_V, id: (curNote && curNote.id) || "", text: editor.value });
+  lsSet(LS_CONTENT, payload, false);
+}
+/* pagehide fires for a close, a reload and a bfcache freeze — including on iOS,
+   where beforeunload does not. Registering beforeunload as well only cost us the
+   back/forward cache, so it is gone. */
+window.addEventListener("pagehide", flushEverything);
+/* Two tabs used to fight silently: whichever one saved last won, and closing a
+   stale tab could overwrite newer work. Now the tab with nothing unsaved adopts
+   what the other one wrote, and a tab with unsaved edits is warned instead of
+   being clobbered without a word. */
+lastWrittenValue = editor.value;
+/* Two tabs must never overwrite each other's *notes*.
+   - A mirror write belongs to a note id: if it is not the note open here, it is
+     ignored. (It used to be a bare string, so tab A showed and then saved tab
+     B's different note over its own.)
+   - A library write is merged when this tab is clean (adopt) or dirty (fold the
+     other tab's notes in and keep typing), never written back blindly. */
+function onForeignMirror(newValue){
+  const parsed = (() => {
+    try { const o = JSON.parse(newValue); if (o && o.v === MIRROR_V && typeof o.text === "string") return o; } catch(_){}
+    return { id: "", text: newValue };
+  })();
+  if (parsed.id && curNote && parsed.id !== curNote.id) return;   // another note's text
+  if (parsed.text === editor.value || parsed.text === lastWrittenValue) return;
+  if (editor.value === lastWrittenValue){
+    editor.value = parsed.text;
+    committedBase = parsed.text;
+    lastWrittenValue = parsed.text;
+    queueRender();
+    try { toast("This note was updated in another tab."); } catch(_){}
+  } else {
+    try { toast("Another tab changed this note — your unsaved edits here will overwrite it."); } catch(_){}
+  }
+}
+function onForeignNotes(newValue){
+  const remote = parseNotesStore(newValue);
+  if (!remote) return;
+  lastNotesRaw = newValue;
+  const clean = editor.value === lastWrittenValue;
+  const mineId = curNote && curNote.id;
+  if (clean){
+    /* Nothing unsaved here, so take the other tab's library — but stay on the
+       note this tab is reading unless that note is gone. Jumping to a different
+       note just because another tab opened one is jarring, and it is how the
+       old code let one note's text land in another note's page. */
+    const remoteMine = mineId ? remote.notes.find(n => n.id === mineId) : null;
+    NOTES_STORE = remote;
+    pruneHistory(HIST_STORE, NOTES_STORE);
+    let msg = "";
+    if (remoteMine){
+      curNote = remoteMine;
+      NOTES_STORE.current = remoteMine.id;
+      if (remoteMine.content !== editor.value){
+        editor.value = remoteMine.content;
+        committedBase = remoteMine.content;
+        lastWrittenValue = remoteMine.content;
+        queueRender();
+        msg = "This note was updated in another tab.";
+      }
+    } else {
+      curNote = NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || NOTES_STORE.notes[0];
+      NOTES_STORE.current = curNote.id;
+      editor.value = curNote.content;
+      committedBase = curNote.content;
+      lastWrittenValue = curNote.content;
+      queueRender();
+      msg = "That note was deleted in another tab — showing \"" + curNote.title + "\".";
+    }
+    const titleEl = $("#note-title"); if (titleEl) titleEl.value = curNote.title;
+    writeMirror(curNote.content);
+    updateHistUI(); renderNotesList();
+    if (msg){ try { toast(msg); } catch(_){} }
+  } else {
+    // keep typing, but do not lose the other tab's notes
+    NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
+    curNote = NOTES_STORE.notes.find(n => n.id === (curNote && curNote.id)) || curNote;
+    renderNotesList();
+    try { toast("Another tab changed your notes — both sets kept."); } catch(_){}
+  }
+}
+window.addEventListener("storage", e => {
+  if (e.newValue === null) return;
+  /* Compared against this profile's keys, so a second tab signed into a
+     different account is (correctly) ignored instead of merging its notes in. */
+  if (e.key === nsKey(LS_CONTENT)) return onForeignMirror(e.newValue);
+  if (e.key === nsKey(LS_NOTES)) return onForeignNotes(e.newValue);
+  if (e.key === nsKey(LS_HISTORY)){
+    try {
+      const parsed = JSON.parse(e.newValue);
+      if (parsed && parsed.notes && typeof parsed.notes === "object" && editor.value !== lastWrittenValue){
+        HIST_STORE = loadHistoryStore(); updateHistUI();   // adopt theirs, no merge fight over undo steps
+      }
+    } catch(_){}
+  }
+});
+/* No connection is a normal state here: every asset is local and the service
+   worker keeps them. Say so plainly instead of letting people wonder whether
+   their work is still going anywhere. */
+function setNetState(){
+  const el = document.getElementById("net-state");
+  if (!el) return;
+  const offline = navigator.onLine === false;
+  el.hidden = !offline;
+  document.documentElement.classList.toggle("is-offline", offline);
+}
+window.addEventListener("online", () => {
+  setNetState();
+  try { toast("Back online."); } catch(_){}
+  /* Anything queued while offline goes now, and the cloud copy is re-read in
+     case another device wrote in the meantime. */
+  try { if (CLOUD_ON){
+    cloudPush().catch(() => {});
+    cloudPull().catch(() => {});            // pull also re-queues never-uploaded images
+  } } catch(_){}
+});
+window.addEventListener("offline", () => { setNetState(); try { toast("No connection — editing and Export still work."); } catch(_){} });
+try { setNetState(); } catch(_){}
+
+/* A back/forward cache restore brings the page back without re-reading storage. */
+window.addEventListener("pageshow", e => {
+  if (!e.persisted) return;
+  const disk = lsGet(LS_NOTES);
+  if (disk && disk !== lastNotesRaw) onForeignNotes(disk);
+  const mirror = readMirror();
+  if (mirror && !mirror.legacy && mirror.id === (curNote && curNote.id) && mirror.text !== editor.value && editor.value === lastWrittenValue){
+    editor.value = mirror.text; lastWrittenValue = mirror.text; committedBase = mirror.text; queueRender();
+  }
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushEverything(); });
+
+/* ---------------- editor find bar (Ctrl/Cmd+F) ----------------
+   Read-only: it never touches editor.value or the document model. Hits are
+   painted in a metrics-matched overlay above the textarea, and every jump also
+   selects the hit in the field so Escape lands you on the found words. */
+(function editorFindBar(){
+  const bar = $("#editor-search");
+  const input = $("#editor-search-input");
+  const countEl = $("#editor-search-count");
+  const caseBtn = $("#editor-search-case");
+  const prevBtn = $("#editor-search-prev");
+  const nextBtn = $("#editor-search-next");
+  const closeBtn = $("#editor-search-close");
+  const findBtn = $("#btn-find");
+  const mirror = $("#editor-highlights");
+  if (!bar || !input || !countEl || !caseBtn || !prevBtn || !nextBtn || !closeBtn || !mirror) return;
+
+  const ResizeObserverCtor = typeof window.ResizeObserver === "function" ? window.ResizeObserver : null;
+  const MAX_MATCHES = 5000;   // total hits we count
+  const MAX_MARKS = 1200;     // hits we paint (keeps huge documents responsive)
+  let isOpen = false;
+  let matches = [];
+  let index = -1;
+  let caseSensitive = false;
+  let lastValue = null;
+  let inputTimer = null;
+  let docTimer = null;
+  let watchTimer = null;
+
+  function lineHeight(){
+    const lh = parseFloat(getComputedStyle(editor).lineHeight);
+    return isFinite(lh) && lh > 0 ? lh : 20;
+  }
+
+  /* keep the overlay box and its scroll position glued to the textarea */
+  function syncOverlay(){
+    mirror.style.width = editor.clientWidth + "px";
+    mirror.style.height = editor.clientHeight + "px";
+    mirror.scrollTop = editor.scrollTop;
+  }
+
+  /* Safety net: if this browser ever wraps the mirror differently from the
+     textarea, hide the marks rather than showing misplaced ones. Find and
+     navigation keep working either way. */
+  function verifyOverlay(){
+    let ok = true;
+    try {
+      if (editor.scrollHeight > editor.clientHeight + 2){
+        ok = Math.abs(mirror.scrollHeight - editor.scrollHeight) <= Math.max(40, lineHeight() * 2);
+      }
+    } catch(_) { ok = false; }
+    mirror.classList.toggle("off", !ok);
+  }
+
+  function collect(query){
+    const out = [];
+    if (!query) return out;
+    const raw = editor.value;
+    let hay = raw, needle = query;
+    if (!caseSensitive){
