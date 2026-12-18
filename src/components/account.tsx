@@ -197,6 +197,9 @@ export const DeviceStoragePanel = ({ onRestore, onNotify }: DevicePanelProps) =>
       </div>
 
       {!on && <p className="text-xs text-text/50">Keep notes and images on this phone as files.</p>}
+      {!on && !state.supported.folderPicker && !state.supported.opfs && (
+        <p className="text-[11px] text-text/40">This browser keeps notes only inside the app. Use “Download backup” to save a file.</p>
+      )}
 
       {on && (
         <div className="space-y-1 text-xs">
