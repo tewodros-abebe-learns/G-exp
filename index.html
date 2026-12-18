@@ -7,6 +7,18 @@
 <meta name="description" content="G/note. — paste Markdown and LaTeX and export a dense, GPAI-style multi-column cheat-sheet PDF.">
 <meta name="theme-color" content="#131314" id="meta-theme-color">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23171310'/%3E%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='27' font-weight='700' fill='%23f7b955' text-anchor='middle'%3EG/%3C/text%3E%3C/svg%3E">
+<!-- Installable PWA: the manifest plus real PNG icons (192/512/maskable) are what
+     make Chrome, Edge and Android offer "Add to Home screen"; the apple-* tags are
+     the same thing for iOS, which ignores manifests for icons and titles. -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="G/note.">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="application-name" content="G/note.">
 <link rel="stylesheet" href="vendor/katex.min.css">
 <style>
 /* Same body font GPAI embedded in the reference PDF (Liberation Serif),
@@ -501,6 +513,7 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .row-del{border:1px solid transparent;background:transparent;border-radius:9px;padding:6px;color:var(--muted);cursor:pointer;
   display:grid;place-items:center}
 .row-del:hover{color:var(--danger);border-color:var(--line-strong);background:var(--panel-2)}
+.home-more{width:100%;justify-content:center;margin-top:2px}
 .home-empty{border:1px dashed var(--line-strong);border-radius:14px;padding:15px;font-size:12.5px;color:var(--muted);
   background:var(--panel-2);line-height:1.6}
 
@@ -588,6 +601,17 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .md-media[data-size="medium"] img,.md-media[data-size="medium"] .yt-card,.md-media[data-size="medium"] a,.md-media[data-size="medium"] .yt-print-card{width:65%}
 .md-media[data-size="large"] img,.md-media[data-size="large"] .yt-card,.md-media[data-size="large"] a,.md-media[data-size="large"] .yt-print-card{width:85%}
 .md-media[data-size="full"] img,.md-media[data-size="full"] .yt-card,.md-media[data-size="full"] a,.md-media[data-size="full"] .yt-print-card{width:100%}
+/* The sheet sets `img{display:block;margin:.35em auto}`, and a block with auto
+   margins is centred no matter what its box says — so `@@right:small@@` resized a
+   photo in Full edit but never moved it, and the printed sheet did the same.
+   Alignment therefore drives the media element's own margins, not only the box's
+   text-align (which only ever moves inline content). */
+.md-media[data-align="left"] img,.md-media[data-align="left"] svg,.md-media[data-align="left"] .yt-card,
+.md-media[data-align="left"] .yt-print-card,.md-media[data-align="left"] .youtube-embed-wrapper{margin-left:0;margin-right:auto}
+.md-media[data-align="right"] img,.md-media[data-align="right"] svg,.md-media[data-align="right"] .yt-card,
+.md-media[data-align="right"] .yt-print-card,.md-media[data-align="right"] .youtube-embed-wrapper{margin-left:auto;margin-right:0}
+.md-media[data-align="center"] img,.md-media[data-align="center"] svg,.md-media[data-align="center"] .yt-card,
+.md-media[data-align="center"] .yt-print-card,.md-media[data-align="center"] .youtube-embed-wrapper{margin-left:auto;margin-right:auto}
 .read-empty{padding:40px 20px;text-align:center;color:var(--rd-mut);font-size:14px;line-height:1.7}
 
 /* ---------- Media: Uni.note's resize + align layer ----------
@@ -1379,6 +1403,11 @@ body.outline-closed .outline-pane{display:none}
       <span class="btn-label">Cloud</span>
     </button>
 
+    <button class="btn" id="btn-install" hidden title="Install G/note. as an app on this device">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 4v9"/><path d="m8.5 9.5 3.5 3.5 3.5-3.5"/><path d="M5 18.5h14"/></svg>
+      <span class="btn-label">Install</span>
+    </button>
+
     <button class="btn icon-only" id="btn-home" title="Home — notes, folders and reading" aria-label="Home">
       <svg class="icon" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6.5 10v9h11v-9"/></svg>
     </button>    <button class="btn icon-only" id="btn-theme" aria-pressed="false" title="Switch to dark mode" aria-label="Toggle dark mode">
@@ -1488,6 +1517,10 @@ $$\vec{F}=m\vec{a}$$
         <button class="btn small ghost" id="btn-image" title="Insert an image at the cursor">
           <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m5 18 5-5 3 3 2.5-2.5L21 19"/></svg>
           <span class="btn-label">Image</span>
+        </button>
+        <button class="btn small ghost" id="btn-media-layout" title="Size and alignment of the photo or video at the cursor">
+          <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15h18"/><path d="M7 9h6"/></svg>
+          <span class="btn-label">Photo layout</span>
         </button>
         <button class="btn small ghost icon-only" id="btn-topic" title="Keep this topic in one column — inserts a keep-topic tag above the current line" aria-label="Keep topic in one column">
           <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8"/><path d="M8 13h8"/><path d="M8 17h4"/></svg>
@@ -3657,7 +3690,11 @@ function postProcess(root, srcMd){
   });
   // images → figure (+ caption from title if present, else no forced caption)
   root.querySelectorAll("img").forEach(img => {
-    img.loading = "eager"; img.decoding = "sync";
+    /* `decoding = "sync"` made the browser decode every photo on the main thread
+       while it laid the sheet out — seconds of jank on an image-heavy note, on
+       every keystroke. imagesReady() awaits img.decode() before pagination, so
+       "async" measures exactly the same and stays off the typing path. */
+    img.loading = "eager"; img.decoding = "async";
     // No load listener here: imagesReady() already waits for load before
     // pagination. Listening unconditionally made every render queue another
     // render (new <img> → load → render → …) for any document with an image.
@@ -4598,6 +4635,24 @@ $("#file-md").addEventListener("change", e => {
   if (f) handleImportFile(f);
 });
 $("#btn-image").addEventListener("click", () => $("#file-img").click());
+/* the desk's own size + alignment control: same pop-up the reading view uses */
+try {
+  const bml = $("#btn-media-layout");
+  if (bml) bml.addEventListener("click", () => {
+    if (!openDeskMediaPop()) return;
+    /* a photo's own line may not be where the caret sits: move the caret there so
+       the next click targets the same media instead of drifting */
+    try {
+      const hint = DESK_MEDIA;
+      if (hint && Number.isFinite(hint.line)){
+        const lines = String($("#editor").value || "").split("\n");
+        let pos = 0;
+        for (let i = 0; i < hint.line && i < lines.length; i++) pos += lines[i].length + 1;
+        $("#editor").setSelectionRange(pos, pos + (lines[hint.line] || "").length);
+      }
+    } catch(_){}
+  });
+} catch(_){}
 $("#file-img").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) handleImageFile(f); });
 
 $("#btn-topic").addEventListener("click", () => {
@@ -5106,9 +5161,61 @@ function registerOfflineShell(){
   try {
     if (!("serviceWorker" in navigator)) return;
     if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.register("sw.js").then(reg => {
+      /* The worker skips waiting, so a deploy can replace the shell under an open
+         tab. Say so once: an offline visit afterwards should not look like a bug. */
+      let announced = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (announced) return;
+        announced = true;
+        try { if (reg && reg.active) toast("G/note. updated itself — the newest version is now live."); } catch(_){}
+      });
+    }).catch(() => {});
   } catch(_){}
 }
+/* ---------------- installable ----------------
+   Chrome, Edge and Android hand the prompt to the page; Safari and Firefox never
+   fire it, so the button stays hidden there and the manifest still makes the app
+   addable from the browser's own menu. */
+var INSTALL_PROMPT = null;
+function installedStandalone(){
+  try {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+    if (window.navigator && window.navigator.standalone === true) return true;
+  } catch(_){}
+  return false;
+}
+function wireInstallPrompt(){
+  try {
+    const b = $("#btn-install");
+    window.addEventListener("beforeinstallprompt", e => {
+      try { e.preventDefault(); } catch(_){}
+      INSTALL_PROMPT = e;
+      if (b && !installedStandalone()) b.hidden = false;
+    });
+    window.addEventListener("appinstalled", () => {
+      INSTALL_PROMPT = null;
+      if (b) b.hidden = true;
+      try { toast("Installed. G/note. now opens in its own window — and works with no connection."); } catch(_){}
+    });
+    if (b && !b.dataset.wired){
+      b.dataset.wired = "1";
+      b.addEventListener("click", async () => {
+        const p = INSTALL_PROMPT;
+        if (!p || typeof p.prompt !== "function"){
+          try { toast("This browser did not offer an install prompt. On iPhone or iPad: Share, then Add to Home Screen."); } catch(_){}
+          return;
+        }
+        INSTALL_PROMPT = null;
+        b.hidden = true;
+        try { p.prompt(); } catch(_){}
+        try { await p.userChoice; } catch(_){}
+      });
+    }
+    if (b && installedStandalone()) b.hidden = true;
+  } catch(_){}
+}
+try { wireInstallPrompt(); } catch(_){}
 
 function toast(msg){
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -5219,6 +5326,7 @@ async function adoptSession(session, reason){
     cloudNote(reason || "");
     DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
     unsubscribeRealtime(); stopPullHeartbeat();
+    try { clearPushRetry(); pushRetryDelay = PUSH_RETRY_MIN; } catch(_){}
     setCloudStatus("off");
     renderCloudUI();
     return;
@@ -5570,8 +5678,26 @@ async function cloudPush(){
     pushing = false;
     persistPending();
     setCloudStatus(ok ? "idle" : (DIRTY.size || DEAD.size ? "queue" : "error"));
+    /* A failed push with work still queued gets its own retry, backing off to a
+       minute so a dead server is not hammered and a live one is caught quickly. */
+    if (ok){ pushRetryDelay = PUSH_RETRY_MIN; clearPushRetry(); }
+    else if (DIRTY.size || DEAD.size) schedulePushRetry();
   }
   return ok;
+}
+/* ---------------- push retry with backoff ---------------- */
+const PUSH_RETRY_MIN = 4000, PUSH_RETRY_MAX = 60000;
+let pushRetryTimer = null, pushRetryDelay = PUSH_RETRY_MIN;
+function clearPushRetry(){ if (pushRetryTimer) clearTimeout(pushRetryTimer); pushRetryTimer = null; }
+function schedulePushRetry(){
+  if (pushRetryTimer || !CLOUD_ON) return;
+  const wait = pushRetryDelay;
+  pushRetryTimer = setTimeout(() => {
+    pushRetryTimer = null;
+    pushRetryDelay = Math.min(PUSH_RETRY_MAX, Math.round(pushRetryDelay * 2.5));
+    if (!CLOUD_ON || !(DIRTY.size || DEAD.size)) return;
+    cloudPush().catch(() => {});
+  }, wait);
 }
 async function pushNote(n){
   const row = rowOf(n);
@@ -5723,6 +5849,10 @@ function startPullHeartbeat(){
   stopPullHeartbeat();
   pullTimer = setInterval(() => {
     if (!CLOUD_ON || document.hidden) return;
+    /* A push that failed while the connection stayed up — a 500, a dropped
+       socket, a laptop waking from sleep — used to sit in the queue until the
+       next edit, because the heartbeat only ever pulled. Flush first, then read. */
+    if (DIRTY.size || DEAD.size) cloudPush().catch(() => {});
     cloudPull().catch(() => {});
   }, 60000);
 }
@@ -6356,11 +6486,32 @@ async function cloudRestoreAll(file){
 })();
 
 /* ---------------- boot ---------------- */
-applySettingsToControls(); applyCSSVars();
-initNotes();                        // notes library + content mirror (synchronous → refresh-safe)
-HIST_STORE = loadHistoryStore();
-committedBase = editor.value;
-updateHistUI();
+/* A throw anywhere in the synchronous boot used to leave a blank sheet with only a
+   console message. The notes are still in localStorage, so say what happened and
+   how to get at them instead. */
+function reportBootFailure(err){
+  try {
+    const host = pagesEl || document.body;
+    if (!host || host.querySelector(".fatal-error")) return;
+    const d = document.createElement("div");
+    d.className = "fatal-error";
+    d.setAttribute("role", "alert");
+    d.innerHTML = "<strong>G/note. could not finish starting.</strong>" +
+      "Your notes are still saved in this browser. Reload to try again, and if it " +
+      "keeps happening, export them from another device or write to the address in " +
+      "the help menu." +
+      "<br><small>" + escHtml(String((err && err.message) || err || "")) + "</small>";
+    host.appendChild(d);
+  } catch(_){}
+  try { toast("Something went wrong while starting — your notes are safe in this browser."); } catch(_){}
+}
+try {
+  applySettingsToControls(); applyCSSVars();
+  initNotes();                      // notes library + content mirror (synchronous → refresh-safe)
+  HIST_STORE = loadHistoryStore();
+  committedBase = editor.value;
+  updateHistUI();
+} catch(e){ reportBootFailure(e); }
 /* Cloud restore is deliberately async and after the local boot: the notes above
    are already on screen from this browser's own store, so a slow or dead network
    cannot delay or break the app. */
@@ -6510,7 +6661,10 @@ window.addEventListener("offline", () => { setNetState(); try { toast("No connec
 /* Retries also run when the reader comes back to the tab: storage that was full
    a moment ago may have room now, and the values are still in memory. */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible"){ try { retryPendingWrites(); } catch(_){} }
+  if (document.visibilityState !== "visible") return;
+  try { retryPendingWrites(); } catch(_){}
+  /* a tab that was backgrounded mid-sync comes back with work still queued */
+  try { if (CLOUD_ON && (DIRTY.size || DEAD.size)){ pushRetryDelay = PUSH_RETRY_MIN; cloudPush().catch(() => {}); } } catch(_){}
 });
 window.addEventListener("beforeunload", e => {
   if (!hasPendingLocalWrites()) return;
@@ -7610,10 +7764,36 @@ function escHtml(s){
   return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
     ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 }
+/* Home re-renders on every keystroke of its search field, and each row used to
+   strip markdown punctuation out of the whole note to count its words while the
+   filter lowercased every note's content again. Both are pure functions of a
+   note's own text, so they are memoised on id + updated + length and the cache is
+   dropped wholesale when it grows past the library it serves. */
+const HOME_MEMO_MAX = 600;
+const NOTE_WORDS_MEMO = new Map();
+const NOTE_HAY_MEMO = new Map();
+function noteMemoKey(n){
+  return String((n && n.id) || "") + "|" + Number((n && n.updated) || 0) + "|" +
+         String((n && n.content) || "").length;
+}
 function noteWords(n){
+  const key = noteMemoKey(n);
+  const hit = NOTE_WORDS_MEMO.get(key);
+  if (hit !== undefined) return hit;
+  if (NOTE_WORDS_MEMO.size >= HOME_MEMO_MAX) NOTE_WORDS_MEMO.clear();
   const t = String((n && n.content) || "").replace(/[#>*_`~\-\[\]()!]/g, " ");
-  const w = t.split(/\s+/).filter(Boolean);
-  return w.length;
+  const w = t.split(/\s+/).filter(Boolean).length;
+  NOTE_WORDS_MEMO.set(key, w);
+  return w;
+}
+function noteHay(n){
+  const key = noteMemoKey(n);
+  const hit = NOTE_HAY_MEMO.get(key);
+  if (hit !== undefined) return hit;
+  if (NOTE_HAY_MEMO.size >= HOME_MEMO_MAX) NOTE_HAY_MEMO.clear();
+  const hay = (String((n && n.title) || "") + " " + String((n && n.content) || "")).toLowerCase();
+  NOTE_HAY_MEMO.set(key, hay);
+  return hay;
 }
 function fmtWhen(ts){
   const d = new Date(Number(ts) || Date.now());
@@ -7651,6 +7831,11 @@ function uniCall(name, ...args){
 /* ---------- Home ---------- */
 let homeQuery = "";
 let homeFolderFilter = "";
+/* Home shows one page of rows and offers the rest, rather than either rendering
+   a thousand rows at once or silently hiding everything past the first 30. */
+const HOME_PAGE = 30, HOME_STEP = 60;
+let homeLimit = HOME_PAGE;
+let homeRenderTimer = null, lastHomeRenderAt = 0;
 /* Which branches are open. Kept beside the view rather than in the synced home
    state: it is this reader's own preference, not part of the library. Both the
    set and its key live with the other early state for the same reason. */
@@ -7673,8 +7858,7 @@ function homeNotes(){
 }
 function homeMatches(n, q){
   if (!q) return true;
-  const hay = (String(n.title || "") + " " + String(n.content || "")).toLowerCase();
-  return hay.indexOf(q) !== -1;
+  return noteHay(n).indexOf(q) !== -1;
 }
 function highlight(text, q){
   const safe = escHtml(text);
@@ -7712,7 +7896,10 @@ function folderRowHtml(f, q, depth, keep){
   const kids = folderChildren(f.id);
   const own = folderNoteCount(f.id, false);
   const below = folderNoteCount(f.id, true) - own;
-  const open = HOME_OPEN.has(f.id);
+  /* While a search is on, every branch that survived the filter is shown open:
+     the match is often a note three levels down, and a collapsed row hid it while
+     still claiming the folder matched. */
+  const open = q ? true : HOME_OPEN.has(f.id);
   if (keep && !keep[f.id]) return "";
   const twisty = kids.length
     ? `<button class="row-twisty" type="button" data-act="toggle-folder" data-id="${escHtml(f.id)}"
@@ -7780,7 +7967,9 @@ function renderHome(){
       all.length ? "Nothing matches that search." : "No notes yet."
     }</div>`;
   } else {
-    recent.innerHTML = notes.slice(0, 30).map(n => {
+    const shown = notes.slice(0, homeLimit);
+    const left = notes.length - shown.length;
+    recent.innerHTML = shown.map(n => {
       const w = noteWords(n), fld = folderName(noteFolder(n.id));
       const meta = [fmtWhen(n.updated), w + (w === 1 ? " word" : " words")].concat(fld ? [fld] : []).join(" · ");
       return rowHtml({
@@ -7789,7 +7978,10 @@ function renderHome(){
         meta: escHtml(meta),
         actions: [{ act:"open-note", label:"Open" }, { act:"full-edit", label:"Full edit" }]
       });
-    }).join("");
+    }).join("") + (left > 0
+      ? `<button class="btn small ghost home-more" type="button" data-act="home-more">Show ${
+          left > HOME_STEP ? HOME_STEP : left} more of ${notes.length} notes</button>`
+      : "");
   }
 
   /* folders, as a tree: top level first, each branch's children under it */
@@ -7810,6 +8002,26 @@ function renderHome(){
       : total ? "Folders - " + total + (total === 1 ? " folder" : " folders") + ", nested"
               : "Folders";
   }
+}
+/* At most one Home render per burst of typing: the first keystroke paints at once
+   (so a single tap never feels lagged and nothing reads a stale list), then a
+   fast typist gets one render per 90 ms plus one when they stop — instead of a
+   full re-render, word count and search pass on every single key. */
+const HOME_RENDER_GAP = 90;
+function queueHomeRender(){
+  const now = Date.now();
+  const due = HOME_RENDER_GAP - (now - lastHomeRenderAt);
+  if (due <= 0){
+    clearTimeout(homeRenderTimer); homeRenderTimer = null;
+    lastHomeRenderAt = now;
+    if (homeIsOpen()) renderHome();
+    return;
+  }
+  clearTimeout(homeRenderTimer);
+  homeRenderTimer = setTimeout(() => {
+    homeRenderTimer = null; lastHomeRenderAt = Date.now();
+    if (homeIsOpen()) renderHome();
+  }, due);
 }
 function showHome(){
   const v = $("#view-home");
@@ -8484,6 +8696,7 @@ function setMediaLayout(wrap, align, size){
 }
 function selectMedia(wrap){
   MEDIA_TARGET = (wrap && wrap.classList && wrap.classList.contains("media-embed-wrapper")) ? wrap : null;
+  if (MEDIA_TARGET){ try { syncDeskMediaUi(null); } catch(_){} }
   syncMediaUi(MEDIA_TARGET);
   return MEDIA_TARGET;
 }
@@ -9489,7 +9702,9 @@ function initUniMerge(){
   const search = $("#home-search");
   if (search && !search.dataset.wired){
     search.dataset.wired = "1";
-    search.addEventListener("input", () => { homeQuery = search.value || ""; renderHome(); });
+    search.addEventListener("input", () => {
+      homeQuery = search.value || ""; homeLimit = HOME_PAGE; queueHomeRender();
+    });
   }
   const clickables = [["home-recent", 1], ["home-folders", 1], ["home-recent-label", 1]];
   clickables.forEach(([id]) => {
@@ -9527,14 +9742,15 @@ function initUniMerge(){
           try { toast("Deleted. Put it back from Recently deleted within 30 days."); } catch(_){}
         });
       }
+      else if (a === "home-more"){ homeLimit += HOME_STEP; renderHome(); }
       else if (a === "open-folder"){
-        homeFolderFilter = idv; homeQuery = ""; if (search) search.value = "";
+        homeFolderFilter = idv; homeQuery = ""; homeLimit = HOME_PAGE; if (search) search.value = "";
         /* opening a folder also opens its branch, so its sub-folders are visible */
         HOME_OPEN.add(idv); saveHomeTree();
         renderHome();
       }
       else if (a === "toggle-folder"){ toggleFolderOpen(idv); renderHome(); }
-      else if (a === "clear-folder"){ homeFolderFilter = ""; renderHome(); }
+      else if (a === "clear-folder"){ homeFolderFilter = ""; homeLimit = HOME_PAGE; renderHome(); }
       else if (a === "rename-folder"){ openFolderDlg("rename", idv); }
       else if (a === "move-folder"){ openMoveDlg(idv); }
       else if (a === "del-folder"){
@@ -9813,10 +10029,122 @@ function detectMediaTarget(){
   const first = scope.querySelector ? scope.querySelector(".media-embed-wrapper") : null;
   return first ? selectMedia(first) : null;
 }
+/* ---------- Full edit: size and alignment with no wrapper to point at ----------
+   The sheet is a print surface: it deliberately carries no gears and no
+   `.media-embed-wrapper`, so `detectMediaTarget()` found nothing there and the
+   size buttons answered "Add a photo or a video first" on a page full of photos.
+   The only way to resize in Full edit was to type `@@right:small@@` by hand.
+   These helpers point the very same pop-up at the markdown line the caret is on
+   and write the marker there, so the desk and the reading view edit one source of
+   truth and a resize still survives reload, export and sync. */
+var DESK_MEDIA = null;
+function deskMediaHint(){
+  const ed = $("#editor");
+  if (!ed) return null;
+  const text = String(ed.value || "");
+  let tokens = [];
+  try { tokens = mediaTokensByLine(text) || []; } catch(_){ tokens = []; }
+  if (!tokens.length) return null;
+  const pos = Number(ed.selectionStart) || 0;
+  const caret = text.slice(0, pos).split("\n").length - 1;
+  let best = null, above = null, below = null;
+  tokens.forEach(t => {
+    if (t.line === caret && !best) best = t;
+    if (t.line <= caret && (!above || t.line > above.line)) above = t;
+    if (t.line > caret && (!below || t.line < below.line)) below = t;
+  });
+  best = best || above || below;
+  if (!best) return null;
+  const line = String(text.split("\n")[best.line] || "");
+  const m = /@@\s*([a-zA-Z]*)\s*(?::\s*([a-zA-Z]*)\s*)?@@/.exec(line);
+  let align = "center", size = "medium";
+  if (m){
+    const a = String(m[1] || "").toLowerCase(), b = String(m[2] || "").toLowerCase();
+    if (YT_ALIGNS.indexOf(a) >= 0) align = a;
+    if (YT_SIZES.indexOf(b) >= 0) size = b;
+    else if (YT_SIZES.indexOf(a) >= 0) size = a;
+  }
+  const ref = String(best.ref || "");
+  const video = ref.indexOf("gnote-img:") !== 0 && !!extractYouTubeId(ref);
+  return { line: best.line, src: ref, align, size, video };
+}
+function syncDeskMediaUi(hint){
+  DESK_MEDIA = hint ? { align: hint.align, size: hint.size, line: hint.line, src: hint.src, video: !!hint.video } : null;
+  const badge = $("#re-media-badge");
+  if (badge){
+    if (!hint) badge.hidden = true;
+    else {
+      badge.hidden = false;
+      const b = badge.querySelector("b");
+      if (b) b.textContent = (hint.video ? "Video" : "Photo") + " · " + hint.align + " · " +
+                             (YT_SIZE_PCT[hint.size] || 100) + "%";
+    }
+  }
+  [["#fmt-sizes", "media-size", "size"], ["#fmt-aligns", "media-align", "align"],
+   ["#mp-sizes", "mp-size", "size"], ["#mp-aligns", "mp-align", "align"]].forEach(([sel, attr, from]) => {
+    const box = $(sel); if (!box) return;
+    const want = hint ? hint[from] : null;
+    Array.prototype.forEach.call(box.querySelectorAll("[data-" + attr + "]"), b => {
+      if (!want) return;
+      b.setAttribute("aria-checked", b.getAttribute("data-" + attr) === want ? "true" : "false");
+    });
+  });
+  const chip = $("#fmt-target");
+  if (chip){
+    chip.textContent = "";
+    const c = document.createElement("span");
+    c.className = "pop-chip";
+    c.textContent = hint
+      ? (hint.video ? "Video player" : "Photo") + " on line " + (hint.line + 1) + " — " +
+        (YT_SIZE_PCT[hint.size] || 100) + "% · " + hint.align
+      : "Nothing selected — put the cursor on a photo or a video";
+    chip.appendChild(c);
+  }
+  const sub = $("#media-pop-sub");
+  if (sub) sub.textContent = !hint
+    ? "Applies to the photo or player you tapped."
+    : "Applies to the " + (hint.video ? "video" : "photo") + " on the line your cursor is on.";
+}
+function applyDeskMediaLayout(align, size){
+  const hint = deskMediaHint();
+  if (!hint){ syncDeskMediaUi(null); return false; }
+  const a = YT_ALIGNS.indexOf(align) >= 0 ? align : hint.align;
+  const k = YT_SIZES.indexOf(size) >= 0 ? size : hint.size;
+  const ed = $("#editor"), text = String(ed.value || "");
+  const next = updateMediaMarker(text, hint, a, k);
+  syncDeskMediaUi({ align: a, size: k, line: hint.line, src: hint.src, video: hint.video });
+  if (next === null){
+    try { toast("That photo's line could not be found — the note may have changed."); } catch(_){}
+    return false;
+  }
+  if (next !== text) setSurfaceText({ kind: "desk", el: ed }, next);
+  return true;
+}
+function openDeskMediaPop(){
+  const hint = deskMediaHint();
+  if (!hint){
+    try { toast("Put the cursor on a line with a photo or a video first."); } catch(_){}
+    return false;
+  }
+  MEDIA_TARGET = null;
+  syncDeskMediaUi(hint);
+  popOpen("media-pop");
+  return true;
+}
 function mediaLayoutChoice(attr, value){
+  /* Full edit first: a stale wrapper left over in the hidden reading view must
+     never be what the desk's size buttons write to. */
+  const surface = activeTextSurface();
+  if (surface && surface.kind === "desk" && !MEDIA_TARGET && deskMediaHint()){
+    applyDeskMediaLayout(attr === "size" ? null : value, attr === "size" ? value : null);
+    return;
+  }
   const target = detectMediaTarget();
   if (!target){
-    try { toast("Add a photo or a video first — then its size buttons work."); } catch(_){}
+    const msg = surface && surface.kind === "desk"
+      ? "Put the cursor on a line with a photo or a video first."
+      : "Add a photo or a video first — then its size buttons work.";
+    try { toast(msg); } catch(_){}
     return;
   }
   if (attr === "size") setMediaLayout(target, null, value);
@@ -10259,6 +10587,9 @@ var EXPORT_PAGE_CSS = [
   '.media-embed-wrapper[data-align="center"]{margin-left:auto;margin-right:auto}',
   '.media-embed-wrapper[data-align="right"]{margin-left:auto;margin-right:0}',
   '.media-embed-wrapper[data-align="left"]{margin-left:0;margin-right:auto}',
+  '.md-media[data-align="left"] img,.md-media[data-align="left"] svg{margin-left:0;margin-right:auto}',
+  '.md-media[data-align="right"] img,.md-media[data-align="right"] svg{margin-left:auto;margin-right:0}',
+  '.md-media[data-align="center"] img,.md-media[data-align="center"] svg{margin-left:auto;margin-right:auto}',
   '.media-embed-wrapper[data-size="small"]{width:35%}',
   '.media-embed-wrapper[data-size="medium"]{width:65%}',
   '.media-embed-wrapper[data-size="large"]{width:85%}',

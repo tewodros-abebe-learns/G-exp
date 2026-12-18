@@ -1,44 +1,3 @@
-        if (matches[i].end > anchor){ found = i; break; }
-      }
-      index = found === -1 ? 0 : found;
-    } else if (previous){
-      const same = matches.findIndex(m => m.start === previous.start);
-      index = same !== -1 ? same : Math.min(index, matches.length - 1);
-    } else {
-      index = 0;
-    }
-    if (index < 0 || index >= matches.length) index = 0;
-    showCount(false);
-    paint();
-    if (opts.jump && document.activeElement !== editor){
-      selectHit(matches[index]);
-      ensureVisible();
-    }
-  }
-
-  function step(dir){
-    if (!matches.length) return;
-    index = (index + dir + matches.length) % matches.length;
-    showCount(false);
-    paint();
-    selectHit(matches[index]);
-    ensureVisible();
-    if (document.activeElement !== input) input.focus({ preventScroll: true });
-  }
-
-  function open(){
-    if (isOpen){
-      input.focus({ preventScroll: true });
-      input.select();
-      return;
-    }
-    isOpen = true;
-    bar.classList.add("open");
-    if (findBtn) findBtn.setAttribute("aria-expanded", "true");
-    let seed = "";
-    try {
-      const sel = editor.value.slice(editor.selectionStart, editor.selectionEnd);
-      if (sel && sel.length <= 80 && sel.indexOf("\n") === -1) seed = sel;
     } catch(_){}
     if (seed) input.value = seed;
     syncOverlay();
@@ -930,10 +889,36 @@ function escHtml(s){
   return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
     ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 }
+/* Home re-renders on every keystroke of its search field, and each row used to
+   strip markdown punctuation out of the whole note to count its words while the
+   filter lowercased every note's content again. Both are pure functions of a
+   note's own text, so they are memoised on id + updated + length and the cache is
+   dropped wholesale when it grows past the library it serves. */
+const HOME_MEMO_MAX = 600;
+const NOTE_WORDS_MEMO = new Map();
+const NOTE_HAY_MEMO = new Map();
+function noteMemoKey(n){
+  return String((n && n.id) || "") + "|" + Number((n && n.updated) || 0) + "|" +
+         String((n && n.content) || "").length;
+}
 function noteWords(n){
+  const key = noteMemoKey(n);
+  const hit = NOTE_WORDS_MEMO.get(key);
+  if (hit !== undefined) return hit;
+  if (NOTE_WORDS_MEMO.size >= HOME_MEMO_MAX) NOTE_WORDS_MEMO.clear();
   const t = String((n && n.content) || "").replace(/[#>*_`~\-\[\]()!]/g, " ");
-  const w = t.split(/\s+/).filter(Boolean);
-  return w.length;
+  const w = t.split(/\s+/).filter(Boolean).length;
+  NOTE_WORDS_MEMO.set(key, w);
+  return w;
+}
+function noteHay(n){
+  const key = noteMemoKey(n);
+  const hit = NOTE_HAY_MEMO.get(key);
+  if (hit !== undefined) return hit;
+  if (NOTE_HAY_MEMO.size >= HOME_MEMO_MAX) NOTE_HAY_MEMO.clear();
+  const hay = (String((n && n.title) || "") + " " + String((n && n.content) || "")).toLowerCase();
+  NOTE_HAY_MEMO.set(key, hay);
+  return hay;
 }
 function fmtWhen(ts){
   const d = new Date(Number(ts) || Date.now());
@@ -971,6 +956,11 @@ function uniCall(name, ...args){
 /* ---------- Home ---------- */
 let homeQuery = "";
 let homeFolderFilter = "";
+/* Home shows one page of rows and offers the rest, rather than either rendering
+   a thousand rows at once or silently hiding everything past the first 30. */
+const HOME_PAGE = 30, HOME_STEP = 60;
+let homeLimit = HOME_PAGE;
+let homeRenderTimer = null, lastHomeRenderAt = 0;
 /* Which branches are open. Kept beside the view rather than in the synced home
    state: it is this reader's own preference, not part of the library. Both the
    set and its key live with the other early state for the same reason. */
@@ -993,8 +983,7 @@ function homeNotes(){
 }
 function homeMatches(n, q){
   if (!q) return true;
-  const hay = (String(n.title || "") + " " + String(n.content || "")).toLowerCase();
-  return hay.indexOf(q) !== -1;
+  return noteHay(n).indexOf(q) !== -1;
 }
 function highlight(text, q){
   const safe = escHtml(text);
@@ -1032,7 +1021,10 @@ function folderRowHtml(f, q, depth, keep){
   const kids = folderChildren(f.id);
   const own = folderNoteCount(f.id, false);
   const below = folderNoteCount(f.id, true) - own;
-  const open = HOME_OPEN.has(f.id);
+  /* While a search is on, every branch that survived the filter is shown open:
+     the match is often a note three levels down, and a collapsed row hid it while
+     still claiming the folder matched. */
+  const open = q ? true : HOME_OPEN.has(f.id);
   if (keep && !keep[f.id]) return "";
   const twisty = kids.length
     ? `<button class="row-twisty" type="button" data-act="toggle-folder" data-id="${escHtml(f.id)}"
@@ -1100,7 +1092,9 @@ function renderHome(){
       all.length ? "Nothing matches that search." : "No notes yet."
     }</div>`;
   } else {
-    recent.innerHTML = notes.slice(0, 30).map(n => {
+    const shown = notes.slice(0, homeLimit);
+    const left = notes.length - shown.length;
+    recent.innerHTML = shown.map(n => {
       const w = noteWords(n), fld = folderName(noteFolder(n.id));
       const meta = [fmtWhen(n.updated), w + (w === 1 ? " word" : " words")].concat(fld ? [fld] : []).join(" · ");
       return rowHtml({
@@ -1109,7 +1103,10 @@ function renderHome(){
         meta: escHtml(meta),
         actions: [{ act:"open-note", label:"Open" }, { act:"full-edit", label:"Full edit" }]
       });
-    }).join("");
+    }).join("") + (left > 0
+      ? `<button class="btn small ghost home-more" type="button" data-act="home-more">Show ${
+          left > HOME_STEP ? HOME_STEP : left} more of ${notes.length} notes</button>`
+      : "");
   }
 
   /* folders, as a tree: top level first, each branch's children under it */
@@ -1130,6 +1127,26 @@ function renderHome(){
       : total ? "Folders - " + total + (total === 1 ? " folder" : " folders") + ", nested"
               : "Folders";
   }
+}
+/* At most one Home render per burst of typing: the first keystroke paints at once
+   (so a single tap never feels lagged and nothing reads a stale list), then a
+   fast typist gets one render per 90 ms plus one when they stop — instead of a
+   full re-render, word count and search pass on every single key. */
+const HOME_RENDER_GAP = 90;
+function queueHomeRender(){
+  const now = Date.now();
+  const due = HOME_RENDER_GAP - (now - lastHomeRenderAt);
+  if (due <= 0){
+    clearTimeout(homeRenderTimer); homeRenderTimer = null;
+    lastHomeRenderAt = now;
+    if (homeIsOpen()) renderHome();
+    return;
+  }
+  clearTimeout(homeRenderTimer);
+  homeRenderTimer = setTimeout(() => {
+    homeRenderTimer = null; lastHomeRenderAt = Date.now();
+    if (homeIsOpen()) renderHome();
+  }, due);
 }
 function showHome(){
   const v = $("#view-home");
@@ -1804,6 +1821,7 @@ function setMediaLayout(wrap, align, size){
 }
 function selectMedia(wrap){
   MEDIA_TARGET = (wrap && wrap.classList && wrap.classList.contains("media-embed-wrapper")) ? wrap : null;
+  if (MEDIA_TARGET){ try { syncDeskMediaUi(null); } catch(_){} }
   syncMediaUi(MEDIA_TARGET);
   return MEDIA_TARGET;
 }
@@ -2230,3 +2248,47 @@ function mdHeadings(md){
 /* Derive the section list. Pure: same markdown in, same sections out. */
 function parseSections(md, fallbackTitle){
   const src = String(md == null ? "" : md);
+  const hs = mdHeadings(src);
+  const level = hs.some(h => h.level === 1) ? 1 : (hs.some(h => h.level === 2) ? 2 : 0);
+  const blocks = mdBlocks(src);
+  const cuts = level ? hs.filter(h => h.level === level) : [];
+  const secs = [];
+  if (!cuts.length){
+    secs.push({ index: 0, level: 0, text: String(fallbackTitle || "").trim() || "Whole note",
+                line: 0, start: 0, end: src.length, blockStart: 0, headings: hs.slice() });
+    return secs;
+  }
+  cuts.forEach((h, i) => {
+    const start = h.offset;
+    const end = i + 1 < cuts.length ? cuts[i + 1].offset : src.length;
+    const blk = blockAtOffset(blocks, start);
+    secs.push({ index: i, level: h.level, text: h.text || ("Section " + (i + 1)),
+                line: h.line, start, end, blockStart: blk ? blk.start : start, headings: [] });
+  });
+  /* markdown before the first cut heading is its own section, so nothing is
+     hidden by the switcher */
+  if (secs[0].start > 0){
+    const blk = blockAtOffset(blocks, 0);
+    secs.unshift({ index: 0, level: level, text: String(fallbackTitle || "").trim() || "Introduction",
+                   line: 0, start: 0, end: secs[0].start, blockStart: blk ? blk.start : 0, headings: [] });
+  }
+  hs.forEach(h => {
+    const at = secs.findIndex(sec => h.offset >= sec.start && h.offset < sec.end);
+    if (at >= 0) secs[at].headings.push(h);
+  });
+  return secs.map((sec, i) => Object.assign({}, sec, { index: i }));
+}
+function sectionOfOffset(offset){
+  const at = Number(offset) || 0;
+  for (let i = READ_SECTIONS.length - 1; i >= 0; i--) if (at >= READ_SECTIONS[i].start) return READ_SECTIONS[i];
+  return READ_SECTIONS.length ? READ_SECTIONS[0] : null;
+}
+function sectionIndexOfOffset(offset){
+  const sec = sectionOfOffset(offset);
+  return sec ? sec.index : 0;
+}
+/* The markdown of one section, as its own document. */
+function sectionMarkdown(i){
+  const sec = READ_SECTIONS[i] || READ_SECTIONS[SECTION_INDEX];
+  if (!sec) return "";
+  const src = curNote ? String(curNote.content || "") : "";

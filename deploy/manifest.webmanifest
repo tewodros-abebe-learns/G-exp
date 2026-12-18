@@ -1,0 +1,25 @@
+{
+  "name": "G/note. — Markdown + LaTeX notes",
+  "short_name": "G/note.",
+  "description": "Write notes in Markdown and LaTeX, read them anywhere, keep them in folders, and export a print-ready cheat-sheet PDF. Works with no connection.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "orientation": "any",
+  "background_color": "#131314",
+  "theme_color": "#131314",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["productivity", "education", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Home — notes and folders", "short_name": "Home", "url": "/", "description": "Your library, folders and search" },
+    { "name": "Straight to the editor", "short_name": "Editor", "url": "/#editor", "description": "Open the design studio desk" }
+  ]
+}

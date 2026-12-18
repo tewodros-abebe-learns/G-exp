@@ -8,6 +8,7 @@
  * Usage: node tools/tests/test_uninative_jsdom.mjs [path-to-index.html]
  */
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -2025,6 +2026,195 @@ ev("Drive: the setup card is a real dialog, labelled, and reachable from Export"
              lede: /client ID is not a secret/.test(d.textContent) };`);
   return (r.dialog && r.labelled && r.titled && r.inputLabel === 'Google OAuth client ID'
     && r.inputTitle === null && r.saveLabelled && r.lede) || JSON.stringify(r);
+});
+
+/* =================================================================== *
+ * The final hardening pass: alignment that moves, a desk that can resize,
+ * a Home that pages and opens what it finds, a sync that retries itself,
+ * and a shell that installs
+ * =================================================================== */
+ev("alignment moves a block photo on the sheet, not just its box's text-align", () => {
+  /* the screen sheet wraps its selector list over lines; the exported sheet keeps
+     each rule on one array line — so the two get their own windows */
+  const screen = /\.md-media\[data-align="right"\] img[\s\S]{0,320}?margin-left:auto;margin-right:0/.test(CSS);
+  const exported = (RAW.match(/'\.md-media\[data-align="right"\] img[\s\S]{0,80}?margin-left:auto;margin-right:0/g) || [])
+    .length >= 1 && RAW.includes("'.md-media[data-align=" + '"right"' + "] img");
+  return (screen && exported) || JSON.stringify({ screen, exported });
+});
+
+ev("Full edit sizes and aligns a photo from the caret's own line", async () => {
+  await JA(`
+    /* jsdom's Range has no boxes; the paginator's deepest-baseline probe must see
+       an empty list, exactly as it would on a zero-height column */
+    if (!window.Range.prototype.getClientRects){
+      window.Range.prototype.getClientRects = function(){ return []; };
+    }
+    return true;
+  `);
+  const r = await JA(`
+    showHome();
+    await imgPut('p9', 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+    const md = "# Layout note\\n\\nline two\\n\\n![pic](gnote-img:p9)\\n\\ntail.";
+    NOTES_STORE = { v:1, current:'L1', notes:[{id:'L1',title:'Layout note',content:md,created:1,updated:1}] };
+    curNote = NOTES_STORE.notes[0]; lastNotesRaw = JSON.stringify(NOTES_STORE); lsSet(LS_NOTES, lastNotesRaw);
+    showEditor();
+    const ed = document.getElementById('editor');
+    ed.value = md; saveContent(); await flushRender();
+    const lineStart = md.indexOf('![pic]');
+    ed.setSelectionRange(lineStart, lineStart);
+    const opened = openDeskMediaPop();
+    const dlgOpen = document.getElementById('media-pop').hasAttribute('open');
+    const hinted = DESK_MEDIA ? { size: DESK_MEDIA.size, align: DESK_MEDIA.align, line: DESK_MEDIA.line, video: DESK_MEDIA.video } : null;
+    mediaLayoutChoice('size', 'small');
+    const afterSize = ed.value;
+    mediaLayoutChoice('align', 'right');
+    const afterAlign = ed.value;
+    await flushRender();
+    const fig = document.querySelector('#pages .md-media, #preview-pane .md-media');
+    return { opened, dlgOpen, hinted,
+             hasSmall: afterSize.indexOf('@@center:small@@') !== -1,
+             hasRight: afterAlign.indexOf('@@right:small@@') !== -1,
+             lineKept: afterAlign.split('\\n')[4].indexOf('![pic]') === 0,
+             figSize: fig && fig.getAttribute('data-size'), figAlign: fig && fig.getAttribute('data-align') };
+  `);
+  return (r.opened && r.dlgOpen && r.hinted && r.hinted.size === "medium" && r.hinted.line === 4 &&
+          r.hinted.video === false && r.hasSmall && r.hasRight && r.lineKept &&
+          r.figSize === "small" && r.figAlign === "right") || JSON.stringify(r);
+});
+
+ev("the desk's size buttons never write into a stale reading-view wrapper", () => {
+  const r = J(`
+    const stale = document.createElement('div');
+    stale.className = 'media-embed-wrapper image-embed-wrapper md-media';
+    stale.setAttribute('data-src-line', '99'); stale.setAttribute('data-src-ref', 'gnote-img:ghost');
+    (document.getElementById('read-page') || document.body).appendChild(stale);
+    const before = document.getElementById('editor').value;
+    mediaLayoutChoice('align', 'left');
+    const after = document.getElementById('editor').value;
+    stale.remove();
+    return { staleTouched: stale.getAttribute('data-align'), editorWrote: after.indexOf('@@left:small@@') !== -1,
+             unchanged: before === after };
+  `);
+  return (r.staleTouched === null && r.editorWrote && !r.unchanged) || JSON.stringify(r);
+});
+
+ev("Home pages its rows and offers the rest instead of hiding them", () => {
+  const r = J(`
+    const notes = [];
+    for (let i = 0; i < 40; i++) notes.push({ id:'pg'+i, title:'Page note '+i, content:'body '+i, created:i, updated:i });
+    NOTES_STORE = { v:1, current:'pg0', notes }; curNote = notes[0];
+    lastNotesRaw = JSON.stringify(NOTES_STORE); lsSet(LS_NOTES, lastNotesRaw);
+    saveHome({ folders: [], folderOf: {} });
+    homeQuery = ''; homeFolderFilter = ''; homeLimit = HOME_PAGE;
+    showHome(); renderHome();
+    const first = document.querySelectorAll('#home-recent .row').length;
+    const more = document.querySelector('#home-recent .home-more');
+    const label = more && more.textContent;
+    if (more) more.click();
+    const after = document.querySelectorAll('#home-recent .row').length;
+    const moreGone = !document.querySelector('#home-recent .home-more');
+    renderHome();
+    return { first, moreLabel: label || '', after, moreGone, total: notes.length };
+  `);
+  return (r.first === 30 && /Show 10 more of 40 notes/.test(r.moreLabel) && r.after === 40 && r.moreGone)
+    || JSON.stringify(r);
+});
+
+ev("searching opens the branch that actually holds the match", async () => {
+  const r = await JA(`
+    const folders = [ { id:'r1', name:'Root one', order:0, parentId:null },
+                      { id:'c1', name:'Child one', order:1, parentId:'r1' },
+                      { id:'g1', name:'Deep leaf', order:2, parentId:'c1' } ];
+    saveHome({ folders, folderOf: { pg7: 'g1' } });
+    HOME_OPEN.clear(); saveHomeTree();
+    renderHome();
+    const collapsedBefore = document.querySelectorAll('#home-folders .row').length;
+    homeQuery = 'page note 7'; homeLimit = HOME_PAGE;
+    queueHomeRender(); await new Promise(r => setTimeout(r, 160));
+    const titles = [...document.querySelectorAll('#home-folders .row-title')].map(e => e.textContent);
+    homeQuery = ''; queueHomeRender(); await new Promise(r => setTimeout(r, 160));
+    return { collapsedBefore, titles };
+  `);
+  return (r.collapsedBefore === 1 && r.titles.includes("Deep leaf") && r.titles.includes("Child one"))
+    || JSON.stringify(r);
+});
+
+ev("Home's word counts and search haystacks are memoised per note", () => {
+  const r = J(`
+    NOTE_WORDS_MEMO.clear(); NOTE_HAY_MEMO.clear();
+    const n = NOTES_STORE.notes[0];
+    const w1 = noteWords(n);
+    /* poisoning the cache must change the next answer: a memo that is written but
+       never read is not a memo */
+    const key = noteMemoKey(n);
+    NOTE_WORDS_MEMO.set(key, 12345);
+    const w2 = noteWords(n);
+    homeMatches(n, 'body');
+    NOTE_HAY_MEMO.set(key, 'poisoned haystack');
+    const h2 = homeMatches(n, 'poisoned');
+    return { w1, w2, wordsReadFromCache: w2 === 12345, hayReadFromCache: h2 === true,
+             hayIsLower: (NOTE_HAY_MEMO.get(key) || '').indexOf('BODY') === -1 };
+  `);
+  return (r.w1 > 0 && r.wordsReadFromCache && r.hayReadFromCache && r.hayIsLower) || JSON.stringify(r);
+});
+
+ev("the shell is installable: manifest, real icons, apple tags", async () => {
+  const inHtml = RAW.includes('<link rel="manifest" href="manifest.webmanifest">') &&
+    RAW.includes('rel="apple-touch-icon"') && RAW.includes('name="apple-mobile-web-app-capable"') &&
+    RAW.includes('id="btn-install"');
+  const manifest = JSON.parse(await readFile(path.join(ROOT, "manifest.webmanifest"), "utf8"));
+  const iconsOk = manifest.icons.length >= 3 &&
+    manifest.icons.some(i => i.purpose === "maskable" && i.sizes === "512x512") &&
+    manifest.icons.every(i => existsSync(path.join(ROOT, i.src)));
+  const sw = await readFile(path.join(ROOT, "sw.js"), "utf8");
+  const swOk = /const VERSION = "9"/.test(sw) && sw.includes('"./manifest.webmanifest"') &&
+    sw.includes('"./icons/icon-192.png"') && /\/icons\//.test(sw) && /webmanifest\)\$/.test(sw);
+  const btn = J(`const b = document.getElementById('btn-install');
+    return { exists: !!b, hidden: !!(b && b.hidden), label: b && b.textContent.trim() };`);
+  return (inHtml && iconsOk && swOk && btn.exists && btn.hidden && btn.label === "Install")
+    || JSON.stringify({ inHtml, iconsOk, swOk, btn });
+});
+
+ev("the install button appears only when the browser offers a prompt", () => {
+  const r = J(`
+    const b = document.getElementById('btn-install');
+    const before = b.hidden;
+    window.dispatchEvent(new Event('beforeinstallprompt'));
+    const shown = !b.hidden && INSTALL_PROMPT !== null;
+    window.dispatchEvent(new Event('appinstalled'));
+    const after = b.hidden;
+    return { before, shown, after };
+  `);
+  return (r.before && r.shown && r.after) || JSON.stringify(r);
+});
+
+ev("a failed push arms its own retry and the heartbeat flushes the queue", async () => {
+  const r = await JA(`
+    const origPush = cloudPush;
+    let calls = 0;
+    cloudPush = async () => { calls++; return true; };
+    CLOUD_ON = true;
+    DIRTY.add('retry-probe');
+    clearPushRetry(); pushRetryDelay = PUSH_RETRY_MIN;
+    schedulePushRetry();
+    const armed = pushRetryTimer !== null;
+    const heartbeatFlushes = /startPullHeartbeat[\\s\\S]{0,700}?cloudPush\\(\\)/.test(String(window.eval('startPullHeartbeat.toString()')));
+    await new Promise(r => setTimeout(r, 4600));
+    cloudPush = origPush;
+    const fired = calls;
+    clearPushRetry(); DIRTY.delete('retry-probe'); CLOUD_ON = false;
+    return { armed, heartbeatFlushes, fired };
+  `);
+  return (r.armed && r.heartbeatFlushes && r.fired >= 1) || JSON.stringify(r);
+});
+
+ev("storage, render and boot failures all leave a readable message", () => {
+  const boot = /function reportBootFailure\(err\)\{/.test(RAW) &&
+    /try \{\n  applySettingsToControls\(\); applyCSSVars\(\);\n  initNotes\(\)/.test(RAW) &&
+    /\} catch\(e\)\{ reportBootFailure\(e\); \}/.test(RAW);
+  const decode = RAW.includes('img.decoding = "async"') && !RAW.includes('img.decoding = "sync"');
+  const fatal = /class="fatal-error"/.test(RAW) && /reportRenderError/.test(RAW);
+  return (boot && decode && fatal) || JSON.stringify({ boot, decode, fatal });
 });
 
 await runGates();

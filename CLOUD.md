@@ -729,12 +729,90 @@ from here because the connected Supabase account no longer has access to project
 (403 on `get_auth_config`; `list_projects` returns only the other app's `ntynmvzzeftwajmuzxrr`).
 
 **Gates.** `test_cloud_local.mjs` grew 63 → **91** (§12 image health, §13 persistence),
-`test_uninative_jsdom.mjs` 93 → **112** (§12 import destinations, §13 Drive); `test_features_jsdom.mjs` (56),
+`test_uninative_jsdom.mjs` 93 → **122** (§12 import destinations, §13 Drive, §15 hardening); `test_features_jsdom.mjs` (56),
 `test_unimerge_jsdom.mjs` (53), `test_polish_jsdom.mjs` (26) and `test_uniparity_jsdom.mjs` (32) are
-unchanged. **370 checks across six suites (56 + 91 + 53 + 26 + 32 + 112), all `CLEAN`.** Twenty-seven deliberate regressions were run against
+unchanged. **380 checks across six suites (56 + 91 + 53 + 26 + 32 + 122), all `CLEAN`.** Twenty-seven deliberate regressions were run against
 the new code and **all 27 were caught**: the stale-folder leak, imports that never open a note, sibling
 folders sharing one `order`, a lone `.md` eating the editor on Home, unfiled imports, unparented folder
 roots, each of the six image-health verdicts (including the two that must stay silent), the sign-out copy and
 its sample dedupe, its image namespace and its folder merge, and seven Drive mutants — the broad scope, a
 token on disk, no silent renewal, a mismatched multipart boundary, any string accepted as a client ID, the
 button label inverted, and a link that points nowhere.
+
+---
+
+## 15. The final hardening pass (sync, media layout, Home, PWA, security)
+
+One pass over everything the owner reported as rough, each fix proved by a gate before it landed.
+
+### 15.1 Image size and alignment in Full edit
+
+The sheet sets `img{display:block;margin:.35em auto}`, so an `@@right:small@@` directive resized a
+photo on the desk but could never move it: a block with auto margins is centred whatever its box says.
+Alignment now also drives the media element's own margins, on screen and in the exported sheet's style
+block (both are gated, and both mutants are caught). The desk gained a **Photo layout** button beside
+**Image**: `deskMediaHint()` finds the media token on the caret's line (nearest above, then below),
+`openDeskMediaPop()` points the reading view's own size/alignment pop-up at it, and
+`applyDeskMediaLayout()` writes the marker back through `updateMediaMarker()`, so the Markdown stays
+the single source of truth and a resize still survives reload, export and sync. A stale wrapper left in
+the hidden reading view can no longer be what the desk's buttons write to — the desk path runs first.
+
+### 15.2 Home: paging, honest search, and a render budget
+
+Rows were capped at 30 with no way to see the rest; now the list pages (`HOME_PAGE` 30, `HOME_STEP` 60)
+and a *Show N more of M notes* button raises the page, resetting whenever the query or folder changes.
+A search opens every branch that survived the filter, because a match three levels down inside a
+collapsed folder used to be invisible while its root still claimed to match. `noteWords()` and the
+search haystack are memoised per note (`id + updated + length`, dropped wholesale past 600 entries) and
+the search field renders on a leading edge plus at most one render per 90 ms, so typing in a large
+library costs one render per burst instead of one per key.
+
+### 15.3 Sync that finishes what it started
+
+A push that failed while the connection stayed up (a 500, a dropped socket, a waking laptop) sat in the
+queue until the next edit: the heartbeat only pulled. Now `cloudPush()` arms its own retry on failure —
+4 s doubling to a 60 s ceiling, cleared on success and on sign-out — the 60 s heartbeat flushes the
+queue before it pulls, and returning to a backgrounded tab flushes immediately. All three are gated,
+including a live wait that watches the armed retry fire.
+
+### 15.4 A real PWA
+
+`manifest.webmanifest` (standalone display, three PNG icons in `icons/`: 192, 512 and a 512 maskable
+whose mark stays inside Android's 66 % safe zone — drawn from scratch by `/tmp/mkicons.py`, no network),
+apple-* tags for iOS, and shell **v9**, which precaches the manifest and icons and lets them ride the
+cache-first lane. `registerOfflineShell()` says *G/note. updated itself* once when a new shell takes
+over mid-session, and `wireInstallPrompt()` shows the header **Install** button only when the browser
+actually offers `beforeinstallprompt`, hiding it again on `appinstalled` or in an already-standalone
+window. Safari and Firefox never fire the event, so the button stays hidden there and their own menus
+do the installing.
+
+### 15.5 Security and caching posture
+
+`vercel.json` now sends a Content-Security-Policy (`default-src 'self'`; inline styles/scripts, the
+vendored libraries, Supabase over https and wss, Google's sign-in and Drive endpoints, YouTube players;
+`object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'self'` plus the preview
+hosts so the owner's own tooling still embeds it), `Strict-Transport-Security`,
+`Cross-Origin-Opener-Policy: same-origin-allow-popups` (the Google pop-up keeps its opener, everyone
+else loses it) and `Cross-Origin-Resource-Policy: same-origin`. Cache-Control: vendor files and icons
+for a day or a week with `stale-while-revalidate`; `index.html`, `sw.js`, the manifest and everything
+else `must-revalidate`, so no deploy is ever pinned by a stale browser cache.
+
+### 15.6 Robustness
+
+Photos decode with `decoding="async"` — `imagesReady()` already awaits `img.decode()` before
+pagination, so the sheet measures identically while the main thread stays free for typing — and a
+throw anywhere in the synchronous boot now leaves a readable `.fatal-error` card (*your notes are
+still saved in this browser*) instead of a blank sheet.
+
+### 15.7 Gates
+
+`test_uninative_jsdom.mjs` 112 → **122**: alignment on screen and in the export, the desk's
+caret-line resize (marker written, line kept, sheet figure re-rendered), the stale-wrapper refusal,
+Home paging and its *Show more* button, search opening the holding branch, the memo actually being
+read (the cache is poisoned and the next answer must come from it), the installable shell (manifest,
+icons on disk, sw v9, button hidden), the install prompt lifecycle, the armed push retry with a live
+4 s wait plus the heartbeat flush, and the boot guard. **380 checks across six suites, all `CLEAN`.**
+Thirteen deliberate regressions were run against the new code and **all 13 were caught** — the screen
+and export alignment rules removed, the desk branch removed, the paging button removed, the search
+expansion removed, each memo's read removed, the install wiring removed, synchronous decoding
+restored, the boot guard made to rethrow and to swallow, and the retry left unarmed.

@@ -495,6 +495,7 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .row-del{border:1px solid transparent;background:transparent;border-radius:9px;padding:6px;color:var(--muted);cursor:pointer;
   display:grid;place-items:center}
 .row-del:hover{color:var(--danger);border-color:var(--line-strong);background:var(--panel-2)}
+.home-more{width:100%;justify-content:center;margin-top:2px}
 .home-empty{border:1px dashed var(--line-strong);border-radius:14px;padding:15px;font-size:12.5px;color:var(--muted);
   background:var(--panel-2);line-height:1.6}
 
@@ -582,6 +583,17 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .md-media[data-size="medium"] img,.md-media[data-size="medium"] .yt-card,.md-media[data-size="medium"] a,.md-media[data-size="medium"] .yt-print-card{width:65%}
 .md-media[data-size="large"] img,.md-media[data-size="large"] .yt-card,.md-media[data-size="large"] a,.md-media[data-size="large"] .yt-print-card{width:85%}
 .md-media[data-size="full"] img,.md-media[data-size="full"] .yt-card,.md-media[data-size="full"] a,.md-media[data-size="full"] .yt-print-card{width:100%}
+/* The sheet sets `img{display:block;margin:.35em auto}`, and a block with auto
+   margins is centred no matter what its box says — so `@@right:small@@` resized a
+   photo in Full edit but never moved it, and the printed sheet did the same.
+   Alignment therefore drives the media element's own margins, not only the box's
+   text-align (which only ever moves inline content). */
+.md-media[data-align="left"] img,.md-media[data-align="left"] svg,.md-media[data-align="left"] .yt-card,
+.md-media[data-align="left"] .yt-print-card,.md-media[data-align="left"] .youtube-embed-wrapper{margin-left:0;margin-right:auto}
+.md-media[data-align="right"] img,.md-media[data-align="right"] svg,.md-media[data-align="right"] .yt-card,
+.md-media[data-align="right"] .yt-print-card,.md-media[data-align="right"] .youtube-embed-wrapper{margin-left:auto;margin-right:0}
+.md-media[data-align="center"] img,.md-media[data-align="center"] svg,.md-media[data-align="center"] .yt-card,
+.md-media[data-align="center"] .yt-print-card,.md-media[data-align="center"] .youtube-embed-wrapper{margin-left:auto;margin-right:auto}
 .read-empty{padding:40px 20px;text-align:center;color:var(--rd-mut);font-size:14px;line-height:1.7}
 
 /* ---------- Media: Uni.note's resize + align layer ----------

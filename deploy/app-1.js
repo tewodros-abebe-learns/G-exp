@@ -1344,7 +1344,11 @@ function postProcess(root, srcMd){
   });
   // images → figure (+ caption from title if present, else no forced caption)
   root.querySelectorAll("img").forEach(img => {
-    img.loading = "eager"; img.decoding = "sync";
+    /* `decoding = "sync"` made the browser decode every photo on the main thread
+       while it laid the sheet out — seconds of jank on an image-heavy note, on
+       every keystroke. imagesReady() awaits img.decode() before pagination, so
+       "async" measures exactly the same and stays off the typing path. */
+    img.loading = "eager"; img.decoding = "async";
     // No load listener here: imagesReady() already waits for load before
     // pagination. Listening unconditionally made every render queue another
     // render (new <img> → load → render → …) for any document with an image.
@@ -2135,3 +2139,73 @@ function fileToDataURL(file){
 async function handleImageFile(file){
   if (!file) return;
   if (!file.type || !file.type.startsWith("image/")){ toast("That file is not an image."); return; }
+  try {
+    askPersistentStorage();
+    let url = await fileToDataURL(file);
+    if (typeof url !== "string" || !url.startsWith("data:")) throw new Error("The browser did not return image data.");
+    url = await fitImageData(url, file.type || "");
+    const alt = (file.name || "image").replace(/\.[^.]+$/,"").replace(/[\[\]]/g,"");
+    await IMG_READY;
+    const id = makeImgId();
+    const stored = await imgPut(id, url);
+    if (stored){
+      // The editor shows a short tag instead of megabytes of base64.
+      insertAtCursor("\n\n![" + alt + "](gnote-img:" + id + ")\n\n");
+      toast("Image stored — a short tag stands for it in the editor");
+    } else {
+      insertAtCursor("\n\n![" + alt + "](" + url + ")\n\n");   // storage unavailable: old inline behaviour
+      toast("Image embedded");
+    }
+  } catch(e) {
+    console.error(e);
+    toast("Could not embed that image: " + (e.message || e));
+  }
+}
+/* Two storage guards for photos on a phone:
+   - ask the browser to keep this origin's data (Safari otherwise evicts it after
+     a week of not being used, and any browser may evict under pressure);
+   - if the photo would not fit in the space that is actually left, scale it down
+     on a canvas before storing it, rather than discovering the quota mid-write. */
+let persistAsked = false;
+function askPersistentStorage(){
+  if (persistAsked) return;
+  persistAsked = true;
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch(_){}
+}
+async function storageHeadroom(){
+  try {
+    if (!navigator.storage || !navigator.storage.estimate) return Infinity;
+    const est = await navigator.storage.estimate();
+    if (!est || !est.quota) return Infinity;
+    return Math.max(0, est.quota - (est.usage || 0));
+  } catch(_) { return Infinity; }
+}
+function loadImageEl(url){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("could not decode that image"));
+    img.src = url;
+  });
+}
+async function fitImageData(url, type){
+  const head = await storageHeadroom();
+  if (!isFinite(head) || url.length * 2.2 <= head) return url;   // fits comfortably
+  try {
+    const img = await loadImageEl(url);
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    if (!w0 || !h0) return url;
+    const png = /^image\/png/i.test(type || "");
+    let maxSide = 1600;
+    for (let attempt = 0; attempt < 3; attempt++){
+      const k = Math.min(1, maxSide / Math.max(w0, h0));
+      const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d");
+      cx.imageSmoothingQuality = "high";
+      if (!png){ cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h); }
+      cx.drawImage(img, 0, 0, w, h);
+      const out = png ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.85);
+      if (!isFinite(head) || out.length * 2.2 <= head) return out;
+      maxSide = Math.round(maxSide * 0.7);

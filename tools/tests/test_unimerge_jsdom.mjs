@@ -296,18 +296,24 @@ ev("recent notes list every note, newest first, with a word count", () => W(`(()
   return ids.length >= 2 && rows.slice(0, ids.length).join() === ids.slice(0, rows.length).join()
     && /word/.test(document.querySelector('#home-recent .row-meta').textContent);
 })()`));
-ev("search narrows the list and highlights the match", () => W(`(() => {
+ev("search narrows the list and highlights the match", () => W(`(async () => {
   showEditor(); createNote();
   curNote.title = 'Thylakoid membranes'; curNote.content = 'Where the light reactions happen.';
   showHome();
+  /* Home renders on a leading edge plus at most once per 90 ms while typing, so a
+     burst is one render; between deliberate keystrokes give the throttle its due. */
+  const settle = () => new Promise(r => setTimeout(r, 140));
   const s = document.getElementById('home-search');
   s.value = 'thylakoid'; s.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await settle();
   const hits = document.querySelectorAll('#home-recent .row').length;
   const mark = document.querySelector('#home-recent mark.hl');
   s.value = 'zzzznothing'; s.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await settle();
   const none = document.querySelectorAll('#home-recent .row').length === 0
     && !!document.querySelector('#home-recent .home-empty');
   s.value = ''; s.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await settle();
   return hits >= 1 && !!mark && mark.textContent.toLowerCase() === 'thylakoid' && none;
 })()`));
 ev("pressing / on Home focuses the search field", () => W(`(() => {

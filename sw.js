@@ -11,8 +11,8 @@
  *     makes vendor/ and the fonts instant on later visits.
  * Bump VERSION when the shell changes shape; old caches are dropped on activate.
  */
-const VERSION = "8";   // v8 adds folder-aware import, the image-health banner that heals before it speaks,
-                       // sign-out that keeps the desk, and Save to Google Drive
+const VERSION = "9";   // v9 makes it a real PWA: the manifest and the installable icons are
+                       // precached, and they ride the cache-first lane so an installed app boots offline
 const CACHE = "gnote-shell-v" + VERSION;
 const CORE = [
   "./",
@@ -24,6 +24,10 @@ const CORE = [
   "./vendor/html2canvas.min.js",
   "./vendor/jspdf.umd.min.js",
   "./vendor/supabase.min.js",
+  "./manifest.webmanifest",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png",
 ];
 /* The sheet and the formulas are set in local font files; without them an
    offline visit would fall back to system faces and re-flow the whole sheet. */
@@ -110,7 +114,8 @@ self.addEventListener("activate", event => {
   })());
 });
 
-const isAsset = url => /\/vendor\//.test(url.pathname) || /\.(woff2?|ttf|css|js)$/i.test(url.pathname);
+const isAsset = url => /\/vendor\//.test(url.pathname) || /\/icons\//.test(url.pathname) ||
+                       /\.(woff2?|ttf|css|js|png|svg|webmanifest)$/i.test(url.pathname);
 
 async function networkFirst(request){
   const cache = await caches.open(CACHE);

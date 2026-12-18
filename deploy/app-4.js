@@ -1,47 +1,3 @@
-  const hs = mdHeadings(src);
-  const level = hs.some(h => h.level === 1) ? 1 : (hs.some(h => h.level === 2) ? 2 : 0);
-  const blocks = mdBlocks(src);
-  const cuts = level ? hs.filter(h => h.level === level) : [];
-  const secs = [];
-  if (!cuts.length){
-    secs.push({ index: 0, level: 0, text: String(fallbackTitle || "").trim() || "Whole note",
-                line: 0, start: 0, end: src.length, blockStart: 0, headings: hs.slice() });
-    return secs;
-  }
-  cuts.forEach((h, i) => {
-    const start = h.offset;
-    const end = i + 1 < cuts.length ? cuts[i + 1].offset : src.length;
-    const blk = blockAtOffset(blocks, start);
-    secs.push({ index: i, level: h.level, text: h.text || ("Section " + (i + 1)),
-                line: h.line, start, end, blockStart: blk ? blk.start : start, headings: [] });
-  });
-  /* markdown before the first cut heading is its own section, so nothing is
-     hidden by the switcher */
-  if (secs[0].start > 0){
-    const blk = blockAtOffset(blocks, 0);
-    secs.unshift({ index: 0, level: level, text: String(fallbackTitle || "").trim() || "Introduction",
-                   line: 0, start: 0, end: secs[0].start, blockStart: blk ? blk.start : 0, headings: [] });
-  }
-  hs.forEach(h => {
-    const at = secs.findIndex(sec => h.offset >= sec.start && h.offset < sec.end);
-    if (at >= 0) secs[at].headings.push(h);
-  });
-  return secs.map((sec, i) => Object.assign({}, sec, { index: i }));
-}
-function sectionOfOffset(offset){
-  const at = Number(offset) || 0;
-  for (let i = READ_SECTIONS.length - 1; i >= 0; i--) if (at >= READ_SECTIONS[i].start) return READ_SECTIONS[i];
-  return READ_SECTIONS.length ? READ_SECTIONS[0] : null;
-}
-function sectionIndexOfOffset(offset){
-  const sec = sectionOfOffset(offset);
-  return sec ? sec.index : 0;
-}
-/* The markdown of one section, as its own document. */
-function sectionMarkdown(i){
-  const sec = READ_SECTIONS[i] || READ_SECTIONS[SECTION_INDEX];
-  if (!sec) return "";
-  const src = curNote ? String(curNote.content || "") : "";
   return src.slice(sec.start, sec.end).replace(/^\n+/, "").replace(/\s+$/, "");
 }
 function currentSection(){ return READ_SECTIONS[SECTION_INDEX] || READ_SECTIONS[0] || null; }
@@ -577,7 +533,9 @@ function initUniMerge(){
   const search = $("#home-search");
   if (search && !search.dataset.wired){
     search.dataset.wired = "1";
-    search.addEventListener("input", () => { homeQuery = search.value || ""; renderHome(); });
+    search.addEventListener("input", () => {
+      homeQuery = search.value || ""; homeLimit = HOME_PAGE; queueHomeRender();
+    });
   }
   const clickables = [["home-recent", 1], ["home-folders", 1], ["home-recent-label", 1]];
   clickables.forEach(([id]) => {
@@ -615,14 +573,15 @@ function initUniMerge(){
           try { toast("Deleted. Put it back from Recently deleted within 30 days."); } catch(_){}
         });
       }
+      else if (a === "home-more"){ homeLimit += HOME_STEP; renderHome(); }
       else if (a === "open-folder"){
-        homeFolderFilter = idv; homeQuery = ""; if (search) search.value = "";
+        homeFolderFilter = idv; homeQuery = ""; homeLimit = HOME_PAGE; if (search) search.value = "";
         /* opening a folder also opens its branch, so its sub-folders are visible */
         HOME_OPEN.add(idv); saveHomeTree();
         renderHome();
       }
       else if (a === "toggle-folder"){ toggleFolderOpen(idv); renderHome(); }
-      else if (a === "clear-folder"){ homeFolderFilter = ""; renderHome(); }
+      else if (a === "clear-folder"){ homeFolderFilter = ""; homeLimit = HOME_PAGE; renderHome(); }
       else if (a === "rename-folder"){ openFolderDlg("rename", idv); }
       else if (a === "move-folder"){ openMoveDlg(idv); }
       else if (a === "del-folder"){
@@ -901,10 +860,122 @@ function detectMediaTarget(){
   const first = scope.querySelector ? scope.querySelector(".media-embed-wrapper") : null;
   return first ? selectMedia(first) : null;
 }
+/* ---------- Full edit: size and alignment with no wrapper to point at ----------
+   The sheet is a print surface: it deliberately carries no gears and no
+   `.media-embed-wrapper`, so `detectMediaTarget()` found nothing there and the
+   size buttons answered "Add a photo or a video first" on a page full of photos.
+   The only way to resize in Full edit was to type `@@right:small@@` by hand.
+   These helpers point the very same pop-up at the markdown line the caret is on
+   and write the marker there, so the desk and the reading view edit one source of
+   truth and a resize still survives reload, export and sync. */
+var DESK_MEDIA = null;
+function deskMediaHint(){
+  const ed = $("#editor");
+  if (!ed) return null;
+  const text = String(ed.value || "");
+  let tokens = [];
+  try { tokens = mediaTokensByLine(text) || []; } catch(_){ tokens = []; }
+  if (!tokens.length) return null;
+  const pos = Number(ed.selectionStart) || 0;
+  const caret = text.slice(0, pos).split("\n").length - 1;
+  let best = null, above = null, below = null;
+  tokens.forEach(t => {
+    if (t.line === caret && !best) best = t;
+    if (t.line <= caret && (!above || t.line > above.line)) above = t;
+    if (t.line > caret && (!below || t.line < below.line)) below = t;
+  });
+  best = best || above || below;
+  if (!best) return null;
+  const line = String(text.split("\n")[best.line] || "");
+  const m = /@@\s*([a-zA-Z]*)\s*(?::\s*([a-zA-Z]*)\s*)?@@/.exec(line);
+  let align = "center", size = "medium";
+  if (m){
+    const a = String(m[1] || "").toLowerCase(), b = String(m[2] || "").toLowerCase();
+    if (YT_ALIGNS.indexOf(a) >= 0) align = a;
+    if (YT_SIZES.indexOf(b) >= 0) size = b;
+    else if (YT_SIZES.indexOf(a) >= 0) size = a;
+  }
+  const ref = String(best.ref || "");
+  const video = ref.indexOf("gnote-img:") !== 0 && !!extractYouTubeId(ref);
+  return { line: best.line, src: ref, align, size, video };
+}
+function syncDeskMediaUi(hint){
+  DESK_MEDIA = hint ? { align: hint.align, size: hint.size, line: hint.line, src: hint.src, video: !!hint.video } : null;
+  const badge = $("#re-media-badge");
+  if (badge){
+    if (!hint) badge.hidden = true;
+    else {
+      badge.hidden = false;
+      const b = badge.querySelector("b");
+      if (b) b.textContent = (hint.video ? "Video" : "Photo") + " · " + hint.align + " · " +
+                             (YT_SIZE_PCT[hint.size] || 100) + "%";
+    }
+  }
+  [["#fmt-sizes", "media-size", "size"], ["#fmt-aligns", "media-align", "align"],
+   ["#mp-sizes", "mp-size", "size"], ["#mp-aligns", "mp-align", "align"]].forEach(([sel, attr, from]) => {
+    const box = $(sel); if (!box) return;
+    const want = hint ? hint[from] : null;
+    Array.prototype.forEach.call(box.querySelectorAll("[data-" + attr + "]"), b => {
+      if (!want) return;
+      b.setAttribute("aria-checked", b.getAttribute("data-" + attr) === want ? "true" : "false");
+    });
+  });
+  const chip = $("#fmt-target");
+  if (chip){
+    chip.textContent = "";
+    const c = document.createElement("span");
+    c.className = "pop-chip";
+    c.textContent = hint
+      ? (hint.video ? "Video player" : "Photo") + " on line " + (hint.line + 1) + " — " +
+        (YT_SIZE_PCT[hint.size] || 100) + "% · " + hint.align
+      : "Nothing selected — put the cursor on a photo or a video";
+    chip.appendChild(c);
+  }
+  const sub = $("#media-pop-sub");
+  if (sub) sub.textContent = !hint
+    ? "Applies to the photo or player you tapped."
+    : "Applies to the " + (hint.video ? "video" : "photo") + " on the line your cursor is on.";
+}
+function applyDeskMediaLayout(align, size){
+  const hint = deskMediaHint();
+  if (!hint){ syncDeskMediaUi(null); return false; }
+  const a = YT_ALIGNS.indexOf(align) >= 0 ? align : hint.align;
+  const k = YT_SIZES.indexOf(size) >= 0 ? size : hint.size;
+  const ed = $("#editor"), text = String(ed.value || "");
+  const next = updateMediaMarker(text, hint, a, k);
+  syncDeskMediaUi({ align: a, size: k, line: hint.line, src: hint.src, video: hint.video });
+  if (next === null){
+    try { toast("That photo's line could not be found — the note may have changed."); } catch(_){}
+    return false;
+  }
+  if (next !== text) setSurfaceText({ kind: "desk", el: ed }, next);
+  return true;
+}
+function openDeskMediaPop(){
+  const hint = deskMediaHint();
+  if (!hint){
+    try { toast("Put the cursor on a line with a photo or a video first."); } catch(_){}
+    return false;
+  }
+  MEDIA_TARGET = null;
+  syncDeskMediaUi(hint);
+  popOpen("media-pop");
+  return true;
+}
 function mediaLayoutChoice(attr, value){
+  /* Full edit first: a stale wrapper left over in the hidden reading view must
+     never be what the desk's size buttons write to. */
+  const surface = activeTextSurface();
+  if (surface && surface.kind === "desk" && !MEDIA_TARGET && deskMediaHint()){
+    applyDeskMediaLayout(attr === "size" ? null : value, attr === "size" ? value : null);
+    return;
+  }
   const target = detectMediaTarget();
   if (!target){
-    try { toast("Add a photo or a video first — then its size buttons work."); } catch(_){}
+    const msg = surface && surface.kind === "desk"
+      ? "Put the cursor on a line with a photo or a video first."
+      : "Add a photo or a video first — then its size buttons work.";
+    try { toast(msg); } catch(_){}
     return;
   }
   if (attr === "size") setMediaLayout(target, null, value);
@@ -1347,6 +1418,9 @@ var EXPORT_PAGE_CSS = [
   '.media-embed-wrapper[data-align="center"]{margin-left:auto;margin-right:auto}',
   '.media-embed-wrapper[data-align="right"]{margin-left:auto;margin-right:0}',
   '.media-embed-wrapper[data-align="left"]{margin-left:0;margin-right:auto}',
+  '.md-media[data-align="left"] img,.md-media[data-align="left"] svg{margin-left:0;margin-right:auto}',
+  '.md-media[data-align="right"] img,.md-media[data-align="right"] svg{margin-left:auto;margin-right:0}',
+  '.md-media[data-align="center"] img,.md-media[data-align="center"] svg{margin-left:auto;margin-right:auto}',
   '.media-embed-wrapper[data-size="small"]{width:35%}',
   '.media-embed-wrapper[data-size="medium"]{width:65%}',
   '.media-embed-wrapper[data-size="large"]{width:85%}',

@@ -1,34 +1,50 @@
 {
   "app-1.js": {
-    "bytes": 105841,
-    "sha1": "038e329521ccb73433aea403effe4408f9a85bab"
+    "bytes": 109283,
+    "sha1": "bf33ae7f6896117439b26c9ca4e5abb7cc806b92"
   },
   "app-2.js": {
-    "bytes": 105831,
-    "sha1": "12d73754387f7f2cdcebb5ae7999a09410efcd56"
+    "bytes": 109382,
+    "sha1": "ef5c627763ab58d066b9f6d7636234d028ef69b7"
   },
   "app-3.js": {
-    "bytes": 105724,
-    "sha1": "8dbf086263d5729c0551280b3ed36dcee9bb0851"
+    "bytes": 109238,
+    "sha1": "7287e93e6084488d7674c2a11d2bed6e23959939"
   },
   "app-4.js": {
-    "bytes": 105680,
-    "sha1": "a83ef86a776e8c10b12eb81d08c5f24af476a26e"
+    "bytes": 109141,
+    "sha1": "8e184f2cdcc6ee801ba14a9e955c7b4bb657dad0"
   },
   "app.css": {
-    "bytes": 57959,
-    "sha1": "a100d84b60a317eb9afbc653100fbbab7c0b637c"
+    "bytes": 59122,
+    "sha1": "3d1e1058aa3d8ad0233a527a3ad6a03a07aa2fff"
+  },
+  "icons/icon-192.png": {
+    "bytes": 2407,
+    "sha1": "a059f701ca702af6a2b425f2bc6084348fbf419f"
+  },
+  "icons/icon-512.png": {
+    "bytes": 6595,
+    "sha1": "baaabfce90a147c9dca66ad6dcca5cd902034017"
+  },
+  "icons/icon-maskable-512.png": {
+    "bytes": 4233,
+    "sha1": "f417e35c36be8af8a0da211e2d21da8644e23947"
   },
   "index.html": {
-    "bytes": 63775,
-    "sha1": "f00e2321a87b0e96c8efe84d7e1a6bd7fc930f33"
+    "bytes": 65203,
+    "sha1": "02b635813910880b94723a1c24817959a30adfb4"
+  },
+  "manifest.webmanifest": {
+    "bytes": 1161,
+    "sha1": "7a17049f26bbd9e3d00ec64500924357966be4ea"
   },
   "sheet.css": {
     "bytes": 30213,
     "sha1": "fdd0ed3eb69f6a23d1eeea90c97d2e266bd690c7"
   },
   "vercel.json": {
-    "bytes": 407,
-    "sha1": "0a0821423a5a14fd73e6ada075f6419f84c87b08"
+    "bytes": 2058,
+    "sha1": "b964cdbb0c1050204c68c067f458e12ef2aed76b"
   }
 }

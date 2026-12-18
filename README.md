@@ -88,10 +88,11 @@ One deliberate difference remains, to protect what already worked:
 
 Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**53 checks**),
 `tools/tests/test_uniparity_jsdom.mjs` (**32 checks** for the inline editor, the preference-panel features
-and the landing rule) and `tools/tests/test_uninative_jsdom.mjs` (**93 checks** for the Uni.note-native
+and the landing rule) and `tools/tests/test_uninative_jsdom.mjs` (**122 checks** for the Uni.note-native
 design system, the media layer, the pop-ups, sections and outline, export and import, the folder tree,
-Recently deleted, the storage retry lanes and the state sync), which run next to the other suites —
-**323 checks across six suites**, all of which must end `CLEAN` before a deploy.
+Recently deleted, the storage retry lanes, the state sync, the Drive button and the installable-shell
+gates), which run next to the other suites —
+**380 checks across six suites**, all of which must end `CLEAN` before a deploy.
 
 ## Cloud sync (optional) — **Cloud** button, top bar
 
@@ -240,19 +241,58 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
 2. Run the no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (56 checks), `node test_cloud_local.mjs` (91 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (26 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (112 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (56 checks), `node test_cloud_local.mjs` (91 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (26 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (122 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync across devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
 
 `deploy/` in this folder is the CDN-flavoured build produced by step 3. It is an **optional alternate** (it loads the same pinned libraries from jsDelivr/Fontsource instead of `vendor/`, so it needs internet); the live site is the self-contained repo root, which is what makes offline work.
 
-`vercel.json` in `deploy/` adds the security headers; it is not needed for local/offline use.
+`vercel.json` (repo root, copied into `deploy/` by the build) carries the security posture: a
+Content-Security-Policy that allows only this origin, the vendored libraries, Supabase, Google's
+sign-in/Drive endpoints and YouTube players (`object-src 'none'`, `base-uri 'self'`,
+`frame-ancestors 'self'` plus the preview hosts), `Strict-Transport-Security`,
+`Cross-Origin-Opener-Policy: same-origin-allow-popups` (so the Google pop-up keeps its opener) and
+cache rules — vendor files and icons for a day or a week with `stale-while-revalidate`, everything
+else (including `index.html`, `sw.js` and the manifest) `must-revalidate`, so a deploy is never pinned
+by a stale browser cache. Not needed for local/offline use.
+
+## Install it as an app (PWA)
+
+The site is a complete progressive web app: `manifest.webmanifest` names it, gives it standalone
+display and three real PNG icons in `icons/` (192, 512 and a 512 maskable whose mark stays inside
+Android's safe zone), and `sw.js` (shell **v9**) precaches the manifest and icons with everything
+else. After one visit the whole app — editor, preview, Export, folders — works with no connection;
+navigations stay network-first so an online visit can never be pinned to an old build, and when a new
+shell takes over mid-session you get one line: *G/note. updated itself*.
+
+On Chrome, Edge and Android an **Install** button appears in the top bar exactly when the browser
+offers a prompt (and disappears again in browsers that do not, where the browser's own menu installs
+it instead). On iPhone and iPad: Share → *Add to Home Screen*; the apple-* tags give that shortcut the
+icon and the standalone window. Already-installed windows never see the button again.
 
 Two origin-related notes:
 
 - Editor content and design settings live in `localStorage`, which is per-domain. They will **not** carry over between localhost, `file://`, or any two of `mix-note.vercel.app` / `mi-note-taking.vercel.app` / `g-note-cloud.vercel.app` — use **Save .md** first, then Import it at the other address.
 - On the HTTPS URL, hotlinked `http://` images are blocked as mixed content (they are flagged in the ⚠ list). Paste images into the editor to embed them instead.
+
+## The final hardening pass
+
+- **Size and alignment in Full edit.** A photo's `@@right:small@@` used to resize it on the desk but
+  leave it centred, because the sheet's `img` is a block with auto margins; alignment now drives the
+  media's own margins on screen *and* in the exported sheet. The desk also gained a **Photo layout**
+  button next to **Image**: it points the same size/alignment pop-up the reading view uses at the
+  photo or video on the caret's line and writes the marker back into the Markdown.
+- **Home.** Rows page 30 at a time with *Show N more* instead of silently stopping at 30; a search
+  opens every branch that holds a match instead of hiding it inside a collapsed folder; per-note word
+  counts and search haystacks are memoised; and a burst of typing renders at most once per 90 ms after
+  the first keystroke.
+- **Sync.** A push that fails while the connection stays up now retries itself (4 s, backing off to a
+  minute), the 60 s heartbeat flushes the queue before it pulls, and returning to the tab flushes too —
+  queued edits can no longer wait for the next keystroke.
+- **Robustness.** Photos decode off the main thread (`decoding="async"`; pagination still awaits
+  `img.decode()`), and a throw during boot leaves a readable card saying the notes are safe instead of
+  a blank sheet.
 
 ## Known limits
 

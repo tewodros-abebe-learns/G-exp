@@ -174,12 +174,22 @@ assert 'vendor/' not in shell.replace('vendor/ folder is deployed', ''), 'vendor
 (OUT / 'index.html').write_text(shell, encoding='utf-8')
 (OUT / 'vercel.json').write_bytes((ROOT / 'vercel.json').read_bytes())
 
+# the PWA shell files travel with the CDN build too: an installable app must be
+# installable from either variant, so the manifest and icons ship in both.
+(OUT / 'manifest.webmanifest').write_bytes((ROOT / 'manifest.webmanifest').read_bytes())
+icons_out = OUT / 'icons'
+icons_out.mkdir(exist_ok=True)
+for src in sorted((ROOT / 'icons').glob('*.png')):
+    (icons_out / src.name).write_bytes(src.read_bytes())
+
 print(f"{'file':<14} {'bytes':>8}  sha1 (vercel digest)")
 manifest = {}
-for p in sorted(OUT.iterdir()):
+for p in sorted(OUT.rglob('*')):
+    if not p.is_file():
+        continue
     data = p.read_bytes()
     digest = hashlib.sha1(data).hexdigest()
-    manifest[p.name] = {'bytes': len(data), 'sha1': digest}
-    print(f"{p.name:<14} {len(data):>8}  {digest}")
+    manifest[str(p.relative_to(OUT))] = {'bytes': len(data), 'sha1': digest}
+    print(f"{str(p.relative_to(OUT)):<14} {len(data):>8}  {digest}")
 (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2))
 print('app.js reassembled == original:', ''.join(parts) == app_js)

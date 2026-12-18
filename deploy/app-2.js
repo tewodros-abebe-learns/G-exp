@@ -1,73 +1,3 @@
-  try {
-    askPersistentStorage();
-    let url = await fileToDataURL(file);
-    if (typeof url !== "string" || !url.startsWith("data:")) throw new Error("The browser did not return image data.");
-    url = await fitImageData(url, file.type || "");
-    const alt = (file.name || "image").replace(/\.[^.]+$/,"").replace(/[\[\]]/g,"");
-    await IMG_READY;
-    const id = makeImgId();
-    const stored = await imgPut(id, url);
-    if (stored){
-      // The editor shows a short tag instead of megabytes of base64.
-      insertAtCursor("\n\n![" + alt + "](gnote-img:" + id + ")\n\n");
-      toast("Image stored — a short tag stands for it in the editor");
-    } else {
-      insertAtCursor("\n\n![" + alt + "](" + url + ")\n\n");   // storage unavailable: old inline behaviour
-      toast("Image embedded");
-    }
-  } catch(e) {
-    console.error(e);
-    toast("Could not embed that image: " + (e.message || e));
-  }
-}
-/* Two storage guards for photos on a phone:
-   - ask the browser to keep this origin's data (Safari otherwise evicts it after
-     a week of not being used, and any browser may evict under pressure);
-   - if the photo would not fit in the space that is actually left, scale it down
-     on a canvas before storing it, rather than discovering the quota mid-write. */
-let persistAsked = false;
-function askPersistentStorage(){
-  if (persistAsked) return;
-  persistAsked = true;
-  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch(_){}
-}
-async function storageHeadroom(){
-  try {
-    if (!navigator.storage || !navigator.storage.estimate) return Infinity;
-    const est = await navigator.storage.estimate();
-    if (!est || !est.quota) return Infinity;
-    return Math.max(0, est.quota - (est.usage || 0));
-  } catch(_) { return Infinity; }
-}
-function loadImageEl(url){
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("could not decode that image"));
-    img.src = url;
-  });
-}
-async function fitImageData(url, type){
-  const head = await storageHeadroom();
-  if (!isFinite(head) || url.length * 2.2 <= head) return url;   // fits comfortably
-  try {
-    const img = await loadImageEl(url);
-    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
-    if (!w0 || !h0) return url;
-    const png = /^image\/png/i.test(type || "");
-    let maxSide = 1600;
-    for (let attempt = 0; attempt < 3; attempt++){
-      const k = Math.min(1, maxSide / Math.max(w0, h0));
-      const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
-      const cv = document.createElement("canvas");
-      cv.width = w; cv.height = h;
-      const cx = cv.getContext("2d");
-      cx.imageSmoothingQuality = "high";
-      if (!png){ cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h); }
-      cx.drawImage(img, 0, 0, w, h);
-      const out = png ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.85);
-      if (!isFinite(head) || out.length * 2.2 <= head) return out;
-      maxSide = Math.round(maxSide * 0.7);
     }
     return url;   // nothing helped; the caller still has the fallbacks
   } catch(_) { return url; }
@@ -148,6 +78,24 @@ $("#file-md").addEventListener("change", e => {
   if (f) handleImportFile(f);
 });
 $("#btn-image").addEventListener("click", () => $("#file-img").click());
+/* the desk's own size + alignment control: same pop-up the reading view uses */
+try {
+  const bml = $("#btn-media-layout");
+  if (bml) bml.addEventListener("click", () => {
+    if (!openDeskMediaPop()) return;
+    /* a photo's own line may not be where the caret sits: move the caret there so
+       the next click targets the same media instead of drifting */
+    try {
+      const hint = DESK_MEDIA;
+      if (hint && Number.isFinite(hint.line)){
+        const lines = String($("#editor").value || "").split("\n");
+        let pos = 0;
+        for (let i = 0; i < hint.line && i < lines.length; i++) pos += lines[i].length + 1;
+        $("#editor").setSelectionRange(pos, pos + (lines[hint.line] || "").length);
+      }
+    } catch(_){}
+  });
+} catch(_){}
 $("#file-img").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) handleImageFile(f); });
 
 $("#btn-topic").addEventListener("click", () => {
@@ -656,9 +604,61 @@ function registerOfflineShell(){
   try {
     if (!("serviceWorker" in navigator)) return;
     if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.register("sw.js").then(reg => {
+      /* The worker skips waiting, so a deploy can replace the shell under an open
+         tab. Say so once: an offline visit afterwards should not look like a bug. */
+      let announced = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (announced) return;
+        announced = true;
+        try { if (reg && reg.active) toast("G/note. updated itself — the newest version is now live."); } catch(_){}
+      });
+    }).catch(() => {});
   } catch(_){}
 }
+/* ---------------- installable ----------------
+   Chrome, Edge and Android hand the prompt to the page; Safari and Firefox never
+   fire it, so the button stays hidden there and the manifest still makes the app
+   addable from the browser's own menu. */
+var INSTALL_PROMPT = null;
+function installedStandalone(){
+  try {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+    if (window.navigator && window.navigator.standalone === true) return true;
+  } catch(_){}
+  return false;
+}
+function wireInstallPrompt(){
+  try {
+    const b = $("#btn-install");
+    window.addEventListener("beforeinstallprompt", e => {
+      try { e.preventDefault(); } catch(_){}
+      INSTALL_PROMPT = e;
+      if (b && !installedStandalone()) b.hidden = false;
+    });
+    window.addEventListener("appinstalled", () => {
+      INSTALL_PROMPT = null;
+      if (b) b.hidden = true;
+      try { toast("Installed. G/note. now opens in its own window — and works with no connection."); } catch(_){}
+    });
+    if (b && !b.dataset.wired){
+      b.dataset.wired = "1";
+      b.addEventListener("click", async () => {
+        const p = INSTALL_PROMPT;
+        if (!p || typeof p.prompt !== "function"){
+          try { toast("This browser did not offer an install prompt. On iPhone or iPad: Share, then Add to Home Screen."); } catch(_){}
+          return;
+        }
+        INSTALL_PROMPT = null;
+        b.hidden = true;
+        try { p.prompt(); } catch(_){}
+        try { await p.userChoice; } catch(_){}
+      });
+    }
+    if (b && installedStandalone()) b.hidden = true;
+  } catch(_){}
+}
+try { wireInstallPrompt(); } catch(_){}
 
 function toast(msg){
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -769,6 +769,7 @@ async function adoptSession(session, reason){
     cloudNote(reason || "");
     DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
     unsubscribeRealtime(); stopPullHeartbeat();
+    try { clearPushRetry(); pushRetryDelay = PUSH_RETRY_MIN; } catch(_){}
     setCloudStatus("off");
     renderCloudUI();
     return;
@@ -1120,8 +1121,26 @@ async function cloudPush(){
     pushing = false;
     persistPending();
     setCloudStatus(ok ? "idle" : (DIRTY.size || DEAD.size ? "queue" : "error"));
+    /* A failed push with work still queued gets its own retry, backing off to a
+       minute so a dead server is not hammered and a live one is caught quickly. */
+    if (ok){ pushRetryDelay = PUSH_RETRY_MIN; clearPushRetry(); }
+    else if (DIRTY.size || DEAD.size) schedulePushRetry();
   }
   return ok;
+}
+/* ---------------- push retry with backoff ---------------- */
+const PUSH_RETRY_MIN = 4000, PUSH_RETRY_MAX = 60000;
+let pushRetryTimer = null, pushRetryDelay = PUSH_RETRY_MIN;
+function clearPushRetry(){ if (pushRetryTimer) clearTimeout(pushRetryTimer); pushRetryTimer = null; }
+function schedulePushRetry(){
+  if (pushRetryTimer || !CLOUD_ON) return;
+  const wait = pushRetryDelay;
+  pushRetryTimer = setTimeout(() => {
+    pushRetryTimer = null;
+    pushRetryDelay = Math.min(PUSH_RETRY_MAX, Math.round(pushRetryDelay * 2.5));
+    if (!CLOUD_ON || !(DIRTY.size || DEAD.size)) return;
+    cloudPush().catch(() => {});
+  }, wait);
 }
 async function pushNote(n){
   const row = rowOf(n);
@@ -1273,6 +1292,10 @@ function startPullHeartbeat(){
   stopPullHeartbeat();
   pullTimer = setInterval(() => {
     if (!CLOUD_ON || document.hidden) return;
+    /* A push that failed while the connection stayed up — a 500, a dropped
+       socket, a laptop waking from sleep — used to sit in the queue until the
+       next edit, because the heartbeat only ever pulled. Flush first, then read. */
+    if (DIRTY.size || DEAD.size) cloudPush().catch(() => {});
     cloudPull().catch(() => {});
   }, 60000);
 }
@@ -1906,11 +1929,32 @@ async function cloudRestoreAll(file){
 })();
 
 /* ---------------- boot ---------------- */
-applySettingsToControls(); applyCSSVars();
-initNotes();                        // notes library + content mirror (synchronous → refresh-safe)
-HIST_STORE = loadHistoryStore();
-committedBase = editor.value;
-updateHistUI();
+/* A throw anywhere in the synchronous boot used to leave a blank sheet with only a
+   console message. The notes are still in localStorage, so say what happened and
+   how to get at them instead. */
+function reportBootFailure(err){
+  try {
+    const host = pagesEl || document.body;
+    if (!host || host.querySelector(".fatal-error")) return;
+    const d = document.createElement("div");
+    d.className = "fatal-error";
+    d.setAttribute("role", "alert");
+    d.innerHTML = "<strong>G/note. could not finish starting.</strong>" +
+      "Your notes are still saved in this browser. Reload to try again, and if it " +
+      "keeps happening, export them from another device or write to the address in " +
+      "the help menu." +
+      "<br><small>" + escHtml(String((err && err.message) || err || "")) + "</small>";
+    host.appendChild(d);
+  } catch(_){}
+  try { toast("Something went wrong while starting — your notes are safe in this browser."); } catch(_){}
+}
+try {
+  applySettingsToControls(); applyCSSVars();
+  initNotes();                      // notes library + content mirror (synchronous → refresh-safe)
+  HIST_STORE = loadHistoryStore();
+  committedBase = editor.value;
+  updateHistUI();
+} catch(e){ reportBootFailure(e); }
 /* Cloud restore is deliberately async and after the local boot: the notes above
    are already on screen from this browser's own store, so a slow or dead network
    cannot delay or break the app. */
@@ -2060,7 +2104,10 @@ window.addEventListener("offline", () => { setNetState(); try { toast("No connec
 /* Retries also run when the reader comes back to the tab: storage that was full
    a moment ago may have room now, and the values are still in memory. */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible"){ try { retryPendingWrites(); } catch(_){} }
+  if (document.visibilityState !== "visible") return;
+  try { retryPendingWrites(); } catch(_){}
+  /* a tab that was backgrounded mid-sync comes back with work still queued */
+  try { if (CLOUD_ON && (DIRTY.size || DEAD.size)){ pushRetryDelay = PUSH_RETRY_MIN; cloudPush().catch(() => {}); } } catch(_){}
 });
 window.addEventListener("beforeunload", e => {
   if (!hasPendingLocalWrites()) return;
@@ -2228,3 +2275,44 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
                    : (previous ? previous.start : editor.selectionStart);
       let found = -1;
       for (let i = 0; i < matches.length; i++){
+        if (matches[i].end > anchor){ found = i; break; }
+      }
+      index = found === -1 ? 0 : found;
+    } else if (previous){
+      const same = matches.findIndex(m => m.start === previous.start);
+      index = same !== -1 ? same : Math.min(index, matches.length - 1);
+    } else {
+      index = 0;
+    }
+    if (index < 0 || index >= matches.length) index = 0;
+    showCount(false);
+    paint();
+    if (opts.jump && document.activeElement !== editor){
+      selectHit(matches[index]);
+      ensureVisible();
+    }
+  }
+
+  function step(dir){
+    if (!matches.length) return;
+    index = (index + dir + matches.length) % matches.length;
+    showCount(false);
+    paint();
+    selectHit(matches[index]);
+    ensureVisible();
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+  }
+
+  function open(){
+    if (isOpen){
+      input.focus({ preventScroll: true });
+      input.select();
+      return;
+    }
+    isOpen = true;
+    bar.classList.add("open");
+    if (findBtn) findBtn.setAttribute("aria-expanded", "true");
+    let seed = "";
+    try {
+      const sel = editor.value.slice(editor.selectionStart, editor.selectionEnd);
+      if (sel && sel.length <= 80 && sel.indexOf("\n") === -1) seed = sel;
