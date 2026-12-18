@@ -38,15 +38,87 @@ function setSaveState(ok){
   }
   if (!ok) setTimeout(() => { try { toast("Autosave unavailable (storage full or blocked). Use Save .md to keep a copy."); } catch(_){} }, 0);
 }
-function lsSet(key, value, warnOnFailure = false){
+/* ================= Writing to this browser, robustly =================
+   Three guarantees, borrowed from Uni.note's local persistence layer:
+
+   1. A write that fails is NOT lost. The value stays in memory and is retried
+      the next time any write succeeds, when the tab becomes visible again and
+      when the connection returns.
+   2. A failure is never silent: the reader is told, in plain words, that the
+      latest changes live in this tab only and should be exported.
+   3. Writes to the same key are serialised, so two overlapping saves (a rename
+      while an autosave is in flight, a restore during a sync) cannot interleave
+      and leave half of each. */
+const PENDING_WRITES = new Map();          // key -> the value that could not be stored
+const WRITE_LANES = new Map();             // key -> the promise lane that owns it
+const STORAGE_LISTENERS = [];
+const STORAGE_WARNING = "Browser storage is unavailable or full. Latest changes remain in this tab only. Export a backup before closing or reloading.";
+let lastStorageWarning = 0;
+
+function subscribeStorageWarnings(fn){
+  if (typeof fn === "function") STORAGE_LISTENERS.push(fn);
+}
+function reportStorageFailure(msg){
+  const text = msg || STORAGE_WARNING;
+  const now = Date.now();
+  if (now - lastStorageWarning > 20000){
+    lastStorageWarning = now;
+    try { toast(text); } catch(_){}
+  }
+  STORAGE_LISTENERS.slice().forEach(fn => { try { fn(text); } catch(_){} });
+}
+function writeLocalValue(key, value){
   try {
     localStorage.setItem(nsKey(key), value);
-    if (warnOnFailure) setSaveState(true);
+    const wasPending = PENDING_WRITES.delete(key);
+    retryPendingWrites();
+    if (wasPending && !PENDING_WRITES.size) setSaveState(true);
     return true;
-  } catch(e) {
-    if (warnOnFailure) setSaveState(false);
+  } catch(e){
+    PENDING_WRITES.set(key, value);         // kept in memory: a retry can still land it
+    reportStorageFailure();
     return false;
   }
+}
+function retryPendingWrites(){
+  if (!PENDING_WRITES.size) return 0;
+  let landed = 0;
+  Array.from(PENDING_WRITES.keys()).forEach(k => {
+    const v = PENDING_WRITES.get(k);
+    try { localStorage.setItem(nsKey(k), v); PENDING_WRITES.delete(k); landed++; } catch(_){}
+  });
+  if (landed && !PENDING_WRITES.size){
+    try { setSaveState(true); } catch(_){}
+    try { toast("Saved again — browser storage has room now."); } catch(_){}
+  }
+  return landed;
+}
+function hasPendingLocalWrites(){ return PENDING_WRITES.size > 0; }
+/* Every key this app owns: what is on disk plus what is only in memory, so an
+   export or a diagnosis can see a value that failed to persist. */
+function listLocalKeys(){
+  const keys = new Set();
+  try { for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k) keys.add(k); } } catch(_){}
+  PENDING_WRITES.forEach((v, k) => { try { keys.add(nsKey(k)); } catch(_){ keys.add(k); } });
+  return Array.from(keys);
+}
+/* One lane per key. A rejected task must never wedge the lane, and a lane is
+   only released when its task settles — never by a timer. */
+function enqueueWrite(key, task){
+  const lane = String(key);
+  const prev = WRITE_LANES.get(lane) || Promise.resolve();
+  const run = prev.then(() => task(), () => task());
+  WRITE_LANES.set(lane, run.then(() => {}, () => {}));
+  return run;
+}
+/* Synchronous on purpose: callers test the return value to know whether the
+   bytes really landed (the mirror's "unsaved edits" invariant, the notes store's
+   last-written copy). Ordering comes free — localStorage.setItem cannot
+   interleave — while the retry lane lives inside writeLocalValue(). */
+function lsSet(key, value, warnOnFailure = false){
+  const ok = writeLocalValue(key, value);
+  if (warnOnFailure) setSaveState(ok);
+  return ok;
 }
 /* The mirror used to be one bare string for the whole app, so a second tab
    sitting on a different note looked "newer" and bled its text across. It now
@@ -116,6 +188,8 @@ const LS_NOTES = "cs-studio:notes:v1", LS_HISTORY = "cs-studio:history:v1", LS_I
    first-paint script at the top of <body> needs no change. */
 const PROFILE_KEY = "cs-studio:profile";
 const ACCOUNT_SCOPED = new Set([LS_CONTENT, LS_NOTES, LS_HISTORY, LS_IMAGES]);
+/* the reading theme and typography belong to the person, not to the browser */
+try { ACCOUNT_SCOPED.add("cs-studio:readprefs:v1"); } catch(_){}
 let PROFILE = "";
 try { PROFILE = String(localStorage.getItem(PROFILE_KEY) || ""); } catch(_){ PROFILE = ""; }
 function nsKey(key){
@@ -246,7 +320,14 @@ function initNotes(){
 }
 function switchToNote(id){
   const note = NOTES_STORE ? NOTES_STORE.notes.find(n => n.id === id) : null;
-  if (!note || note === curNote) return;
+  if (!note){
+    /* the id is stale (deleted here or on another device): stay on a real note
+       rather than showing an editor with nothing behind it */
+    try { toast("That note is not here any more."); } catch(_){}
+    if (homeIsOpen()) renderHome();
+    return;
+  }
+  if (note === curNote) return;
   commitPendingEdit(); flushNotesSave(); persistHistory();
   curNote = note; NOTES_STORE.current = note.id;
   editor.value = note.content; committedBase = note.content;
@@ -269,6 +350,9 @@ function deleteNote(id){
   if (!NOTES_STORE) return;
   const idx = NOTES_STORE.notes.findIndex(n => n.id === id);
   if (idx < 0) return;
+  /* the copy goes to Recently deleted BEFORE the note leaves the library, so a
+     mistaken delete can always be undone from Home for the next 30 days */
+  try { addToTrash(NOTES_STORE.notes[idx], noteFolder(id)); } catch(_){}
   NOTES_STORE.notes.splice(idx, 1);
   if (id === (curNote && curNote.id)){
     if (NOTES_STORE.notes.length) switchToNote(NOTES_STORE.notes[Math.max(0, idx - 1)].id);
@@ -734,19 +818,35 @@ $$P = \frac{W}{t} \qquad \text{or} \qquad P = \frac{E}{t}$$
 `;
 
 /* ---------------- settings ---------------- */
+/* The default sheet is Uni.note's clean page: one column, generous leading,
+   left-aligned, no rules, near-black ink on white. The dense three-column
+   GPAI cheat sheet is still one tap away — it is the "Paper" preset below, and
+   nothing about it changed. */
+/* The one app theme, mirrored here so the desk can paint it during boot. The
+   reading preferences own it (see applyReadPrefs); this is only the copy the
+   early boot code is allowed to read. */
+let APP_THEME = "dark";
 const defaultSettings = {
-  cols:3, paper:"a4", margin:10, columnGap:4.8,
-  font:6.5, lineHeight:1.24, density:"1.24",
-  wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0,
-  listGap:0.14, listIndent:1.35, headingBefore:0.95, headingAfter:0.4,
-  firstLineIndent:0, mathSpacing:0.35, tablePadding:0.22,
-  bodyWeight:400, emphasisWeight:700, headingWeight:700,
-  fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#000000",
-  rules:true, justify:true, hyphens:true, pageno:false, footer:"", zoom:1, zoomMode:"fit",
+  cols:1, paper:"a4", margin:20, columnGap:0,
+  font:11, lineHeight:1.7, density:"1.7",
+  wordSpacing:0, letterSpacing:0, paragraphSpacing:1, sentenceSpacing:0,
+  listGap:0.35, listIndent:1.6, headingBefore:1.4, headingAfter:0.5,
+  firstLineIndent:0, mathSpacing:0.5, tablePadding:0.4,
+  bodyWeight:400, emphasisWeight:600, headingWeight:700,
+  fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#1f1f1f",
+  rules:false, justify:false, hyphens:false, pageno:false, footer:"", zoom:1, zoomMode:"fit",
   uiTheme:"light", topicFit:false
 };
 
 const STYLE_PRESETS = {
+  uni: {
+    cols:1, paper:"a4", margin:20, columnGap:0, font:11, lineHeight:1.7,
+    wordSpacing:0, letterSpacing:0, paragraphSpacing:1, sentenceSpacing:0, listGap:0.35,
+    listIndent:1.6, headingBefore:1.4, headingAfter:0.5, firstLineIndent:0,
+    mathSpacing:0.5, tablePadding:0.4, bodyWeight:400, emphasisWeight:600,
+    headingWeight:700, fontFamily:"serif", sheetBg:"#ffffff", sheetInk:"#1f1f1f",
+    rules:false, justify:false, hyphens:false
+  },
   gpai: {
     cols:3, paper:"a4", margin:10, columnGap:4.8, font:6.5, lineHeight:1.24,
     wordSpacing:0, letterSpacing:0, paragraphSpacing:0.42, sentenceSpacing:0, listGap:0.14,
@@ -815,7 +915,7 @@ function normalizeSettings(raw){
   const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
   const out = { ...defaultSettings };
   const ranges = {
-    margin:[0,30], columnGap:[3,8], font:[6,9], lineHeight:[1.05,1.6],
+    margin:[0,30], columnGap:[0,8], font:[6,12], lineHeight:[1.05,1.85],
     wordSpacing:[-0.05,0.3], letterSpacing:[-0.03,0.08], paragraphSpacing:[0,1.2], sentenceSpacing:[0,0.6],
     listGap:[0,0.6], listIndent:[0.8,2.4], headingBefore:[0,1.8], headingAfter:[0,1],
     firstLineIndent:[0,1.5], mathSpacing:[0,1], tablePadding:[0.05,0.6],
@@ -843,7 +943,9 @@ function normalizeSettings(raw){
   out.sheetBg = hexColor(src.sheetBg, defaultSettings.sheetBg);
   out.sheetInk = hexColor(src.sheetInk, defaultSettings.sheetInk);
   out.zoomMode = src.zoomMode === "manual" ? "manual" : "fit";
-  out.uiTheme = src.uiTheme === "dark" ? "dark" : "light";
+  /* the desk's own light/dark flag is derived from the one app theme, so an
+     older saved setting still lands somewhere sensible */
+  out.uiTheme = (src.uiTheme === "dark" || src.uiTheme === "black") ? "dark" : "light";
   out.density = String(out.lineHeight);
   return out;
 }
@@ -949,8 +1051,11 @@ function applySettingsToControls(){
 
   const themeBtn = $("#btn-theme");
   if (themeBtn){
-    themeBtn.setAttribute("aria-pressed", String(S.uiTheme === "dark"));
-    themeBtn.title = S.uiTheme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+    const name = APP_THEME === "light" ? "light" : APP_THEME === "black" ? "full dark" : "dark";
+    themeBtn.setAttribute("aria-pressed", String(APP_THEME !== "light"));
+    themeBtn.dataset.themeNow = APP_THEME;
+    themeBtn.title = "Theme: " + name + " — tap to change";
+    themeBtn.setAttribute("aria-label", "Change theme, currently " + name);
   }
   markActivePreset();
 }
@@ -1021,7 +1126,20 @@ function applyZoomScale(){
   scaler.style.height = Math.round(h * z) + "px";
 }
 function applyCSSVars(){
-  document.documentElement.dataset.theme = S.uiTheme === "dark" ? "dark" : "light";
+  /* ONE theme drives everything: the reading preferences hold it, the desk's
+     uiTheme mirrors it, and the browser chrome colour follows it. */
+  document.documentElement.dataset.theme = APP_THEME;
+  S.uiTheme = APP_THEME === "light" ? "light" : "dark";
+  const metaTheme = document.getElementById("meta-theme-color");
+  if (metaTheme) metaTheme.setAttribute("content", APP_THEME === "light" ? "#f8f9fa" : (APP_THEME === "black" ? "#000000" : "#131314"));
+  const themeBtn = document.getElementById("btn-theme");
+  if (themeBtn){
+    const name = APP_THEME === "light" ? "light" : APP_THEME === "black" ? "full dark" : "dark";
+    themeBtn.setAttribute("aria-pressed", String(APP_THEME !== "light"));
+    themeBtn.dataset.themeNow = APP_THEME;
+    themeBtn.title = "Theme: " + name + " — tap to change";
+    themeBtn.setAttribute("aria-label", "Change theme, currently " + name);
+  }
   if (S.zoomMode === "fit") S.zoom = calculateFitZoom();
   const r = document.documentElement.style;
   const dims = S.paper === "letter" ? [215.9, 279.4] : [210, 297];
@@ -1123,7 +1241,7 @@ function renderMarkdown(md, errors = []){
 
   const tmp = document.createElement("div");
   tmp.innerHTML = html;
-  postProcess(tmp);
+  postProcess(tmp, null);   // the sheet: players stay print cards here
   return tmp;
 }
 
@@ -1168,7 +1286,12 @@ function applySentenceSpacing(root){
     node.replaceWith(frag);
   });
 }
-function postProcess(root){
+function postProcess(root, srcMd){
+  /* Media first: a YouTube reference becomes a player on a reading surface, or
+     the link card that will actually print on the sheet. Doing it before the
+     link pass keeps the card's own link safe and opening in a new tab. */
+  const liveMedia = isReadSurface(root);
+  try { embedYouTubePlayers(root, liveMedia); } catch(_){}
   // links: new tab on screen; still clickable in PDF (same-page anchors stay same-tab)
   root.querySelectorAll("a[href]").forEach(a => {
     const href = a.getAttribute("href") || "";
@@ -1226,6 +1349,13 @@ function postProcess(root){
   if (h1s.length){
     let prev = h1s[0].previousElementSibling;
     if (prev && prev.tagName === "P" && prev.textContent.trim().length <= 60) prev.classList.add("doc-kicker-line"), prev.style.marginBottom = ".1em";
+  }
+  /* @@align:size@@ directives, then the Uni.note wrapper + gear on every photo,
+     then the line stamps a resize needs to find its own markdown line. */
+  try { applyMediaDirectives(root); } catch(_){}
+  if (liveMedia){
+    try { decorateMedia(root); } catch(_){}
+    try { stampMediaLines(root, srcMd); } catch(_){}
   }
   applySentenceSpacing(root);
 }
@@ -1315,3 +1445,151 @@ function paginate(contentRoot){
     // Later consecutive breaks are left alone (an intentional blank column/page).
     if (node.dataset && node.dataset.break === "column"){ if (placedBlocks) advance(false); continue; }
     if (node.dataset && node.dataset.break === "page"){ if (placedBlocks) advance(true); continue; }
+    // keep headings with (at least the start of) what follows
+    place(node, norm[bi+1]);
+    placedBlocks++;
+  }
+  // drop a trailing empty page if breaks created one
+  const allPages = [...pagesEl.querySelectorAll(".page")];
+  const last = allPages[allPages.length-1];
+  if (allPages.length > 1 && last && ![...last.querySelectorAll(".col")].some(c => c.childNodes.length)) last.remove();
+  fitWideMath();        // shrinking wide maths changes heights, so it runs first
+  enforceColumnFit();
+  applyZoomScale();     // restore the preview scale for the finished pack
+  updateStats();        // also re-sizes the scaled wrapper
+
+  /* A topic enters the current column only when it fits the remaining space
+     completely; otherwise it moves — whole — to the top of the next column.
+     Topics taller than a full column split as usual (block by block). */
+  function placeTopic(node){
+    col().appendChild(node);
+    if (!overflows(col())) return;
+    col().removeChild(node);
+    if (col().childNodes.length) advance(false);
+    col().appendChild(node);
+    if (!overflows(col())) return;
+    col().removeChild(node);
+    splitPlace(node, true);
+  }
+
+  function place(node, nextNode){
+    if (node.classList && node.classList.contains("topic-group")){ placeTopic(node); return; }
+    // heading keep-with-next: need heading + a little of next block in same column
+    if (/^H[1-4]$/.test(node.tagName) && nextNode){
+      col().appendChild(node);
+      const need = 26; // px of following content
+      if (contentHeight(col()) > col().clientHeight - need && col().childNodes.length > 1){
+        col().removeChild(node); advance(false); col().appendChild(node);
+      }
+      if (overflows(col()) && col().childNodes.length > 1){ col().removeChild(node); advance(false); col().appendChild(node); }
+      return;
+    }
+    col().appendChild(node);
+    if (!overflows(col())) return;
+    // doesn't fit here…
+    if (col().childNodes.length === 1){
+      // alone in a fresh column but still too tall → must split it in place
+      col().removeChild(node);
+      splitPlace(node, /*freshColumn=*/true);
+      return;
+    }
+    col().removeChild(node);
+    // try to fill the remaining space with the head of a splittable block
+    if (isSplittable(node) && splitPlace(node, false)) return;
+    advance(false);
+    col().appendChild(node);
+    if (overflows(col())){ col().removeChild(node); splitPlace(node, true); }
+  }
+
+  function isSplittable(node){
+    return ["UL","OL","P","BLOCKQUOTE","PRE"].includes(node.tagName)
+        || (node.classList && node.classList.contains("table-wrap"));
+  }
+
+  /* Split `node` across the current column (remainder) and following
+     columns. Returns true if any part was placed. */
+  function splitPlace(node, freshColumn){
+    const parts = splitUnits(node);       // {shellProto, units:[Node...]} or null
+    if (!parts){
+      // Atomic block. In a fresh column we have no choice but to place it
+      // (flagged). In a partly-filled column, decline so the caller moves
+      // it to the next column instead of clipping it here.
+      if (!freshColumn) return false;
+      col().appendChild(node); node.classList.add("overflow-note");
+      renderErrors.push("Oversized block placed without splitting: <" + node.tagName.toLowerCase() + "> " + node.textContent.trim().slice(0,80) + "…");
+      return true;
+    }
+    let { shellProto, units } = parts;
+    let placedAny = false, guard = 0, unitIndex = 0; // index, not shift(): O(n) on huge blocks
+    const decorateShell = shell => {
+      if (!placedAny && parts.decorateFirstShell) parts.decorateFirstShell(shell);
+    };
+    while (unitIndex < units.length && guard++ < 5000){
+      const shell = shellProto.cloneNode(false);
+      decorateShell(shell);
+      if (placedAny) shell.classList.add("split-continuation");
+      // for <ol> continuations keep numbering
+      if (shell.tagName === "OL" && placedAny) shell.start = (shellProto._nextStart || 1);
+      col().appendChild(shell);
+      let took = 0;
+      // Batch-append with binary refinement: overflow is monotonic as units
+      // are added, so this finds the identical fill point as one-by-one
+      // appending but with O(log n) forced layouts instead of one per word.
+      let batch = (shell.tagName === "P" || shell.tagName === "PRE" || shell.tagName === "BLOCKQUOTE") ? 32 : 8;
+      while (unitIndex < units.length){
+        const n = Math.min(batch, units.length - unitIndex);
+        for (let j = 0; j < n; j++) shellAppend(shell, units[unitIndex + j]);
+        if (!overflows(col())){
+          unitIndex += n; took += n; placedAny = true;
+          batch = Math.min(batch * 2, 256);
+          continue;
+        }
+        for (let j = n - 1; j >= 0; j--) shellRemove(shell, units[unitIndex + j]);
+        if (n === 1) break;
+        batch = Math.max(1, Math.floor(n / 2));
+      }
+      if (shell.tagName === "OL") shellProto._nextStart = (shell.start || 1) + took;
+      if (!took){
+        col().removeChild(shell);
+        if (!freshColumn && col().childNodes.length){ advance(false); freshColumn = true; continue; }
+        // single unit taller than a whole column: force-place it (flagged)
+        const sh2 = shellProto.cloneNode(false);
+        decorateShell(sh2);
+        if (placedAny) sh2.classList.add("split-continuation");
+        shellAppend(sh2, units[unitIndex++]);
+        sh2.classList.add("overflow-note"); col().appendChild(sh2); placedAny = true;
+        renderErrors.push("Very long item could not be split further (may overflow its column). Shorten the bullet/paragraph or add a manual break.");
+        if (unitIndex < units.length) advance(false);
+      } else if (unitIndex < units.length){
+        shell.classList.add("split-head");
+        advance(false); freshColumn = true;
+      }
+      if (shell.parentNode && !shellChildCount(shell)) shell.remove();
+    }
+    if (unitIndex < units.length) {
+      renderErrors.push("A very large block could not be paginated completely; split it into smaller sections.");
+    }
+    return placedAny;
+  }
+
+  function shellAppend(shell, unit){
+    if (shell.classList && shell.classList.contains("table-wrap")) shell.querySelector("tbody").appendChild(unit);
+    else shell.appendChild(unit);
+  }
+  function shellRemove(shell, unit){ if (unit.parentNode) unit.parentNode.removeChild(unit); }
+  function shellChildCount(shell){
+    if (shell.classList && shell.classList.contains("table-wrap")) return shell.querySelectorAll("tbody tr").length;
+    return shell.childNodes.length;
+  }
+
+  function splitUnits(node){
+    if (node.classList && node.classList.contains("topic-group")){
+      // split a too-tall topic at section-block granularity
+      const units = [...node.children];
+      return units.length > 1 ? { shellProto: node.cloneNode(false), units } : null;
+    }
+    if (node.tagName === "UL" || node.tagName === "OL"){
+      const shell = node.cloneNode(false);
+      const units = [...node.children].map(li => li.cloneNode(true));
+      return units.length ? { shellProto: shell, units } : null;
+    }

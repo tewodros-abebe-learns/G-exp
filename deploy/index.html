@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>G/note. — Markdown + LaTeX → GPAI-style cheat-sheet PDF</title>
 <meta name="description" content="G/note. — paste Markdown and LaTeX and export a dense, GPAI-style multi-column cheat-sheet PDF.">
-<meta name="theme-color" content="#f7b955">
+<meta name="theme-color" content="#131314" id="meta-theme-color">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23171310'/%3E%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='27' font-weight='700' fill='%23f7b955' text-anchor='middle'%3EG/%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <link rel="stylesheet" href="app.css">
@@ -228,7 +228,8 @@ $$\vec{F}=m\vec{a}$$
       </div>
       <div class="preset-label">Preset</div>
       <div class="preset-grid" role="group" aria-label="Style presets">
-        <button type="button" class="preset-chip" data-preset="gpai">GPAI</button>
+        <button type="button" class="preset-chip" data-preset="uni">Clean</button>
+        <button type="button" class="preset-chip" data-preset="gpai">Paper</button>
         <button type="button" class="preset-chip" data-preset="compact">Compact</button>
         <button type="button" class="preset-chip" data-preset="readable">Readable</button>
         <button type="button" class="preset-chip" data-preset="spacious">Spacious</button>
@@ -276,7 +277,7 @@ $$\vec{F}=m\vec{a}$$
           <div class="field-head"><label for="opt-sheetink-hex">Text colour</label><output id="val-sheetink">#000000</output></div>
           <div class="swatches" id="sw-sheetink" role="group" aria-label="Text colour">
             <button type="button" class="swatch" data-value="#000000" style="--sw:#000000" aria-label="Black text"></button>
-            <button type="button" class="swatch" data-value="#171310" style="--sw:#171310" aria-label="Ink text"></button>
+            <button type="button" class="swatch" data-value="#1f1f1f" style="--sw:#1f1f1f" aria-label="Soft black text"></button>
             <button type="button" class="swatch" data-value="#1f3a5f" style="--sw:#1f3a5f" aria-label="Navy text"></button>
             <button type="button" class="swatch" data-value="#6b3f22" style="--sw:#6b3f22" aria-label="Sepia text"></button>
             <button type="button" class="swatch" data-value="#ffffff" style="--sw:#ffffff" aria-label="White text"></button>
@@ -293,7 +294,7 @@ $$\vec{F}=m\vec{a}$$
 
         <div class="field">
           <div class="field-head"><label for="opt-colgap">Space between columns</label><output id="val-colgap" for="opt-colgap">4.8mm</output></div>
-          <input type="range" id="opt-colgap" min="3" max="8" step="0.2" value="4.8">
+          <input type="range" id="opt-colgap" min="0" max="8" step="0.2" value="4.8">
         </div>
         <label class="switch-row">
           <span class="switch-copy"><strong>Keep topics intact</strong><span>A section that no longer fits in a column moves whole to the top of the next one (instead of starting at the column foot). Sections taller than a column still split.</span></span>
@@ -321,12 +322,12 @@ $$\vec{F}=m\vec{a}$$
 
         <div class="field">
           <div class="field-head"><label for="opt-font">Font size</label><output id="val-font" for="opt-font">6.5pt</output></div>
-          <input type="range" id="opt-font" min="6" max="9" step="0.25" value="6.5">
+          <input type="range" id="opt-font" min="6" max="12" step="0.25" value="6.5">
         </div>
 
         <div class="field">
           <div class="field-head"><label for="opt-line">Line spacing</label><output id="val-line" for="opt-line">1.24×</output></div>
-          <input type="range" id="opt-line" min="1.05" max="1.6" step="0.01" value="1.24">
+          <input type="range" id="opt-line" min="1.05" max="1.85" step="0.01" value="1.24">
         </div>
 
         <div class="field">
@@ -523,6 +524,10 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
           <span class="btn-label">New folder</span>
         </button>
+        <button class="btn ghost" id="btn-home-trash" type="button" title="Notes deleted in the last 30 days">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+          <span class="btn-label">Recently deleted</span>
+        </button>
       </div>
     </div>
 
@@ -560,30 +565,20 @@ $$\vec{F}=m\vec{a}$$
 
   <div class="read-edit" id="read-edit" hidden>
     <div class="re-toolbar" role="toolbar" aria-label="Editing tools">
-      <button class="re-btn icon" id="re-undo" type="button" aria-label="Undo"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/></svg></button>
-      <button class="re-btn icon" id="re-redo" type="button" aria-label="Redo"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h3"/></svg></button>
+      <button class="re-pill" id="re-undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="re-pill" id="re-redo" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h3"/></svg></button>
       <span class="re-sep" aria-hidden="true"></span>
-      <button class="re-btn" id="re-s" type="button" aria-label="Small text">S</button>
-      <button class="re-btn" id="re-m" type="button" aria-label="Medium text">M</button>
-      <button class="re-btn" id="re-l" type="button" aria-label="Large text">L</button>
-      <span class="re-sep" aria-hidden="true"></span>
-      <button class="re-btn icon" id="re-left" type="button" aria-label="Align left"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button>
-      <button class="re-btn icon" id="re-center" type="button" aria-label="Align center"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
-      <button class="re-btn icon" id="re-right" type="button" aria-label="Align right"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button>
-      <span class="re-sep" aria-hidden="true"></span>
-      <button class="re-btn" id="re-underline" type="button" aria-label="Underline"><span style="text-decoration:underline">U</span></button>
-      <button class="re-btn icon" id="re-highlight" type="button" aria-label="Highlight"><svg class="icon" viewBox="0 0 24 24"><path d="m5 19 3-1 10-10-2-2L6 16z"/><path d="M4 21h6"/></svg></button>
-      <button class="re-btn" id="re-math" type="button" aria-label="Formula">&pi;</button>
-      <button class="re-btn icon" id="re-image" type="button" aria-label="Image"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 18 5-5 3 3 3-3 3 3"/></svg></button>
-      <button class="re-btn icon" id="re-youtube" type="button" aria-label="YouTube"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="m11 9.5 4 2.5-4 2.5z"/></svg></button>
-      <span class="re-sep" aria-hidden="true"></span>
-      <button class="re-btn" id="re-raw" type="button" aria-pressed="true">Raw Markdown</button>
-      <button class="re-btn primary" id="re-save" type="button">Save</button>
-    </div>
-    <div class="re-urlrow" id="re-urlrow" hidden>
-      <input type="url" id="re-url" autocomplete="off" spellcheck="false" aria-label="YouTube link">
-      <button class="re-btn" id="re-url-ok" type="button">Insert</button>
-      <button class="re-btn" id="re-url-cancel" type="button">Cancel</button>
+      <button class="re-pill" id="re-insert" type="button" data-pop-for="re-insert-pop" aria-expanded="false" aria-haspopup="dialog" title="Insert a photo, a video or a formula">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="re-pill-label">Insert</span>
+      </button>
+      <button class="re-pill" id="re-layout" type="button" data-pop-for="re-format-pop" aria-expanded="false" aria-haspopup="dialog" title="Size and alignment">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/></svg><span class="re-pill-label">Layout</span>
+      </button>
+      <button class="re-pill" id="re-underline" type="button" aria-label="Underline" title="Underline the selected words"><span style="text-decoration:underline">U</span></button>
+      <button class="re-pill" id="re-highlight" type="button" data-pop-for="re-color-pop" aria-expanded="false" aria-haspopup="dialog" aria-label="Highlight" title="Highlight colour"><svg class="icon" viewBox="0 0 24 24"><path d="m5 19 3-1 10-10-2-2L6 16z"/><path d="M4 21h6"/></svg></button>
+      <span class="re-badge" id="re-media-badge" hidden><i class="dot" aria-hidden="true"></i><b>No photo or video selected</b></span>
+      <button class="re-pill" id="re-raw" type="button" aria-pressed="true">Preview</button>
+      <button class="re-pill accent" id="re-save" type="button">Save</button>
     </div>
     <textarea class="re-input" id="re-input" spellcheck="false" aria-label="Note markdown"></textarea>
     <div class="read-page re-preview" id="re-preview" hidden></div>
@@ -637,6 +632,155 @@ $$\vec{F}=m\vec{a}$$
     <article class="read-page" id="read-page"></article>
   </div>
 </section>
+
+<!-- ========== Pop-ups: the editor's secondary controls (Uni.note's modal language) ==========
+     Nothing here is a new surface: these are the size, alignment, colour, video and
+     photo controls that used to crowd the toolbar, moved behind one tap each. -->
+<dialog id="re-insert-pop" class="pop" aria-labelledby="re-insert-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="re-insert-title">Insert</h2>
+      <p class="pop-sub">Goes in at the cursor, on its own line.</p></div>
+    <button class="pop-x" type="button" data-pop-close="re-insert-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body"><div class="pop-list">
+    <button class="pop-item" type="button" id="re-image">
+      <span class="pop-item-ico" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 18 4.5-4.5 3 3L16 13l3 3.5"/></svg></span>
+      <span><b>Photo</b><span>Picked from this device, resized for the web</span></span>
+    </button>
+    <button class="pop-item" type="button" id="re-youtube">
+      <span class="pop-item-ico" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="m11 9.5 4 2.5-4 2.5z"/></svg></span>
+      <span><b>Video from YouTube</b><span>A link, a Short, or an 11-character video ID</span></span>
+    </button>
+    <button class="pop-item" type="button" id="re-math">
+      <span class="pop-item-ico" aria-hidden="true"><b>&pi;</b></span>
+      <span><b>Formula</b><span>LaTeX, wrapped in dollar signs</span></span>
+    </button>
+  </div></div>
+</dialog>
+
+<dialog id="re-format-pop" class="pop" aria-labelledby="re-format-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="re-format-title">Layout</h2>
+      <p class="pop-sub">Resize a photo or a player, or change how the page reads.</p></div>
+    <button class="pop-x" type="button" data-pop-close="re-format-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body">
+    <div class="pop-label">This photo or video</div>
+    <div class="pop-chips" id="fmt-target"><span class="pop-chip">Nothing selected — tap the gear on a photo or a player</span></div>
+    <div class="pop-grid" id="fmt-sizes" role="radiogroup" aria-label="Media size">
+      <button class="pop-card" type="button" role="radio" data-media-size="small" aria-checked="false"><b>Small</b><span>35 % wide</span></button>
+      <button class="pop-card" type="button" role="radio" data-media-size="medium" aria-checked="false"><b>Medium</b><span>65 % wide</span></button>
+      <button class="pop-card" type="button" role="radio" data-media-size="large" aria-checked="false"><b>Large</b><span>85 % wide</span></button>
+      <button class="pop-card" type="button" role="radio" data-media-size="full" aria-checked="false"><b>Full</b><span>100 % wide</span></button>
+    </div>
+    <div class="pop-grid" id="fmt-aligns" role="radiogroup" aria-label="Media alignment" style="margin-top:8px">
+      <button class="pop-card" type="button" role="radio" data-media-align="left" aria-checked="false"><b>Left</b><span>Text-friendly</span></button>
+      <button class="pop-card" type="button" role="radio" data-media-align="center" aria-checked="false"><b>Centre</b><span>Balanced</span></button>
+      <button class="pop-card" type="button" role="radio" data-media-align="right" aria-checked="false"><b>Right</b><span>Pushed right</span></button>
+    </div>
+    <div class="pop-label">Writing size</div>
+    <div class="pop-grid">
+      <button class="re-btn" id="re-s" type="button" aria-pressed="false">Small</button>
+      <button class="re-btn" id="re-m" type="button" aria-pressed="false">Medium</button>
+      <button class="re-btn" id="re-l" type="button" aria-pressed="false">Large</button>
+    </div>
+    <div class="pop-label">Page alignment</div>
+    <div class="pop-grid">
+      <button class="re-btn icon" id="re-left" type="button" aria-label="Align left" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button>
+      <button class="re-btn icon" id="re-center" type="button" aria-label="Align centre" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
+      <button class="re-btn icon" id="re-right" type="button" aria-label="Align right" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="re-color-pop" class="pop" aria-labelledby="re-color-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="re-color-title">Highlight colour</h2>
+      <p class="pop-sub">Wraps the selected words, or the current line.</p></div>
+    <button class="pop-x" type="button" data-pop-close="re-color-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body">
+    <div class="pop-swatches" id="re-swatches" role="group" aria-label="Highlight colour"></div>
+    <div class="pop-row" style="margin-top:12px">
+      <label class="pop-chip" for="re-color-custom">Your own colour</label>
+      <input type="color" id="re-color-custom" value="#fde047" aria-label="Custom highlight colour">
+    </div>
+  </div>
+  <div class="pop-foot">
+    <button class="btn ghost" type="button" id="re-color-none">Remove highlight</button>
+    <button class="btn primary" type="button" id="re-color-ok">Apply</button>
+  </div>
+</dialog>
+
+<dialog id="re-youtube-pop" class="pop" aria-labelledby="re-youtube-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="re-youtube-title">Add a YouTube video</h2>
+      <p class="pop-sub">Paste the link — a Short or a bare video ID works too.</p></div>
+    <button class="pop-x" type="button" data-pop-close="re-youtube-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body">
+    <label class="pop-label" for="yt-url">Video link</label>
+    <input class="pop-field" type="text" id="yt-url" inputmode="url" autocomplete="off" spellcheck="false"
+           aria-describedby="yt-hint" aria-label="YouTube video link">
+    <p class="pop-hint" id="yt-hint" role="status">Waiting for a link.</p>
+    <div class="pop-thumb" id="yt-thumb" hidden><img id="yt-thumb-img" alt="Video thumbnail"><span class="pop-play" aria-hidden="true"><i></i></span></div>
+    <div class="pop-chips" id="yt-chips" hidden></div>
+    <div class="pop-label">Player size</div>
+    <div class="pop-grid" id="yt-sizes" role="radiogroup" aria-label="Player size">
+      <button class="pop-card" type="button" role="radio" data-yt-size="small" aria-checked="false"><b>Small</b><span>35 %</span></button>
+      <button class="pop-card" type="button" role="radio" data-yt-size="medium" aria-checked="true"><b>Medium</b><span>65 %</span></button>
+      <button class="pop-card" type="button" role="radio" data-yt-size="large" aria-checked="false"><b>Large</b><span>85 %</span></button>
+      <button class="pop-card" type="button" role="radio" data-yt-size="full" aria-checked="false"><b>Full</b><span>100 %</span></button>
+    </div>
+    <div class="pop-label">Alignment</div>
+    <div class="pop-grid" id="yt-aligns" role="radiogroup" aria-label="Player alignment">
+      <button class="pop-card" type="button" role="radio" data-yt-align="left" aria-checked="false"><b>Left</b><span>&nbsp;</span></button>
+      <button class="pop-card" type="button" role="radio" data-yt-align="center" aria-checked="true"><b>Centre</b><span>&nbsp;</span></button>
+      <button class="pop-card" type="button" role="radio" data-yt-align="right" aria-checked="false"><b>Right</b><span>&nbsp;</span></button>
+    </div>
+  </div>
+  <div class="pop-foot">
+    <button class="btn ghost" type="button" id="yt-cancel">Cancel</button>
+    <button class="btn primary" type="button" id="yt-insert" disabled>Insert video</button>
+  </div>
+</dialog>
+
+<dialog id="media-pop" class="pop" aria-labelledby="media-pop-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="media-pop-title">Size and alignment</h2>
+      <p class="pop-sub" id="media-pop-sub">Applies to the photo or player you tapped.</p></div>
+    <button class="pop-x" type="button" data-pop-close="media-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body">
+    <div class="pop-label">Size</div>
+    <div class="pop-grid" id="mp-sizes" role="radiogroup" aria-label="Size">
+      <button class="pop-card" type="button" role="radio" data-mp-size="small" aria-checked="false"><b>Small</b><span>35 %</span></button>
+      <button class="pop-card" type="button" role="radio" data-mp-size="medium" aria-checked="false"><b>Medium</b><span>65 %</span></button>
+      <button class="pop-card" type="button" role="radio" data-mp-size="large" aria-checked="false"><b>Large</b><span>85 %</span></button>
+      <button class="pop-card" type="button" role="radio" data-mp-size="full" aria-checked="false"><b>Full</b><span>100 %</span></button>
+    </div>
+    <div class="pop-label">Alignment</div>
+    <div class="pop-grid" id="mp-aligns" role="radiogroup" aria-label="Alignment">
+      <button class="pop-card" type="button" role="radio" data-mp-align="left" aria-checked="false"><b>Left</b><span>&nbsp;</span></button>
+      <button class="pop-card" type="button" role="radio" data-mp-align="center" aria-checked="false"><b>Centre</b><span>&nbsp;</span></button>
+      <button class="pop-card" type="button" role="radio" data-mp-align="right" aria-checked="false"><b>Right</b><span>&nbsp;</span></button>
+    </div>
+  </div>
+  <div class="pop-foot"><button class="btn primary" type="button" data-pop-close="media-pop">Done</button></div>
+</dialog>
+
+<dialog id="trash-pop" class="pop" aria-labelledby="trash-pop-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="trash-pop-title">Recently deleted</h2>
+      <p class="pop-sub">Kept for 30 days, then cleared from this browser.</p></div>
+    <button class="pop-x" type="button" data-pop-close="trash-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body"><div class="pop-list" id="trash-list"></div></div>
+  <div class="pop-foot">
+    <button class="btn ghost" type="button" data-pop-close="trash-pop">Close</button>
+    <button class="btn" type="button" id="trash-clear" hidden>Delete all forever</button>
+  </div>
+</dialog>
 
 <dialog id="folderdlg" aria-labelledby="folderdlg-title">
   <form method="dialog" class="folder-card" id="folder-form">

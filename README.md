@@ -1,10 +1,11 @@
 # G/note.
 
-Paste **Markdown + LaTeX** → get a GPAI-style, print-ready multi-column A4 sheet → **Export PDF**.
+Paste **Markdown + LaTeX** → get a clean, print-ready A4 page → **Export PDF**.
 
-Built from forensic measurement of a real GPAI Cheatsheet Builder PDF:
-**Liberation Serif 6.5pt, A4, 10mm margins, 3 columns, ~4.8mm gutters, KaTeX math** —
-so the match is real: the exported PDF embeds the same LiberationSerif + KaTeX fonts as the original.
+The sheet opens as **Uni.note's clean page**: one column, 20 mm margins, 11 pt serif, 1.7 leading,
+soft-black ink on white. The measured **GPAI Cheatsheet Builder** original is one preset away — **Paper**:
+**Liberation Serif 6.5pt, A4, 10mm margins, 3 columns, ~4.8mm gutters, KaTeX math** — and that match is
+still real: the exported PDF embeds the same LiberationSerif + KaTeX fonts as the original.
 
 ## Use it
 
@@ -18,11 +19,11 @@ The two versions run the *identical* app code. The folder version (`index.html` 
 Everything is stored **in your browser** (synchronous `localStorage`, plus IndexedDB for image bytes), so work survives refreshes, tab closes and restarts — with or without an account:
 
 - **Autosave:** every keystroke is mirrored to storage immediately; the notes library and undo history are written a beat later and force-flushed when the tab hides/closes. Nothing is ever "pending" when you refresh.
-- **Notes library:** the **Notes** button (top bar) lists your notes — create, open, rename (inline, or via the name box above the editor) and delete. The open note's name also becomes the exported **PDF / .md filename**. Your existing single-note save is adopted automatically as the first note.
+- **Notes library:** the **Notes** button (top bar) lists your notes — create, open, rename (inline, or via the name box above the editor) and delete. Deleting is reversible: a deleted note goes to **Recently deleted** for **30 days** (per signed-in account, up to 200 entries, folder included), where it can be put back or deleted forever. The open note's name also becomes the exported **PDF / .md filename**. Your existing single-note save is adopted automatically as the first note.
 - **Undo / redo:** the ↶ / ↷ buttons (or **Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y**) step through up to **3 edits backwards and 3 forwards**, per note, and the stacks survive reloads. A continuous typing burst counts as one edit; inserting an image, importing, loading the sample or clearing each count as one step.
 - **Images without the base64 wall:** pasted/dropped/inserted images are stored in the browser and appear in the editor as a short `![name](gnote-img:…)` tag — easy to move or delete like any line. The preview and the exported PDF still show the full image (tags are expanded right before rendering). **Save .md** writes a fully self-contained file with the image data inlined; importing such a file migrates its blobs back into tags.
-- **Dark mode:** the moon button themes the interface (persisted per browser). The sheet and the PDF always keep exactly the colours you designed — dark mode never leaks into print.
-- Corrupt/foreign storage values are normalised or ignored safely; if storage is full or blocked you get one clear toast and **Save .md** still works.
+- **One theme setting, three variants:** Light, Dark and **Full Dark** (true black, for OLED) recolour the chrome, the desk and Read from a single button, and the choice is remembered per account. The sheet and the PDF always keep exactly the colours you designed — the theme never leaks into print.
+- Corrupt/foreign storage values are normalised or ignored safely. If storage is full or blocked, the write is **held and retried** instead of dropped: the save pill says `NOT saved` while it is pending, a `storage` event from another tab re-flushes the queue, and one throttled toast tells you to export a backup. **Save .md** works either way. Writes to the same key are also **serialised** (one lane per key), so a slow cloud push can never land on top of a newer local save.
 
 ## Home & Read — the Uni.note merge
 
@@ -43,27 +44,40 @@ inside this app's zero-build, Supabase-backed architecture — no React, no seco
   exactly as Uni.note does. Preferences are remembered on the device and apply to every note.
 - **Editing without leaving Read.** *Edit* in the reading top bar (or **⋯ → Open** then *Edit*) swaps the
   page for Uni.note's writing surface: undo / redo, **S M L** type sizes, left / centre / right alignment,
-  underline, highlight, a `π` formula wrapper, an image picker, a YouTube link row, a **Raw Markdown ⇄
-  preview** toggle and **Save**. Images go through the desk's own storage pipeline (downscaled, stored,
+  underline, highlight, a `π` formula wrapper, and a **Raw Markdown ⇄ preview** toggle and **Save**.
+  Eight toolbar controls stay on one row; three of them open Uni.note's **pop-up editors** — *Insert*
+  (photo, video, formula), *Format* and *Colour* — and a video or photo is finished in its own pop-up
+  (URL field with live validation, size chips, alignment chips) or with the **gear on the media itself**. Images go through the desk's own storage pipeline (downscaled, stored,
   replaced by a short `gnote-img:` tag), and Save writes through the desk's textarea and `saveNotesStore()`,
   so multi-tab merging, history and the cloud push behave exactly as they do at the desk. Back and `Esc`
   leave the editor first and the reading view second; **Full edit in the design studio** (preferences panel)
   or **⋯ → Full edit** (Home) is the only door to the full desk.
 - **`@@align:size@@` media directives.** Put `@@center:large@@` after an image or a YouTube link and the
   reading view honours it: `left|center|right` and `small|medium|large|full` = 35 / 65 / 85 / 100 % of the
-  measure. Unrecognised markers are cleaned out of the text instead of being shown.
+  measure. Unrecognised markers are cleaned out of the text instead of being shown. The gear on each photo
+  or player edits that marker **in the note's markdown**, so the choice survives a reload, another device
+  and an export — and the wrapper answers on screen immediately, before the re-render.
 
-Two deliberate differences, both to protect what already worked:
+**YouTube now plays — where a player can exist.** In Read (and only there) a YouTube link becomes a real
+privacy-enhanced player (`youtube-nocookie.com`, `loading="lazy"`, `referrerpolicy`, fullscreen allowed,
+and a `?t=2m5s` start time honoured as `start=125`). Everywhere the content is destined for paper — the
+desk's sheet, Export and Share — the same line renders a **print card** instead: the video's title or id,
+its watch URL, and "Opens at 125 seconds. A player cannot be printed, so the link is here instead."
+An iframe cannot survive the print pipeline, so it is never allowed near it; gates assert both faces, and
+that a URL nobody recognised stays an ordinary link.
 
-1. **YouTube stays a link card, never an iframe.** Uni.note embeds players; this app has to render the same
-   content to PDF for Export and Share, and an iframe cannot survive that. A gate asserts no `<iframe>` can
-   appear in the reading view.
-2. **Folders live in the browser, per signed-in account.** Notes and images remain the cloud-synced data;
-   folder grouping is device metadata, namespaced by account so switching accounts never mixes them.
+One deliberate difference remains, to protect what already worked:
 
-Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**49 checks**) and
-`tools/tests/test_uniparity_jsdom.mjs` (**28 checks** for the inline editor, the preference-panel features
-and the landing rule), which run next to the other suites — all of them must end `CLEAN` before a deploy.
+- **Folders live in the browser, per signed-in account.** Notes and images remain the cloud-synced data;
+  folder grouping is device metadata, namespaced by account so switching accounts never mixes them.
+  Folder names, filings and reading preferences are mirrored into the account's own `app_state` rows
+  (last-writer-wins per key, and a newer local filing is never undone by an older cloud copy).
+
+Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**53 checks**),
+`tools/tests/test_uniparity_jsdom.mjs` (**32 checks** for the inline editor, the preference-panel features
+and the landing rule) and `tools/tests/test_uninative_jsdom.mjs` (**52 checks** for the Uni.note-native
+design system, the media layer, the pop-ups, Recently deleted, the storage retry lanes and the state
+sync), which run next to the other suites — all six must end `CLEAN` before a deploy.
 
 ## Cloud sync (optional) — **Cloud** button, top bar
 
@@ -100,16 +114,19 @@ A ⚠ badge lists every formula that failed to render (with the KaTeX error) ins
 
 The workspace follows the natural workflow: **Content → Design → Preview**. The Design button collapses the middle panel when you want more room; on smaller screens it becomes a drawer. Design controls style the *sheet only* — never the interface, and never your content.
 
-Start from a preset — **GPAI** (the measured original), **Compact**, **Readable**, or **Spacious** — then fine-tune:
+Start from a preset — **Clean** (the default page), **Paper** (the measured GPAI original), **Compact**,
+**Readable**, or **Spacious** — then fine-tune:
 
-- **Layout:** columns (2/3/4), A4/US Letter, page margin, space between columns — and **sheet background colour** (White, Cream, Butter, Sage, Mist, or any custom colour; white is the exact GPAI original and the tint prints too when *Background graphics* is ON).
-- **Typography:** **font** — *Serif · GPAI* (Liberation Serif, the exact original), *Sans* (Liberation Sans), *Georgia*, or *Jakarta* (Plus Jakarta Sans; formulas always typeset in KaTeX) — font size, precise line spacing, **space between words**, **space after sentences** (0–0.6em; 0 is the GPAI original, ~0.25–0.3em is a subtle “double space”), **space after paragraphs**, and **body-text boldness (400–700)**. Under *More spacing*: letter spacing, list-item gap, list indentation, space before/after headings, first-line indent. Under *Emphasis & headings*: weight of `**bold**` text/table headers and heading weight, independently of body weight. Justify is a switch, and **Line flow** chooses *Hyphenate · GPAI* (words may break across lines, exactly like the original) or *Whole words* (never breaks a word — no “quanti-tative”).
+- **Layout:** columns (1/2/3/4), A4/US Letter, page margin (0–30 mm), space between columns (0–8 mm) — and **sheet background colour** (White, Cream, Butter, Sage, Mist, or any custom colour; white is the exact GPAI original and the tint prints too when *Background graphics* is ON).
+- **Typography:** **font** — *Serif · GPAI* (Liberation Serif, the exact original), *Sans* (Liberation Sans), *Georgia*, or *Jakarta* (Plus Jakarta Sans; formulas always typeset in KaTeX) — font size (6–12 pt), precise line spacing (1.05–1.85×), **space between words**, **space after sentences** (0–0.6em; 0 is the GPAI original, ~0.25–0.3em is a subtle “double space”), **space after paragraphs**, and **body-text boldness (400–700)**. Under *More spacing*: letter spacing, list-item gap, list indentation, space before/after headings, first-line indent. Under *Emphasis & headings*: weight of `**bold**` text/table headers and heading weight, independently of body weight. Justify is a switch, and **Line flow** chooses *Hyphenate · GPAI* (words may break across lines, exactly like the original) or *Whole words* (never breaks a word — no “quanti-tative”).
 - **Flow modes:** *Layout → Keep topics intact* moves a section that no longer fits in a column to the **top of the next column** instead of starting it at the column foot (sections taller than a column still split, so nothing is ever lost). For one specific section, put `<!-- keep-topic -->` on its own line above it (the ▤ button in the editor inserts it at your cursor line) — that topic then stays in one column even with the mode off. Both modes are off by default because the GPAI original hyphenates and splits freely; the exported PDF follows whatever the preview shows.
 - **Content spacing:** breathing room around display formulas, table-cell padding, and section rules.
 - **Page details:** footer text and page numbers.
 - **Preview:** *Fit page* keeps the whole sheet visible as the window/panel changes; moving the zoom slider or pressing **100%** switches to manual zoom. Pagination is always measured at true print scale, so preview zoom never changes page breaks.
 
-**Reset all design settings** (or the GPAI preset) restores the original look exactly: white sheet, serif, single sentence spacing, 6.5pt/1.24.
+**Reset all design settings** (or the **Clean** preset) restores the Uni.note page exactly: white sheet,
+soft-black ink, serif, one column, 20 mm margins, 11 pt / 1.7, single sentence spacing. The **Paper**
+preset restores the measured GPAI original exactly: white sheet, serif, 6.5pt/1.24, three columns, 4.8 mm gutters.
 
 Notes: word spacing sets the base space; on justified lines the browser may stretch it further to fill the column. Sentence spacing wraps only real sentence-final words (never decimals, abbreviations followed by lowercase, code, or math) and never changes the text itself. Liberation Serif ships physical 400/700 faces, so intermediate weight values are mapped/synthesised by the browser — the 400 and 700 endpoints are exact.
 
@@ -174,7 +191,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
 2. Run the no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (48 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (49 checks), `node test_polish_jsdom.mjs` (24 checks) and `node test_uniparity_jsdom.mjs` (28 checks). All five must end `CLEAN`.
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (53 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (24 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (52 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync across devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
@@ -208,25 +225,33 @@ Two origin-related notes:
 - `deploy/` — the generated online build (regenerate with `tools/build_online.py`; don't hand-edit). Publish it with `vercel deploy --prod` or a dashboard drag-and-drop.
 - `tools/build_online.py` — turns `index.html` into `deploy/` and prints a SHA-1 manifest.
 - `tools/tests/` — Playwright suites: `test_final_audit_a.py` (multi-page, multi-image, feature-collision, hostile-content), `test_final_audit_b.py` (preference matrix, import/export edges, per-note isolation, responsive 320→1500px, storage-blocked boot), plus the persistence/undo/notes/dark/images, flow-modes/UI, new-features, and deploy-build regressions. Serve the folder over `python3 -m http.server 8000` (deploy on `:8010`) and run them from `tools/tests/`.
-  Five suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
-  - `test_features_jsdom.mjs` — **48 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify, the multi-tab merge rules, settings, flush, and that a pasted **YouTube URL becomes a safe link** (never an iframe).
-  - `test_unimerge_jsdom.mjs` — **49 checks** on the Uni.note merge: Read sits left of Share, the reading
+  Six suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
+  - `test_features_jsdom.mjs` — **53 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify (a hostile raw `<iframe>` or `onerror` is still stripped), the multi-tab merge rules, settings, flush, and the five faces of a pasted **YouTube URL**: a bare link plays in Read, a labelled link stays a link, the printed sheet shows only print cards, the directive reaches the right block, and the card names the video.
+  - `test_unimerge_jsdom.mjs` — **53 checks** on the Uni.note merge: Read sits left of Share, the reading
     preferences (themes, five faces, size/weight/measure) apply and persist, legacy theme and font ids map,
     every `@@align:size@@` combination lands on the right element with the right width and no marker survives,
-    **no iframe ever reaches the reading view**, Home renders/searches/opens/deletes, folders create, rename,
+    **no iframe ever reaches the printed sheet**, Home renders/searches/opens/deletes, folders create, rename,
     filter and delete without losing notes, and folder state is account-scoped.
   - `test_polish_jsdom.mjs` — **24 checks** on the final polish: the 0–30 mm margin range and its clamping,
     `hexColor` across all four hex spellings, paper and text colour as independent settings that reach
     `--sheet-bg` / `--sheet-ink`, hex fields that refuse and flag a half-typed code without committing it
     or losing it to a re-sync, and the declutter (no placeholders, no hint copy, every control still has an
     accessible name).
-  - `test_uniparity_jsdom.mjs` — **28 checks** on Uni.note parity inside Read: the URL always lands on Home
+  - `test_uniparity_jsdom.mjs` — **32 checks** on Uni.note parity inside Read: the URL always lands on Home
     and no stored view preference survives, the inline editor opens with the note's text, Save commits to
     both the note and the desk, undo/redo walk the history, underline / highlight / `π` wrap the selection,
-    S-M-L and the three alignments apply and persist, the YouTube row rejects non-YouTube URLs, Raw Markdown
+    S-M-L and the three alignments apply and persist, the YouTube pop-up rejects non-YouTube URLs, Raw Markdown
     toggles to a real rendered preview, zoom is clamped and applied, the storage meter moves with the data,
     the vault export contains every note and folder, both per-note exports fire, and the cleaned-up copy
     stays clean.
+  - `test_uninative_jsdom.mjs` — **52 checks** on the Uni.note-native rebuild: the palette token by token
+    (and that no warm hex or per-component dark-theme fork is left anywhere in the file), the three themes
+    propagating from one setting to the chrome, the desk, Read and `<meta name="theme-color">`, the clean
+    default page and its five presets, a real player with its start time, print card, gear, resize and
+    alignment written back into the markdown, the pop-up editors opening and closing (X, Escape, backdrop)
+    without losing the reading view, Recently deleted (30 days, dedupe, restore with its folder, purge),
+    the storage retry lane and its honest `NOT saved` pill, validated folder moves, the account `app_state`
+    merge rules, and a desk that still boots, saves and re-renders after all of it.
   - `test_cloud_local.mjs` — **63 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
 
   Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.

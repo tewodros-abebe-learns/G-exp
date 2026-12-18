@@ -53,13 +53,13 @@ const killer = setTimeout(() => { console.log("TIMEOUT: app never settled"); pro
 await new Promise(res => window.document.readyState === "complete" ? res() : window.addEventListener("load", res, { once: true }));
 await new Promise(r => setTimeout(r, 1500));
 
-let fails = 0;
+let fails = 0, ran = 0;
 const results = [];
 function ev(label, fn) {
   let v, err = null;
   try { v = fn(); } catch (e) { err = e; v = false; }
   const pass = v === true;
-  if (!pass) fails++;
+  if (!pass) fails++; ran++;
   results.push(`${pass ? "ok  " : "FAIL"}  ${label}${err ? "  -> " + err.message : (pass ? "" : `  -> got ${JSON.stringify(v)}`)}`);
 }
 const W = code => window.eval(code);
@@ -166,7 +166,42 @@ ev("video links open in a new tab, safely", () => {
   const i = linkOut.hrefs.indexOf("https://youtu.be/dQw4w9WgXcQ");
   return i >= 0 && linkOut.targets[i] === "_blank" && /noopener/.test(linkOut.rels[i] || "");
 });
-ev("YouTube is linked, never embedded as an iframe", () => !/<iframe/i.test(linkOut.html));
+ev("none of those links is a player: the sheet never carries an iframe", () => !/<iframe/i.test(linkOut.html));
+
+/* ---------------- video on the sheet: a card that prints, never a player -------
+   The design studio is a print preview. A player cannot be printed, so the sheet
+   shows the link card that WILL print; the reading view is where the same line
+   becomes a real player (covered by the Uni.note suites). */
+const sheetVideo = W(`(function(){
+  var gap = String.fromCharCode(10) + String.fromCharCode(10);
+  var md = [
+    "[youtube](https://youtu.be/dQw4w9WgXcQ)",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "Watch this: https://youtu.be/dQw4w9WgXcQ",
+    "[Lecture](https://www.youtube.com/watch?v=dQw4w9WgXcQ) @@right:small@@"
+  ].join(gap);
+  var n = renderMarkdown(md);
+  var cards = n.querySelectorAll(".yt-print-card");
+  return {
+    wraps:  n.querySelectorAll(".youtube-embed-wrapper").length,
+    frames: n.querySelectorAll("iframe").length,
+    cards:  cards.length,
+    always: n.querySelectorAll(".yt-print-card.always").length,
+    sized:  n.querySelectorAll(".youtube-embed-wrapper[data-size=small][data-align=right]").length,
+    text:   n.textContent
+  };
+})()`);
+ev("the marker form and a bare link each become one media block", () => sheetVideo.wraps === 3);
+ev("a link with the author's own words in front of it stays a link", () =>
+  sheetVideo.wraps === 3 && sheetVideo.text.indexOf("Watch this:") !== -1);
+ev("the sheet shows the printable card and no player at all", () =>
+  sheetVideo.frames === 0 && sheetVideo.always === sheetVideo.wraps && sheetVideo.cards === sheetVideo.wraps);
+ev("a directive on a video line reaches the block on the sheet too", () => sheetVideo.sized === 1);
+ev("the card names the video and says why it is a link", () => {
+  const html = W(`renderMarkdown('[youtube](https://youtu.be/dQw4w9WgXcQ)').innerHTML`);
+  return html.indexOf("youtube.com/watch?v=dQw4w9WgXcQ") !== -1
+    && html.indexOf("A player cannot be printed") !== -1;
+});
 ev("a javascript: link is neutralised", () => !/javascript:/i.test(linkOut.html));
 
 /* ---------------- multi-tab safety ---------------- */
@@ -200,6 +235,6 @@ console.log(results.join("\n"));
 console.log(`\nboot errors: ${errors.length}   whitelisted jsdom noise: ${noise.length}`);
 if (errors.length) console.log("ERRORS:\n  " + errors.slice(0, 8).join("\n  "));
 console.log(fails === 0 && errors.length === 0
-  ? "\nBASELINE CLEAN — every check passed"
+  ? `\nBASELINE CLEAN — all ${ran} checks passed`
   : `\n${fails} failing check(s)`);
 process.exit(fails === 0 && errors.length === 0 ? 0 : 1);

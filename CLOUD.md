@@ -158,8 +158,9 @@ then given a regression check in `tools/tests/test_cloud_local.mjs`. Each check 
 | 14 | The migration's `insert into storage.buckets` omitted `name` | `storage.buckets.name` is `NOT NULL` with no default — the file would have failed on any brand-new project |
 
 Also confirmed correct while auditing, and now covered by tests rather than assumed: YouTube
-links (bare `watch?v=`, `youtu.be`, playlists) become `target="_blank" rel="noopener noreferrer"`
-links with **no iframe**, and `javascript:` URIs are neutralised; `deleteNote()` tombstones after
+links (bare `watch?v=`, `youtu.be`, playlists) are recognised and neutralised into safe markup —
+**no iframe in 2026-12-17's build; since the Uni.note-native rebuild a recognised link plays in
+Read and prints as a link card, see §12** — and `javascript:` URIs are neutralised; `deleteNote()` tombstones after
 any note switch, so the right id is marked; the three DOM ids that have no static element
 (`pageinfo`, `pagesize-style`, `pdf-busy`) are created at runtime or null-guarded, and are
 absent from upstream too — not regressions.
@@ -252,8 +253,9 @@ lose notes. So Uni.note's behaviour was ported into the existing file and Supaba
 | Folders | `cs-studio:home:v1`, added to `ACCOUNT_SCOPED` so each signed-in account gets its own |
 
 **Deliberate deviations (both protect existing functionality).**
-1. YouTube renders as a **link card, never an iframe** — Export/Share rasterise the page to PDF, which an
-   iframe cannot survive. `test_unimerge_jsdom.mjs` asserts the reading view contains no `<iframe>`.
+1. YouTube rendered as a **link card, never an iframe** — Export/Share rasterise the page to PDF, which an
+   iframe cannot survive. `test_unimerge_jsdom.mjs` asserted the reading view contains no `<iframe>`.
+   **Superseded by §12**: players are now allowed in Read, and the *printed* surfaces keep the card.
 2. Folders are **device metadata**, not cloud rows: notes and images stay the synced data, and no schema
    migration was needed. The key is account-scoped, so 3–4 accounts on one browser never share folders.
 
@@ -322,9 +324,9 @@ left/centre/right, underline (`<u>`), highlight (`<mark>`), `π` (`$…$`), imag
 |---|---|
 | `reSnapshot` / `reUndo` / `reRedo` | `RE_UNDO` always holds the *current* value on top, so undo pops one entry and restores the new top; typing snapshots after a 700 ms pause, capped at 60 entries |
 | `reWrap` / `reInsert` | operate on `#re-input`, switching back to Raw mode first if the preview is showing |
-| `setRawMode(false)` | renders through the same `readMarkdownToNode` + `postProcess` + `applyMediaDirectives` chain as the page, so YouTube stays a link card and no iframe can appear |
+| `setRawMode(false)` | renders through the same `readMarkdownToNode` + `postProcess` + `applyMediaDirectives` chain as the page, so YouTube behaves exactly as it does on the page (link card there, player in Read — see §12), and no iframe can appear |
 | image picker | mirrors the desk: `askPersistentStorage` → `fileToDataURL` → `fitImageData` → `extractInlineImages`, so the textarea gets a short `gnote-img:` tag, not megabytes of base64 |
-| YouTube row | rejects anything that is not a YouTube URL (`aria-invalid`), otherwise inserts `[youtube](url) @@center:medium@@` |
+| YouTube row | rejects anything that is not a YouTube URL (`aria-invalid`), otherwise inserts `[youtube](url) @@center:medium@@`. **Since §12** this row lives in its own pop-up (`#re-youtube-pop`) with size and alignment chips, reached from the *Insert* pop-up |
 | `readEditSave` | **sets `editor.value` first**, then calls `saveNotesStore()` — the desk's textarea is still the single source, so the multi-tab merge, history stamping and `schedulePush()` all behave as at the desk |
 | Back / `Esc` | close the editor first (re-rendering the page), and only then the reading view |
 
@@ -360,3 +362,83 @@ sentence restored — **all seven caught**. The four existing jsdom suites still
 the agent sandbox; run it from your own machine. `sw.js` `VERSION` bumped to `"5"` so cached shells refresh,
 and `build_online.py` still reassembles `app.js` byte-identically (the new CSS sits above the
 `/* ===== Preview canvas` split marker).
+
+## 12. The Uni.note-native rebuild (2026-12-18)
+
+§9–§11 ported Uni.note's *features*. This pass ports its **look and its forgiving behaviour**, and removes
+the last places where this app still felt like a different product. Everything below is gated by
+`tools/tests/test_uninative_jsdom.mjs` (**52 checks**) plus new gates in the existing suites; the whole
+set is **277 checks across six suites**, all `CLEAN`, and 19 deliberate regressions (mutants) were each
+verified to be caught by at least one gate.
+
+**Design system — one theme, three variants, no warm palette left.**
+
+| | |
+|---|---|
+| Tokens | `:root` is now Uni.note's light palette (`#f8f9fa` canvas, `#ffffff` panel, `#1f1f1f` ink, `#dadce0` lines, `#1a73e8` accent, `#d93025` danger, `#188038` ok); `:root[data-theme="dark"]` and `[data-theme="black"]` carry the dark (`#131314`/`#1e1f20`, accent `#8ab4f8`) and true-black (`#000`/`#0a0a0a`) variants. Legacy names (`--ink`, `--canvas`, `--brand`, `--line`, `--panel`, `--field`, `--panel-2`, `--brand-soft`, `--radius`) are aliases of the new tokens, so no component had to be rewritten. |
+| New | `--radius-pill:28px`, `--radius-card:20px`, `--font-ui`, `--glass`, `--scrim`, `--selection`, `--shadow`, `--shadow-lg`, and `--bg-wash` (the page's radial accent wash). |
+| Removed | Every warm mustard/cream/sepia UI hex — a gate lists them and fails if one comes back. The **sheet's** paper swatches (Cream, Butter, Sage, Sepia ink) are print choices and stay. |
+| Forks | The per-component `[data-theme=…]` overrides are gone: `--bg-wash` is `none` in true black, so one rule paints all three variants. Chrome colour follows the theme (`#f8f9fa` / `#131314` / `#000000`) through `applyCSSVars`, which also writes `<meta name="theme-color">` and the theme button's `aria-pressed`, `title` and `aria-label` — so the button tells the truth even when the theme changed from Read's preferences. |
+
+**The sheet defaults to Uni.note's clean page.** `defaultSettings` is one column, A4, 20 mm margins,
+11 pt serif, 1.7 leading, white paper, `#1f1f1f` ink, no rules, no justify, no hyphens. The measured GPAI
+original is the **Paper** preset, unchanged; the chips are now Clean · Paper · Compact · Readable ·
+Spacious. To let a clean page exist at all, three desk ranges widened — font **6–12 pt** (was 6–9),
+line height **1.05–1.85×** (was 1.05–1.6), column gap **0–8 mm** (was 3–8) — and `normalizeSettings`
+clamps to the same ranges, so an old saved sheet still loads inside them.
+
+**Media: a real player where a player can live, a card where it cannot.**
+
+| Piece | Behaviour |
+|---|---|
+| `extractYouTubeId(url)` | `watch?v=`, `m.youtube.com`, `youtu.be`, `/shorts/`, `/embed/` and a bare 11-character id; honours `t=`/`start=` in `90`, `2m5s` and `1h2m3s` forms; returns `null` for playlists, channels, other hosts and near-miss ids. |
+| `ytEmbedSrc(info)` | `https://www.youtube-nocookie.com/embed/ID?start=N&rel=0&modestbranding=1` — privacy-enhanced, and the start time survives. |
+| `embedYouTubePlayers(root, live)` | called from `postProcess`; `live` is `isReadSurface(root)`, so **only the reading view gets iframes**. The desk's sheet, Export and Share get `.yt-print-card` with the title/id, the watch URL (`&t=125s`) and "Opens at 125 seconds. A player cannot be printed, so the link is here instead." |
+| iframe attributes | `loading="lazy"`, `allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"`, `allowfullscreen`, `referrerpolicy="strict-origin-when-cross-origin"`, `title="YouTube video player"`. |
+| Wrapper | `.media-embed-wrapper` carries `data-media-type`, `data-video-id`, `data-raw-url`, `data-yt`, `data-start`, `data-align`, `data-size`, `data-src-line`, `data-src-ref`, plus the gear button. `data-start` is what lets a re-render rebuild the same player at the same second. |
+| Security | Players are built **after** `DOMPurify.sanitize` (the iframe is not in the allow-list, and `ALLOW_DATA_ATTR:false`), so a reader can never inject one: raw `<iframe>` and `onerror=` typed into a note are still stripped, and only an id that passed `extractYouTubeId` becomes a player. Verified end-to-end under jsdom with the real marked + DOMPurify. |
+| `setMediaLayout(wrap, align, size)` | answers on the element immediately, then rewrites the `@@align:size@@` marker in the note's markdown (`setSurfaceText` also mirrors it into the desk's textarea, which is the store's source), re-renders and re-selects the same media by identity. |
+| `mediaTokensByLine(md)` | counts **exactly** what the render turns into a wrapper, in render order — images, `[youtube](…)`/`[video](…)`, a bare video link alone on its line, and a labelled link only when a directive on that line says it is media. Counting a labelled link without a directive used to shift every later photo onto the wrong line. |
+| Print CSS | `.youtube-embed-wrapper iframe{display:none!important}`, `.yt-print-card{display:block}` in print and `{display:none}` on screen, `.media-adjust-trigger{display:none!important}`. |
+
+**Pop-up editors.** Uni.note's dialogs replace the inline rows: `#re-insert-pop` (photo · video ·
+formula), `#re-format-pop`, `#re-color-pop` (six highlight colours + custom), `#re-youtube-pop`
+(URL validation, thumbnail, size and alignment chips) and `#media-pop` (the gear's own editor), plus
+`#trash-pop`. The toolbar stays **eight controls on one row** — three carry `data-pop-for` and
+`aria-expanded`; none of the old S/M/L/align buttons moved into a pop-up. `wirePopControls()` is
+idempotent (`dataset.popWired`), runs after every dialog exists, and closing works by X, Escape,
+backdrop click and *Cancel* — never by leaving the reading view open behind a dismissed pop-up.
+jsdom has no `dialog.showModal`, so the gates open pop-ups through `setAttribute("open","")` and drive
+everything else with real clicks.
+
+**Deleting is reversible.** `cs-studio:trash:v1` holds up to **200** entries for **30 days**
+(`TRASH_RETENTION_MS`), each with its note, its folder id and a timestamp; `normalizeTrash` drops junk
+and expired rows on read, `addToTrash` dedupes by note id, and `restoreFromTrash` re-files the folder,
+marks the cloud copy dirty and mints a fresh id on collision. Every delete promise in the app now says
+*"It stays in Recently deleted for 30 days."* — the only "cannot be undone" left is the **Delete forever**
+button inside Recently deleted, where it is true.
+
+**Storage that fails honestly.** `writeLocalValue` holds a failed write in `PENDING_WRITES`, one serial
+lane per key (`WRITE_LANES` via `enqueueWrite(key, task)`), and `retryPendingWrites()` re-flushes on a
+timer and on a cross-tab `storage` event. `hasPendingLocalWrites()` drives the save pill, which reads
+`NOT saved` with a red dot while anything is pending and `Saved in this browser` once it lands.
+`reportStorageFailure()` is throttled to 20 s and says: *"Browser storage is unavailable or full. Latest
+changes remain in this tab only. Export a backup before closing or reloading."* `lsSet` stays
+**synchronous** and returns a boolean — the retry lane lives inside `writeLocalValue`, so no caller had
+to become async.
+
+**Account state sync (no migration needed).** `public.app_state` already existed (§2), so folders and
+reading preferences now mirror into two rows per account — `home` and `readprefs` — upserted with
+`onConflict: "key"` through `scheduleStatePush()` (1.2 s debounce, only while signed in) and read back by
+`statePull()` on sign-in and *Sync now*. `mergeHomeState(local, cloud)` unions folder ids, lets the newer
+`updated` win a name, drops a filing that points at a folder neither side has, and — for a filing both
+sides know about — **follows the newer side**, so un-filing a note on this device is never undone by an
+older cloud copy. `cs-studio:readprefs:v1` joined `ACCOUNT_SCOPED`.
+
+**Other honest-behaviour fixes.** `switchToNote(id)` on an id that no longer exists toasts *"That note is
+not here any more. It may have been deleted on another device."* and re-renders Home instead of opening a
+blank editor; a failed open never pretends to succeed; `setNoteFolder` returns `false` for an unknown
+folder or note and unfiles on `""`; the app's last `placeholder=` attribute is gone (hint lines use
+`aria-describedby`); no tooltip merely repeats its control's accessible name; and `decorateMedia` upgrades
+an ancestor `.md-media` box — including an inline `SPAN` produced by a directive, which is turned into a
+block so it can carry a width.

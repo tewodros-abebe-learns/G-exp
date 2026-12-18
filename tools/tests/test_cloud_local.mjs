@@ -45,11 +45,11 @@ window.URL.revokeObjectURL = () => {};
 window.confirm = () => true;         // askConfirm falls back to this without showModal
 
 const W = c => window.eval(c);
-let fails = 0; const out = [];
+let fails = 0, ran = 0; const out = [];
 function ev(label, fn){
   let v, err = null;
   try { v = fn(); } catch (e) { err = e; v = false; }
-  const pass = v === true; if (!pass) fails++;
+  const pass = v === true; if (!pass) fails++; ran++;
   out.push(`${pass ? "ok  " : "FAIL"}  ${label}${err ? "  -> " + err.message : (pass ? "" : `  -> got ${JSON.stringify(v)}`)}`);
 }
 const TINY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -489,5 +489,5 @@ clearTimeout(killer);
 console.log(out.join("\n"));
 console.log(`\nunexpected errors: ${errors.length}`);
 if (errors.length) console.log("  " + errors.slice(0, 8).join("\n  "));
-console.log(fails === 0 && errors.length === 0 ? "\nCLOUD LAYER CLEAN — every check passed" : `\n${fails} failing check(s)`);
+console.log(fails === 0 && errors.length === 0 ? `\nCLOUD LAYER CLEAN — all ${ran} checks passed` : `\n${fails} failing check(s)`);
 process.exit(fails === 0 && errors.length === 0 ? 0 : 1);

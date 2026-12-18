@@ -50,7 +50,7 @@ window.confirm = () => true;         // askConfirm falls back to this without sh
 window.eval("window.askConfirm = function(m){ return Promise.resolve(true); };");  // jsdom never fires dialog close
 
 const W = c => window.eval(c);
-let fails = 0; const out = [];
+let fails = 0, ran = 0; const out = [];
 /* Gates are queued and awaited one at a time. Running them concurrently would let
    one gate's createNote() land inside another gate's before/after snapshot. */
 const queue = [];
@@ -59,7 +59,7 @@ async function runGates(){
   for (const [label, fn] of queue){
     let v, err = null;
     try { v = await fn(); } catch (e) { err = e; v = false; }
-    const pass = v === true; if (!pass) fails++;
+    const pass = v === true; if (!pass) fails++; ran++;
     out.push(`${pass ? "ok  " : "FAIL"}  ${label}${err ? "  -> " + err.message : (pass ? "" : `  -> got ${JSON.stringify(v)}`)}`);
   }
 }
@@ -148,11 +148,44 @@ ev("images render inside the reading view", () => W(`(() => {
   openRead();
   return document.querySelectorAll('#read-page img').length === 1;
 })()`));
-ev("YouTube stays a LINK in the reading view — never an iframe", () => W(`(() => {
+ev("a bare YouTube link plays in the reading view; a labelled one stays a link", () => W(`(() => {
   curNote.content = '[Never Gonna Give You Up](https://www.youtube.com/watch?v=dQw4w9WgXcQ)\\n\\nhttps://youtu.be/dQw4w9WgXcQ';
   openRead();
   const p = document.getElementById('read-page');
-  return p.querySelectorAll('iframe').length === 0 && p.innerHTML.indexOf('youtube.com/watch?v=dQw4w9WgXcQ') !== -1;
+  const frames = p.querySelectorAll('.youtube-embed-wrapper iframe');
+  /* Uni.note embeds on two signals: the bare link alone on its line, and the
+     [youtube](…) marker form. A link the author labelled with their own words is
+     theirs, so it stays a link. */
+  const src = frames.length === 1 ? frames[0].getAttribute('src') : '';
+  return frames.length === 1 && src.indexOf('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ') === 0
+    && p.innerHTML.indexOf('>Never Gonna Give You Up</a>') !== -1;
+})()`));
+ev("the [youtube](…) marker form embeds a player too", () => W(`(() => {
+  curNote.content = '[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ) @@center:medium@@';
+  openRead();
+  const w = document.querySelector('#read-page .youtube-embed-wrapper');
+  return !!w && w.getAttribute('data-size') === 'medium' && w.getAttribute('data-align') === 'center'
+    && !!w.querySelector('iframe[allowfullscreen]')
+    && document.getElementById('read-page').textContent.indexOf('@@') === -1;
+})()`));
+ev("every player carries the print link card the sheet needs", () => W(`(() => {
+  curNote.content = '[youtube](https://youtu.be/dQw4w9WgXcQ?t=90s)';
+  openRead();
+  const w = document.querySelector('#read-page .youtube-embed-wrapper');
+  const card = w && w.querySelector('.yt-print-card');
+  const a = card && card.querySelector('a');
+  return !!card && card.classList.contains('always') === false
+    && !!a && a.getAttribute('href') === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s'
+    && card.textContent.indexOf('A player cannot be printed') !== -1;
+})()`));
+ev("a Shorts link, an embed link and a bare 11-character id all resolve", () => W(`(() => {
+  const a = extractYouTubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ'),
+        b = extractYouTubeId('https://www.youtube.com/embed/dQw4w9WgXcQ?start=30'),
+        c = extractYouTubeId('dQw4w9WgXcQ'),
+        d = extractYouTubeId('https://www.youtube.com/playlist?list=PLabc123'),
+        e = extractYouTubeId('https://example.com/watch?v=dQw4w9WgXcQ');
+  return a.videoId === 'dQw4w9WgXcQ' && b.videoId === 'dQw4w9WgXcQ' && b.startTime === 30
+    && c.videoId === 'dQw4w9WgXcQ' && d === null && e === null;
 })()`));
 ev("Escape closes the reading view, the back arrow too", () => W(`(() => {
   openRead();
@@ -216,13 +249,22 @@ ev("an unrecognised directive is cleaned up, not applied", () => W(`(() => {
   const p = document.getElementById('read-page');
   return p.textContent.indexOf('@@') === -1 && p.querySelectorAll('.md-media[data-size]').length === 0;
 })()`));
-ev("a directive on a YouTube link sizes the link card", () => W(`(() => {
+ev("a directive on a YouTube link sizes the player", () => W(`(() => {
   curNote.content = '[Lecture](https://www.youtube.com/watch?v=dQw4w9WgXcQ) @@right:small@@';
   openRead();
   const box = document.querySelector('#read-page .md-media');
+  /* an @@align:size@@ directive is an instruction about media, so the link
+     becomes a player wearing that size — and keeps its label in the card */
   return !!box && box.getAttribute('data-align') === 'right' && box.getAttribute('data-size') === 'small'
-    && !!box.querySelector('a') && box.querySelectorAll('iframe').length === 0;
+    && box.classList.contains('youtube-embed-wrapper') && box.querySelectorAll('iframe').length === 1;
 })()`));
+ev("the four player sizes are Uni.note's 35 / 65 / 85 / 100 %", async () => {
+  const raw = (await readFile(FILE, "utf8")).replace(/\s+/g, "");
+  const want = { small:"35%", medium:"65%", large:"85%", full:"100%" };
+  const bad = Object.keys(want).filter(k =>
+    !new RegExp('\.media-embed-wrapper\\[data-size="' + k + '"\\]\\{width:' + want[k] + '\\}').test(raw));
+  return bad.length === 0 || "wrong wrapper width for " + bad.join(", ");
+});
 ev("notes with no directives render unchanged", () => W(`(() => {
   curNote.content = '# Plain\\n\\nNo markers here at all.';
   openRead();
@@ -452,5 +494,5 @@ clearTimeout(killer);
 console.log(lines.join("\n"));
 console.log(`\nunexpected errors: ${errors.length}`);
 if (errors.length) console.log("  " + errors.slice(0, 8).join("\n  "));
-console.log(fails === 0 && errors.length === 0 ? "\nUNI MERGE CLEAN — every check passed" : `\n${fails} failing check(s)`);
+console.log(fails === 0 && errors.length === 0 ? `\nUNI MERGE CLEAN — all ${ran} checks passed` : `\n${fails} failing check(s)`);
 process.exit(fails === 0 && errors.length === 0 ? 0 : 1);

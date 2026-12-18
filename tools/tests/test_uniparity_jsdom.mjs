@@ -44,7 +44,7 @@ window.confirm = () => true;         // askConfirm falls back to this without sh
 window.eval("window.askConfirm = function(m){ return Promise.resolve(true); };");  // jsdom never fires dialog close
 
 const W = c => window.eval(c);
-let fails = 0; const out = [];
+let fails = 0, ran = 0; const out = [];
 /* Gates are queued and awaited one at a time. Running them concurrently would let
    one gate's createNote() land inside another gate's before/after snapshot. */
 const queue = [];
@@ -53,7 +53,7 @@ async function runGates(){
   for (const [label, fn] of queue){
     let v, err = null;
     try { v = await fn(); } catch (e) { err = e; v = false; }
-    const pass = v === true; if (!pass) fails++;
+    const pass = v === true; if (!pass) fails++; ran++;
     out.push(`${pass ? "ok  " : "FAIL"}  ${label}${err ? "  -> " + err.message : (pass ? "" : `  -> got ${JSON.stringify(v)}`)}`);
   }
 }
@@ -102,10 +102,20 @@ ev("the dependency error speaks to a reader, and keeps detail in the console", a
 });
 
 /* ---------- 2. the inline editor inside the reading view ---------- */
-ev("the reading view carries Uni.note's toolbar", () => W(`(() => {
-  return ['re-undo','re-redo','re-s','re-m','re-l','re-left','re-center','re-right','re-underline',
-          're-highlight','re-math','re-image','re-youtube','re-raw','re-save','re-input','re-preview','re-file']
-    .every(id => !!document.getElementById(id));
+ev("the reading view carries Uni.note's short toolbar, with the rest in pop-ups", () => W(`(() => {
+  /* eight controls on the bar; the size, alignment, colour, photo, video and
+     formula controls all still exist, one pop-up deep */
+  const bar = ['re-undo','re-redo','re-insert','re-layout','re-underline','re-highlight','re-raw','re-save'];
+  const surfaces = ['re-input','re-preview','re-file'];
+  const pops = ['re-insert-pop','re-format-pop','re-color-pop','re-youtube-pop','media-pop','trash-pop'];
+  const inside = ['re-image','re-youtube','re-math','re-s','re-m','re-l','re-left','re-center','re-right'];
+  return bar.concat(surfaces, pops, inside).every(id => !!document.getElementById(id))
+    && document.querySelectorAll('#read-edit .re-toolbar > button').length === 8;
+})()`));
+ev("the toolbar is a single short row: no control is a direct child twice", () => W(`(() => {
+  const bar = document.querySelector('#read-edit .re-toolbar');
+  return !!bar && bar.querySelectorAll('button').length === 8
+    && bar.querySelectorAll('#re-s, #re-m, #re-l, #re-left, #re-center, #re-right, #re-math, #re-image, #re-youtube').length === 0;
 })()`));
 ev("Edit opens the writing surface with the note's text and hides the reading page", () => W(`(() => {
   showEditor(); createNote();
@@ -133,7 +143,7 @@ ev("undo and redo walk the edit history", () => W(`(() => {
   reRedo(); const afterRedo = ta.value;
   return afterUndo === 'one' && afterRedo === 'two';
 })()`));
-ev("underline, highlight and formula wrap the selection", () => W(`(() => {
+ev("underline and formula wrap the selection; highlight goes through its colour pop-up", () => W(`(() => {
   openRead(); document.getElementById('btn-read-edit').click();
   const ta = document.getElementById('re-input');
   ta.value = 'alpha beta gamma';
@@ -145,8 +155,21 @@ ev("underline, highlight and formula wrap the selection", () => W(`(() => {
   const m = ta.value.indexOf('$') === 0;
   ta.selectionStart = ta.selectionEnd = ta.value.length;
   document.getElementById('re-highlight').click();
-  const h = ta.value.indexOf('<mark>') !== -1;
-  return u && m && h;
+  const popped = document.getElementById('re-color-pop').hasAttribute('open')
+    && document.querySelectorAll('#re-swatches [data-hl]').length >= 6;
+  document.getElementById('re-color-ok').click();
+  const h = ta.value.indexOf('<mark style="background:#fde047">') !== -1
+    && document.getElementById('re-color-pop').hasAttribute('open') === false;
+  return u && m && popped && h;
+})()`));
+ev("a highlight colour can be taken back out again", () => W(`(() => {
+  openRead(); document.getElementById('btn-read-edit').click();
+  const ta = document.getElementById('re-input');
+  ta.value = 'alpha <mark style="background:#fde047">beta</mark> gamma';
+  ta.selectionStart = 0; ta.selectionEnd = ta.value.length;
+  document.getElementById('re-highlight').click();
+  document.getElementById('re-color-none').click();
+  return ta.value === 'alpha beta gamma' && ta.value.indexOf('<mark') === -1;
 })()`));
 ev("S / M / L change the editor size and persist", () => W(`(() => {
   openRead(); document.getElementById('btn-read-edit').click();
@@ -169,18 +192,53 @@ ev("the three align buttons set the reading page alignment and persist", () => W
   saveReadPrefs({ align: 'left' });
   return c && l;
 })()`));
-ev("the YouTube row inserts a link card line and rejects non-YouTube URLs", () => W(`(() => {
+ev("the video pop-up validates live, then inserts one marker line", () => W(`(() => {
   openRead(); document.getElementById('btn-read-edit').click();
   const ta = document.getElementById('re-input'); ta.value = ''; ta.selectionStart = ta.selectionEnd = 0;
   document.getElementById('re-youtube').click();
-  const rowOpen = document.getElementById('re-urlrow').hidden === false;
-  const u = document.getElementById('re-url');
-  u.value = 'https://example.com/watch?v=x'; document.getElementById('re-url-ok').click();
-  const refused = u.getAttribute('aria-invalid') === 'true' && ta.value === '';
-  u.value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'; document.getElementById('re-url-ok').click();
-  const inserted = ta.value.indexOf('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ) @@center:medium@@') !== -1
-    && document.getElementById('re-urlrow').hidden === true;
-  return rowOpen && refused && inserted;
+  const popped = document.getElementById('re-youtube-pop').hasAttribute('open');
+  const u = document.getElementById('yt-url'), ok = document.getElementById('yt-insert'),
+        hint = document.getElementById('yt-hint');
+  const type = v => { u.value = v; u.dispatchEvent(new Event('input', { bubbles: true })); };
+  type('https://example.com/watch?v=x');
+  const refused = u.getAttribute('aria-invalid') === 'true' && ok.disabled === true && ta.value === ''
+    && hint.className.indexOf('bad') !== -1;
+  type('dQw4w9WgXcQ');
+  const accepted = u.getAttribute('aria-invalid') === 'false' && ok.disabled === false
+    && hint.className.indexOf('good') !== -1
+    && document.getElementById('yt-thumb').hidden === false
+    && document.getElementById('yt-thumb-img').src.indexOf('img.youtube.com/vi/dQw4w9WgXcQ') !== -1;
+  ok.click();
+  const inserted = ta.value.indexOf('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ) @@center:medium@@') === 0
+    && document.getElementById('re-youtube-pop').hasAttribute('open') === false;
+  return popped && refused && accepted && inserted;
+})()`));
+ev("the video pop-up writes the size and alignment it was given", () => W(`(() => {
+  openRead(); document.getElementById('btn-read-edit').click();
+  const ta = document.getElementById('re-input'); ta.value = ''; ta.selectionStart = ta.selectionEnd = 0;
+  document.getElementById('re-youtube').click();
+  const u = document.getElementById('yt-url');
+  u.value = 'https://youtu.be/dQw4w9WgXcQ?t=1m30s';
+  u.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('#yt-sizes [data-yt-size="large"]').click();
+  document.querySelector('#yt-aligns [data-yt-align="right"]').click();
+  document.getElementById('yt-insert').click();
+  return ta.value.indexOf('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s) @@right:large@@') === 0
+    && document.getElementById('yt-chips').textContent.indexOf('90s') !== -1;
+})()`));
+ev("a Shorts link and an /embed/ link are accepted by the same pop-up", () => W(`(() => {
+  document.getElementById('re-youtube').click();
+  const u = document.getElementById('yt-url'), ok = document.getElementById('yt-insert');
+  const type = v => { u.value = v; u.dispatchEvent(new Event('input', { bubbles: true })); };
+  type('https://www.youtube.com/shorts/dQw4w9WgXcQ');
+  const shorts = ok.disabled === false;
+  type('https://www.youtube.com/embed/dQw4w9WgXcQ');
+  const embedded = ok.disabled === false;
+  type('https://www.youtube.com/playlist?list=PLabc123');
+  const playlist = ok.disabled === true;
+  document.getElementById('yt-cancel').click();
+  return shorts && embedded && playlist
+    && document.getElementById('re-youtube-pop').hasAttribute('open') === false;
 })()`));
 ev("Raw Markdown toggles to a rendered preview and back", () => W(`(() => {
   openRead(); document.getElementById('btn-read-edit').click();
@@ -299,5 +357,5 @@ clearTimeout(killer);
 console.log(lines.join("\n"));
 console.log(`\nunexpected errors: ${errors.length}`);
 if (errors.length) console.log("  " + errors.slice(0, 8).join("\n  "));
-console.log(fails === 0 && errors.length === 0 ? "\nUNI PARITY CLEAN — every check passed" : `\n${fails} failing check(s)`);
+console.log(fails === 0 && errors.length === 0 ? `\nUNI PARITY CLEAN — all ${ran} checks passed` : `\n${fails} failing check(s)`);
 process.exit(fails === 0 && errors.length === 0 ? 0 : 1);

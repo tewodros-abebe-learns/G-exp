@@ -1,151 +1,3 @@
-    // keep headings with (at least the start of) what follows
-    place(node, norm[bi+1]);
-    placedBlocks++;
-  }
-  // drop a trailing empty page if breaks created one
-  const allPages = [...pagesEl.querySelectorAll(".page")];
-  const last = allPages[allPages.length-1];
-  if (allPages.length > 1 && last && ![...last.querySelectorAll(".col")].some(c => c.childNodes.length)) last.remove();
-  fitWideMath();        // shrinking wide maths changes heights, so it runs first
-  enforceColumnFit();
-  applyZoomScale();     // restore the preview scale for the finished pack
-  updateStats();        // also re-sizes the scaled wrapper
-
-  /* A topic enters the current column only when it fits the remaining space
-     completely; otherwise it moves — whole — to the top of the next column.
-     Topics taller than a full column split as usual (block by block). */
-  function placeTopic(node){
-    col().appendChild(node);
-    if (!overflows(col())) return;
-    col().removeChild(node);
-    if (col().childNodes.length) advance(false);
-    col().appendChild(node);
-    if (!overflows(col())) return;
-    col().removeChild(node);
-    splitPlace(node, true);
-  }
-
-  function place(node, nextNode){
-    if (node.classList && node.classList.contains("topic-group")){ placeTopic(node); return; }
-    // heading keep-with-next: need heading + a little of next block in same column
-    if (/^H[1-4]$/.test(node.tagName) && nextNode){
-      col().appendChild(node);
-      const need = 26; // px of following content
-      if (contentHeight(col()) > col().clientHeight - need && col().childNodes.length > 1){
-        col().removeChild(node); advance(false); col().appendChild(node);
-      }
-      if (overflows(col()) && col().childNodes.length > 1){ col().removeChild(node); advance(false); col().appendChild(node); }
-      return;
-    }
-    col().appendChild(node);
-    if (!overflows(col())) return;
-    // doesn't fit here…
-    if (col().childNodes.length === 1){
-      // alone in a fresh column but still too tall → must split it in place
-      col().removeChild(node);
-      splitPlace(node, /*freshColumn=*/true);
-      return;
-    }
-    col().removeChild(node);
-    // try to fill the remaining space with the head of a splittable block
-    if (isSplittable(node) && splitPlace(node, false)) return;
-    advance(false);
-    col().appendChild(node);
-    if (overflows(col())){ col().removeChild(node); splitPlace(node, true); }
-  }
-
-  function isSplittable(node){
-    return ["UL","OL","P","BLOCKQUOTE","PRE"].includes(node.tagName)
-        || (node.classList && node.classList.contains("table-wrap"));
-  }
-
-  /* Split `node` across the current column (remainder) and following
-     columns. Returns true if any part was placed. */
-  function splitPlace(node, freshColumn){
-    const parts = splitUnits(node);       // {shellProto, units:[Node...]} or null
-    if (!parts){
-      // Atomic block. In a fresh column we have no choice but to place it
-      // (flagged). In a partly-filled column, decline so the caller moves
-      // it to the next column instead of clipping it here.
-      if (!freshColumn) return false;
-      col().appendChild(node); node.classList.add("overflow-note");
-      renderErrors.push("Oversized block placed without splitting: <" + node.tagName.toLowerCase() + "> " + node.textContent.trim().slice(0,80) + "…");
-      return true;
-    }
-    let { shellProto, units } = parts;
-    let placedAny = false, guard = 0, unitIndex = 0; // index, not shift(): O(n) on huge blocks
-    const decorateShell = shell => {
-      if (!placedAny && parts.decorateFirstShell) parts.decorateFirstShell(shell);
-    };
-    while (unitIndex < units.length && guard++ < 5000){
-      const shell = shellProto.cloneNode(false);
-      decorateShell(shell);
-      if (placedAny) shell.classList.add("split-continuation");
-      // for <ol> continuations keep numbering
-      if (shell.tagName === "OL" && placedAny) shell.start = (shellProto._nextStart || 1);
-      col().appendChild(shell);
-      let took = 0;
-      // Batch-append with binary refinement: overflow is monotonic as units
-      // are added, so this finds the identical fill point as one-by-one
-      // appending but with O(log n) forced layouts instead of one per word.
-      let batch = (shell.tagName === "P" || shell.tagName === "PRE" || shell.tagName === "BLOCKQUOTE") ? 32 : 8;
-      while (unitIndex < units.length){
-        const n = Math.min(batch, units.length - unitIndex);
-        for (let j = 0; j < n; j++) shellAppend(shell, units[unitIndex + j]);
-        if (!overflows(col())){
-          unitIndex += n; took += n; placedAny = true;
-          batch = Math.min(batch * 2, 256);
-          continue;
-        }
-        for (let j = n - 1; j >= 0; j--) shellRemove(shell, units[unitIndex + j]);
-        if (n === 1) break;
-        batch = Math.max(1, Math.floor(n / 2));
-      }
-      if (shell.tagName === "OL") shellProto._nextStart = (shell.start || 1) + took;
-      if (!took){
-        col().removeChild(shell);
-        if (!freshColumn && col().childNodes.length){ advance(false); freshColumn = true; continue; }
-        // single unit taller than a whole column: force-place it (flagged)
-        const sh2 = shellProto.cloneNode(false);
-        decorateShell(sh2);
-        if (placedAny) sh2.classList.add("split-continuation");
-        shellAppend(sh2, units[unitIndex++]);
-        sh2.classList.add("overflow-note"); col().appendChild(sh2); placedAny = true;
-        renderErrors.push("Very long item could not be split further (may overflow its column). Shorten the bullet/paragraph or add a manual break.");
-        if (unitIndex < units.length) advance(false);
-      } else if (unitIndex < units.length){
-        shell.classList.add("split-head");
-        advance(false); freshColumn = true;
-      }
-      if (shell.parentNode && !shellChildCount(shell)) shell.remove();
-    }
-    if (unitIndex < units.length) {
-      renderErrors.push("A very large block could not be paginated completely; split it into smaller sections.");
-    }
-    return placedAny;
-  }
-
-  function shellAppend(shell, unit){
-    if (shell.classList && shell.classList.contains("table-wrap")) shell.querySelector("tbody").appendChild(unit);
-    else shell.appendChild(unit);
-  }
-  function shellRemove(shell, unit){ if (unit.parentNode) unit.parentNode.removeChild(unit); }
-  function shellChildCount(shell){
-    if (shell.classList && shell.classList.contains("table-wrap")) return shell.querySelectorAll("tbody tr").length;
-    return shell.childNodes.length;
-  }
-
-  function splitUnits(node){
-    if (node.classList && node.classList.contains("topic-group")){
-      // split a too-tall topic at section-block granularity
-      const units = [...node.children];
-      return units.length > 1 ? { shellProto: node.cloneNode(false), units } : null;
-    }
-    if (node.tagName === "UL" || node.tagName === "OL"){
-      const shell = node.cloneNode(false);
-      const units = [...node.children].map(li => li.cloneNode(true));
-      return units.length ? { shellProto: shell, units } : null;
-    }
     if (node.classList && node.classList.contains("table-wrap")){
       const tbl = node.querySelector("table"); if (!tbl) return null;
       // Include footer rows: dropping <tfoot> would silently lose content when a table splits.
@@ -593,9 +445,9 @@ document.querySelectorAll(".preset-chip").forEach(chip => {
 });
 
 $("#btn-reset-style").addEventListener("click", async () => {
-  if (!await askConfirm("Reset all design settings to the GPAI defaults? Your content and footer text will be kept.", { title: "Reset the design?", okLabel: "Reset design" })) return;
+  if (!await askConfirm("Reset all design settings to the clean defaults? Your content and footer text will be kept.", { title: "Reset the design?", okLabel: "Reset design" })) return;
   setSettings({ ...defaultSettings, footer: S.footer, zoom: S.zoom, zoomMode: S.zoomMode, uiTheme: S.uiTheme });
-  toast("Design reset to GPAI defaults");
+  toast("Design reset to the clean look");
 });
 
 $("#btn-fit").addEventListener("click", () => {
@@ -861,7 +713,7 @@ function renderNotesList(){
     del.title = "Delete this note"; del.setAttribute("aria-label", "Delete note");
     del.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
     del.addEventListener("click", async () => {
-      if (await askConfirm('Delete "' + String(n.title || "this note").slice(0, 120) + '"? This cannot be undone.', { title: "Delete this note?", okLabel: "Delete", danger: true })){ deleteNote(n.id); renderNotesList(); }
+      if (await askConfirm('Delete "' + String(n.title || "this note").slice(0, 120) + '"? It stays in Recently deleted for 30 days.', { title: "Delete this note?", okLabel: "Delete", danger: true })){ deleteNote(n.id); renderNotesList(); }
     });
     row.appendChild(del);
     list.appendChild(row);
@@ -931,7 +783,15 @@ $("#btn-new-note").addEventListener("click", () => {
   const el = $("#note-title");
   if (el){ el.focus(); el.select(); }
 });
-$("#btn-theme").addEventListener("click", () => setSettings({ uiTheme: S.uiTheme === "dark" ? "light" : "dark" }, false));
+/* The header button walks the same three themes the Preferences cards offer. */
+$("#btn-theme").addEventListener("click", () => {
+  /* walks the same three themes the Preferences cards offer */
+  const order = ["light", "dark", "black"];
+  const next = order[(order.indexOf(APP_THEME) + 1) % order.length];
+  try { saveReadPrefs({ theme: next }); } catch(_){ APP_THEME = next; try { applyCSSVars(); } catch(__){} }
+  try { setSettings({ uiTheme: next === "light" ? "light" : "dark" }, false); } catch(_){}
+  try { toast("Theme: " + (next === "light" ? "Light" : next === "black" ? "Full Dark" : "Dark")); } catch(_){}
+});
 $("#btn-download-md").addEventListener("click", () => {
   // Tags are expanded so the saved .md is fully self-contained (images included).
   const url = URL.createObjectURL(new Blob([expandRefs(editor.value)], { type:"text/markdown;charset=utf-8" }));
@@ -1367,3 +1227,447 @@ function setCloudStatus(kind, text){
     idle:  text || ("Synced" + (CLOUD_USER && !cloudNarrow() ? " · " + CLOUD_USER.email : "")),
     queue: text || ("Offline — " + (DIRTY.size + DEAD.size) + " change(s) queued"),
     error: text || "Cloud unreachable — your work is safe in this browser",
+    asleep:"Cloud storage is paused — your work stays safe in this browser",
+  };
+  el.textContent = labels[kind] || labels.off;
+  el.dataset.state = kind;
+  /* If the cloud library never loaded (an old offline copy, a blocked script)
+     the pill stays out of the way entirely — the app is simply the local app. */
+  try { el.hidden = !cloudReady(); } catch(_){ el.hidden = true; }
+}
+function cloudNote(msg){ CLOUD_NOTE = String(msg || ""); }
+
+/* ---------------- session ---------------- */
+function describeUser(u){
+  const meta = (u && (u.user_metadata || {})) || {};
+  return {
+    id: u.id,
+    email: u.email || meta.email || "signed in",
+    name: meta.full_name || meta.name || (u.email || "").split("@")[0] || "you",
+    avatar: meta.avatar_url || "",
+  };
+}
+async function adoptSession(session, reason){
+  if (!session || !session.user){
+    CLOUD_ON = false; CLOUD_USER = null;
+    cloudNote(reason || "");
+    DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
+    unsubscribeRealtime(); stopPullHeartbeat();
+    setCloudStatus("off");
+    renderCloudUI();
+    return;
+  }
+  const u = describeUser(session.user);
+  CLOUD_ON = true; CLOUD_USER = u; cloudNote("");
+  if (PROFILE !== u.id){
+    /* First load for this account on this browser: switch the whole local
+       namespace over before reading or writing anything else. */
+    setProfile(u.id);
+    await seedProfileFromCloud();   // before initNotes(), or the sample note syncs up as a stray
+    reloadForProfile();
+    loadPending();
+    await maybeAdoptLocalNotes();
+  }
+  setCloudStatus("sync");
+  renderCloudUI();
+  await cloudPull();
+  try { await statePull(); } catch(_){}     // folders and reading settings follow the account
+  await cloudPush();
+  try { await pushMissingImages(true); } catch(_){}
+  subscribeRealtime();
+  setCloudStatus(DIRTY.size || DEAD.size ? "queue" : "idle");
+  startPullHeartbeat();
+}
+/* Seed a brand-new local namespace straight from the cloud BEFORE initNotes()
+   runs. Without this, a second device would find an empty store, create the
+   built-in sample sheet, and then sync that sample up as a stray note. */
+async function seedProfileFromCloud(){
+  if (!CLOUD_ON || !cloudReady()) return false;
+  try {
+    if (parseNotesStore(lsGet(LS_NOTES))) return false;    // this device already has notes
+    const { data: rows, error } = await SB.from("notes")
+      .select("id,title,content,created,updated,rev,deleted")
+      .eq("deleted", false).order("updated", { ascending: false }).limit(3000);
+    if (error || !rows || !rows.length) return false;
+    rows.forEach(r => REV.set(r.id, r.rev));
+    const store = { v: 1, current: rows[0].id, notes: rows.map(r => ({
+      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
+    const raw = JSON.stringify(store);
+    lsSet(LS_NOTES, raw, false);
+    lastNotesRaw = raw;
+    return true;
+  } catch(e){ console.error("seed from cloud:", e); return false; }
+}
+/* Re-read every local store for the profile now in effect. */
+function reloadForProfile(){
+  try { imgReloadForProfile(); } catch(_){}
+  try { initNotes(); } catch(e){ console.error(e); }
+  try { HIST_STORE = loadHistoryStore(); } catch(_){ HIST_STORE = {}; }
+  committedBase = editor.value;
+  try { updateHistUI(); } catch(_){}
+  try { renderNotesList(); } catch(_){}
+  const t = $("#note-title"); if (t && curNote) t.value = curNote.title;
+  renderNow().catch(reportRenderError);
+}
+/* One-time: the notes that were already in this browser before anyone signed in
+   are moved into the first account that signs in. They are copied, never
+   deleted — signing out still shows them — and the flag stops a second account
+   from adopting the same notes. */
+async function maybeAdoptLocalNotes(){
+  try {
+    let claimed = "";
+    try { claimed = String(localStorage.getItem(ADOPT_FLAG) || ""); } catch(_){}
+    if (claimed) return;
+    const raw = readRawKey(LS_NOTES, "");            // the signed-out profile
+    const local = parseNotesStore(raw);
+    if (!local || !local.notes.length){ markAdopted(); return; }
+    const { count } = await SB.from("notes").select("id", { count: "exact", head: true }).eq("deleted", false);
+    if (count && count > 0){ markAdopted(); return; } // this account already has its own notes
+    const moved = [];
+    for (const n of local.notes){
+      if (!n || typeof n.id !== "string") continue;
+      if (NOTES_STORE && !NOTES_STORE.notes.some(x => x.id === n.id)) NOTES_STORE.notes.push(n);
+      moved.push(n.id);
+    }
+    if (!moved.length){ markAdopted(); return; }
+    if (NOTES_STORE && (!curNote || !NOTES_STORE.notes.some(x => x.id === curNote.id))){
+      curNote = NOTES_STORE.notes[0]; NOTES_STORE.current = curNote.id;
+      editor.value = curNote.content; committedBase = curNote.content;
+      writeMirror(curNote.content);
+      const t = $("#note-title"); if (t) t.value = curNote.title;
+    }
+    moved.forEach(id => DIRTY.add(id));
+    saveNotesStore(); renderNotesList(); persistPending();
+    markAdopted();
+    /* their pictures came with them */
+    try { await adoptLocalImages(local.notes); } catch(_){}
+    reloadForProfile();
+    toast(moved.length + " note(s) stored in this browser were moved into your account.");
+  } catch(e){ console.error("adopt local notes:", e); }
+}
+function markAdopted(){
+  try { if (CLOUD_USER) localStorage.setItem(ADOPT_FLAG, CLOUD_USER.id); } catch(_){}
+}
+function readRawKey(key, profile){
+  try { return localStorage.getItem(profile ? key + "::" + profile : key); } catch(_){ return null; }
+}
+async function adoptLocalImages(notes){
+  /* Copy the signed-out profile's image bytes into this account's namespace and
+     queue them for upload, so adopted notes do not arrive with broken pictures. */
+  const ids = new Set();
+  (notes || []).forEach(n => imgIdsIn(n && n.content).forEach(i => ids.add(i)));
+  if (!ids.size) return;
+  const rawDump = readRawKey(LS_IMAGES, "");
+  let dump = {};
+  try { dump = JSON.parse(rawDump || "{}") || {}; } catch(_){ dump = {}; }
+  for (const id of ids){
+    let data = null;
+    if (typeof dump[id] === "string") data = dump[id];
+    else {
+      try {
+        const db = await openOtherProfileDb();
+        if (db) data = await imgIdbGetRaw(db, id);
+      } catch(_){}
+    }
+    if (typeof data !== "string") continue;
+    IMG_MAP.set(id, data);
+    try { if (imgDb) await imgIdbPut(imgDb, id, data); } catch(_){}
+    queueImageUpload(id, data);
+  }
+}
+function openOtherProfileDb(){
+  return new Promise((resolve) => {
+    try {
+      const rq = indexedDB.open("gnote-images", 1);
+      rq.onsuccess = () => resolve(rq.result);
+      rq.onerror = () => resolve(null);
+      rq.onblocked = () => resolve(null);
+    } catch(_){ resolve(null); }
+  });
+}
+function imgIdbGetRaw(db, bareId){
+  /* read a signed-out-profile row (bare id) while a different profile is active */
+  return new Promise((resolve) => {
+    try {
+      const rq = db.transaction("images", "readonly").objectStore("images").get(bareId);
+      rq.onsuccess = () => resolve(rq.result && rq.result.data);
+      rq.onerror = () => resolve(null);
+    } catch(_){ resolve(null); }
+  });
+}
+
+/* ---------------- auth entry points ---------------- */
+async function cloudSignIn(email, password){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { data, error } = await SB.auth.signInWithPassword({ email: String(email).trim(), password: String(password) });
+  if (error) throw new Error(friendlyAuthError(error));
+  await adoptSession(data.session);
+  return data.user;
+}
+async function cloudSignUp(email, password){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { data, error } = await SB.auth.signUp({ email: String(email).trim(), password: String(password) });
+  if (error) throw new Error(friendlyAuthError(error));
+  if (!data.session) throw new Error("Check your email to confirm the address, then sign in.");
+  await adoptSession(data.session);
+  return data.user;
+}
+async function cloudSignInGoogle(){
+  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
+  const { error } = await SB.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } },
+  });
+  if (error) throw new Error(friendlyAuthError(error));
+}
+async function cloudSignOut(){
+  const had = CLOUD_USER;
+  try { if (SB) await SB.auth.signOut(); } catch(_){}
+  /* Local namespace first, then the credential: a hanging request must never be
+     able to write into the account we just left. */
+  CLOUD_ON = false; CLOUD_USER = null;
+  DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
+  unsubscribeRealtime(); stopPullHeartbeat();
+  setProfile("");
+  reloadForProfile();
+  loadPending();
+  cloudNote("");
+  setCloudStatus("off", "Signed out — showing the notes stored in this browser");
+  renderCloudUI();
+  if (had) toast("Signed out of " + had.email + ". Their notes stay in the cloud.");
+}
+function friendlyAuthError(err){
+  const m = String((err && (err.message || err)) || "Sign-in failed.");
+  if (/invalid login credentials/i.test(m)) return "That email and password do not match.";
+  if (/email not confirmed/i.test(m)) return "That address is not confirmed yet.";
+  if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
+  if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
+  if (/provider is not enabled|unsupported provider/i.test(m))
+    return "Google sign-in is not available here. Use your email and password.";
+  if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
+  if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
+  return m;
+}
+
+/* ---------------- pending queue (survives a reload) ---------------- */
+function persistPending(){
+  try { lsSet(LS_PENDING, JSON.stringify({ dirty: [...DIRTY], dead: [...DEAD] }), false); } catch(_){}
+}
+function loadPending(){
+  DIRTY.clear(); DEAD.clear();
+  loadCloudImageCache();
+  try {
+    const p = JSON.parse(lsGet(LS_PENDING) || "{}");
+    if (p && Array.isArray(p.dirty)) p.dirty.forEach(x => typeof x === "string" && DIRTY.add(x));
+    if (p && Array.isArray(p.dead)) p.dead.forEach(x => typeof x === "string" && DEAD.add(x));
+  } catch(_){}
+}
+
+/* ---------------- push ---------------- */
+function rowOf(n){
+  return {
+    id: n.id,
+    title: String(n.title || "Untitled note").slice(0, 120),
+    content: String(n.content == null ? "" : n.content),
+    created: Number.isFinite(+n.created) ? +n.created : Date.now(),
+    updated: Number.isFinite(+n.updated) ? +n.updated : Date.now(),
+  };
+}
+function cloudMarkDirty(id){
+  if (!CLOUD_ON || !id) return;
+  DIRTY.add(id); DEAD.delete(id);
+  persistPending();
+  schedulePush();
+}
+function cloudMarkDeleted(id){
+  if (!CLOUD_ON || !id) return;
+  DEAD.add(id); DIRTY.delete(id);
+  persistPending();
+  schedulePush();
+}
+function schedulePush(){
+  if (!CLOUD_ON) return;
+  clearTimeout(pushTimer);
+  setCloudStatus("sync");
+  pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 2200);
+}
+async function cloudPush(){
+  if (!CLOUD_ON || !cloudReady() || pushing) return false;
+  if (!DIRTY.size && !DEAD.size) return true;
+  if (navigator.onLine === false){ setCloudStatus("queue"); return false; }
+  pushing = true;
+  setCloudStatus("sync");
+  let ok = true;
+  try {
+    for (const id of [...DEAD]){
+      const known = REV.get(id);
+      const q = SB.from("notes").update({ deleted: true, updated: Date.now(), ...(known ? { rev: known + 1 } : {}) })
+                  .eq("id", id);
+      const { data, error } = await (known ? q.eq("rev", known).select("rev") : q.select("rev"));
+      if (error){ if (!isMissingRow(error)) { handleCloudError(error); ok = false; } }
+      else if (data && data.length){ REV.set(id, data[0].rev); DEAD.delete(id); }
+      else { DEAD.delete(id); }              // nothing on the server to tombstone
+      persistPending();
+    }
+    for (const id of [...DIRTY]){
+      const n = NOTES_STORE && NOTES_STORE.notes.find(x => x.id === id);
+      if (!n){ DIRTY.delete(id); continue; }
+      /* a lane per note id: two overlapping saves of the same note cannot
+         interleave and leave the server with half of each */
+      if (!await enqueueWrite("note:" + id, () => pushNote(n))) ok = false;
+      persistPending();
+      /* ~3 writes/second is the ceiling Google/Supabase impose on sustained
+         writes; a short gap keeps a burst of edits well inside it. */
+      await new Promise(r => setTimeout(r, 120));
+    }
+  } catch(e){ handleCloudError(e); ok = false; }
+  finally {
+    pushing = false;
+    persistPending();
+    setCloudStatus(ok ? "idle" : (DIRTY.size || DEAD.size ? "queue" : "error"));
+  }
+  return ok;
+}
+async function pushNote(n){
+  const row = rowOf(n);
+  let known = REV.get(n.id);
+  if (known === undefined){
+    const { data, error } = await SB.from("notes").select("rev, updated, deleted").eq("id", n.id).maybeSingle();
+    if (error){ handleCloudError(error); return false; }
+    if (data){ REV.set(n.id, data.rev); known = data.rev; }
+  }
+  if (known === undefined){
+    const { data, error } = await SB.from("notes")
+      .insert({ ...row, rev: 1, deleted: false }).select("rev");
+    if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+    if (error && isUniqueViolation(error)){
+      const again = await SB.from("notes").select("rev").eq("id", n.id).maybeSingle();
+      if (again.data){ REV.set(n.id, again.data.rev); return pushNote(n); }
+    }
+    if (error) handleCloudError(error);
+    return false;
+  }
+  const { data, error } = await SB.from("notes")
+    .update({ ...row, rev: known + 1, deleted: false }).eq("id", n.id).eq("rev", known).select("rev");
+  if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+  if (error){ handleCloudError(error); return false; }
+  return resolveConflict(n);              // 0 rows: the server moved on under us
+}
+/* The server has a different revision. Whoever is newer wins the note; the other
+   version is kept as its own note so nothing is ever silently destroyed. */
+async function resolveConflict(n){
+  const { data: remote, error } = await SB.from("notes")
+    .select("id,title,content,created,updated,rev,deleted").eq("id", n.id).maybeSingle();
+  if (error){ handleCloudError(error); return false; }
+  if (!remote){ REV.delete(n.id); return pushNote(n); }
+  REV.set(n.id, remote.rev);
+  if (remote.content === n.content && remote.title === n.title){
+    DIRTY.delete(n.id); applyRemoteNote(remote); return true;
+  }
+  if ((+remote.updated || 0) >= (+n.updated || 0)){
+    const stampTxt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const copy = makeNote((n.title || "Untitled note") + " (unsent edits " + stampTxt + ")", n.content);
+    copy.created = +n.created || Date.now(); copy.updated = Date.now();
+    NOTES_STORE.notes.push(copy);
+    DIRTY.add(copy.id);
+    /* This copy now owns the local edits, so the original id is no longer
+       pending. Clearing it BEFORE applyRemoteNote matters: that function only
+       writes the winner into the open editor when the note is not dirty, so
+       leaving the flag set would show the losing text on screen while the store
+       held the winner — and the next push would send the loser back up. */
+    DIRTY.delete(n.id);
+    applyRemoteNote(remote);
+    saveNotesStore(); renderNotesList(); persistPending();
+    toast("Another device had newer changes for “" + (n.title || "this note") + "” — your version was kept as a separate note.");
+    return true;
+  }
+  const { data, error: e2 } = await SB.from("notes")
+    .update({ ...rowOf(n), rev: remote.rev + 1, deleted: false }).eq("id", n.id).eq("rev", remote.rev).select("rev");
+  if (!e2 && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
+  if (e2) handleCloudError(e2);
+  return false;
+}
+function applyRemoteNote(r){
+  if (!NOTES_STORE || !r) return;
+  const mine = NOTES_STORE.notes.find(x => x.id === r.id);
+  const incoming = { id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated };
+  if (mine) Object.assign(mine, incoming); else NOTES_STORE.notes.push(incoming);
+  if (curNote && curNote.id === r.id && !DIRTY.has(r.id)){
+    curNote.content = incoming.content; curNote.title = incoming.title; curNote.updated = incoming.updated;
+    if (editor.value !== incoming.content){
+      editor.value = incoming.content; committedBase = incoming.content;
+      writeMirror(incoming.content);
+      const t = $("#note-title"); if (t) t.value = incoming.title;
+    }
+  }
+}
+
+/* ---------------- pull ---------------- */
+/* Our own write comes back down the Realtime channel, so a pull is scheduled
+   ~900ms after every push — which is exactly when the next debounced push may be
+   in flight. A pull mutates REV for every row it reads; doing that under a push
+   makes the push's rev guard fail and can spawn a spurious "(unsent edits …)"
+   duplicate. Reads therefore wait for writes to finish (bounded, never forever).
+   Writes do NOT wait for reads: typing must never be held up by a sync. */
+function waitForPushIdle(ms = 8000){
+  return new Promise(resolve => {
+    if (!pushing) return resolve();
+    const t0 = Date.now();
+    const tick = () => (!pushing || Date.now() - t0 > ms) ? resolve() : setTimeout(tick, 50);
+    tick();
+  });
+}
+async function cloudPull(){
+  if (!CLOUD_ON || !cloudReady() || pulling) return false;
+  if (navigator.onLine === false) return false;
+  await waitForPushIdle();
+  if (pulling) return false;
+  pulling = true;
+  try {
+    const { data: rows, error } = await SB.from("notes")
+      .select("id,title,content,created,updated,rev,deleted")
+      .order("updated", { ascending: false }).limit(3000);
+    if (error){ handleCloudError(error); return false; }
+    if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+    const editingId = curNote && curNote.id;
+    (rows || []).forEach(r => REV.set(r.id, r.rev));
+    /* tombstones from another device remove the note here too — unless this
+       device has unsent edits to it, in which case the push will reconcile */
+    const gone = new Set((rows || []).filter(r => r.deleted).map(r => r.id));
+    if (gone.size){
+      NOTES_STORE.notes = NOTES_STORE.notes.filter(n => !gone.has(n.id) || DIRTY.has(n.id));
+      if (editingId && gone.has(editingId) && !DIRTY.has(editingId)){
+        curNote = NOTES_STORE.notes[0] || null;
+        if (!curNote){ curNote = makeNote("Untitled note", ""); NOTES_STORE.notes.push(curNote); }
+        NOTES_STORE.current = curNote.id;
+        editor.value = curNote.content; committedBase = curNote.content;
+        writeMirror(curNote.content);
+        const t = $("#note-title"); if (t) t.value = curNote.title;
+      }
+    }
+    const remote = { v: 1, current: NOTES_STORE.current, notes: (rows || []).filter(r => !r.deleted).map(r => ({
+      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
+    if (remote.notes.length){
+      NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
+      curNote = NOTES_STORE.notes.find(n => n.id === editingId) ||
+                NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || curNote || NOTES_STORE.notes[0];
+      if (curNote){
+        NOTES_STORE.current = curNote.id;
+        const fresh = remote.notes.find(r => r.id === curNote.id);
+        if (fresh && !DIRTY.has(curNote.id) && editor.value !== fresh.content){
+          editor.value = fresh.content; committedBase = fresh.content;
+          curNote.content = fresh.content; curNote.title = fresh.title;
+          writeMirror(fresh.content);
+          const t = $("#note-title"); if (t) t.value = fresh.title;
+        }
+      }
+      HIST_STORE = pruneHistory(HIST_STORE, NOTES_STORE);
+      lastNotesRaw = JSON.stringify(NOTES_STORE);
+      try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
+      renderNotesList();
+      renderNow().catch(reportRenderError);
+    }
+    await refreshCloudImageIds();
+    try { await pushMissingImages(true); } catch(_){}   // self-heal anything never uploaded
+    return true;
+  } catch(e){ handleCloudError(e); return false; }

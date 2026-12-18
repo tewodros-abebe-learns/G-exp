@@ -43,7 +43,7 @@ window.confirm = () => true;         // askConfirm falls back to this without sh
 window.eval("window.askConfirm = function(m){ return Promise.resolve(true); };");  // jsdom never fires dialog close
 
 const W = c => window.eval(c);
-let fails = 0; const out = [];
+let fails = 0, ran = 0; const out = [];
 /* Gates are queued and awaited one at a time. Running them concurrently would let
    one gate's createNote() land inside another gate's before/after snapshot. */
 const queue = [];
@@ -52,7 +52,7 @@ async function runGates(){
   for (const [label, fn] of queue){
     let v, err = null;
     try { v = await fn(); } catch (e) { err = e; v = false; }
-    const pass = v === true; if (!pass) fails++;
+    const pass = v === true; if (!pass) fails++; ran++;
     out.push(`${pass ? "ok  " : "FAIL"}  ${label}${err ? "  -> " + err.message : (pass ? "" : `  -> got ${JSON.stringify(v)}`)}`);
   }
 }
@@ -68,7 +68,8 @@ ev("normalizeSettings accepts the whole new range and clamps outside it", () => 
   const a = normalizeSettings({ margin: 0 }).margin, b = normalizeSettings({ margin: 30 }).margin,
         c = normalizeSettings({ margin: 12.5 }).margin, d = normalizeSettings({ margin: 99 }).margin,
         e = normalizeSettings({ margin: -4 }).margin, f = normalizeSettings({ margin: 'nonsense' }).margin;
-  return a === 0 && b === 30 && c === 12.5 && d === 30 && e === 0 && f === 10;
+  /* a nonsense margin falls back to the default, which is the clean page's 20mm */
+  return a === 0 && b === 30 && c === 12.5 && d === 30 && e === 0 && f === 20;
 })()`));
 ev("margin reaches the sheet as --margin-mm at both extremes", () => W(`(() => {
   const keep = S.margin;
@@ -100,9 +101,9 @@ ev("hexColor accepts #rgb, #rrggbb, bare hex and rejects nonsense", () => W(`(()
     && hexColor('  #1F3A5F ', 'x') === '#1f3a5f' && hexColor('zzz', 'x') === 'x'
     && hexColor('', 'x') === 'x' && hexColor(null, 'x') === 'x' && hexColor('#12345', 'x') === 'x';
 })()`));
-ev("text colour defaults to black and normalizes like paper does", () => W(`(() => {
+ev("text colour defaults to Uni.note's ink and normalizes like paper does", () => W(`(() => {
   const d = normalizeSettings({}), a = normalizeSettings({ sheetInk: '#ABC' }), b = normalizeSettings({ sheetInk: 'nope' });
-  return d.sheetInk === '#000000' && a.sheetInk === '#aabbcc' && b.sheetInk === '#000000';
+  return d.sheetInk === '#1f1f1f' && a.sheetInk === '#aabbcc' && b.sheetInk === '#1f1f1f';
 })()`));
 ev("paper and text colours are independent settings", () => W(`(() => {
   const keepBg = S.sheetBg, keepInk = S.sheetInk;
@@ -248,7 +249,8 @@ ev("the desk still renders markdown into pages after the polish", () => W(`(() =
 ev("settings that were saved before this change still load", () => W(`(() => {
   const legacy = JSON.stringify({ margin: 12, sheetBg: '#FFF6E9', font: 6.5, cols: 3 });
   const s = normalizeSettings(JSON.parse(legacy));
-  return s.margin === 12 && s.sheetBg === '#fff6e9' && s.sheetInk === '#000000' && s.cols === 3;
+  /* the saved values survive; the colour the old blob never stored is the new default */
+  return s.margin === 12 && s.sheetBg === '#fff6e9' && s.sheetInk === '#1f1f1f' && s.cols === 3;
 })()`));
 
 await runGates();
@@ -257,5 +259,5 @@ clearTimeout(killer);
 console.log(lines.join("\n"));
 console.log(`\nunexpected errors: ${errors.length}`);
 if (errors.length) console.log("  " + errors.slice(0, 8).join("\n  "));
-console.log(fails === 0 && errors.length === 0 ? "\nPOLISH CLEAN — every check passed" : `\n${fails} failing check(s)`);
+console.log(fails === 0 && errors.length === 0 ? `\nPOLISH CLEAN — all ${ran} checks passed` : `\n${fails} failing check(s)`);
 process.exit(fails === 0 && errors.length === 0 ? 0 : 1);

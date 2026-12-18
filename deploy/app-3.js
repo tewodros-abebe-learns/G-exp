@@ -1,444 +1,3 @@
-    asleep:"Cloud storage is paused — your work stays safe in this browser",
-  };
-  el.textContent = labels[kind] || labels.off;
-  el.dataset.state = kind;
-  /* If the cloud library never loaded (an old offline copy, a blocked script)
-     the pill stays out of the way entirely — the app is simply the local app. */
-  try { el.hidden = !cloudReady(); } catch(_){ el.hidden = true; }
-}
-function cloudNote(msg){ CLOUD_NOTE = String(msg || ""); }
-
-/* ---------------- session ---------------- */
-function describeUser(u){
-  const meta = (u && (u.user_metadata || {})) || {};
-  return {
-    id: u.id,
-    email: u.email || meta.email || "signed in",
-    name: meta.full_name || meta.name || (u.email || "").split("@")[0] || "you",
-    avatar: meta.avatar_url || "",
-  };
-}
-async function adoptSession(session, reason){
-  if (!session || !session.user){
-    CLOUD_ON = false; CLOUD_USER = null;
-    cloudNote(reason || "");
-    DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
-    unsubscribeRealtime(); stopPullHeartbeat();
-    setCloudStatus("off");
-    renderCloudUI();
-    return;
-  }
-  const u = describeUser(session.user);
-  CLOUD_ON = true; CLOUD_USER = u; cloudNote("");
-  if (PROFILE !== u.id){
-    /* First load for this account on this browser: switch the whole local
-       namespace over before reading or writing anything else. */
-    setProfile(u.id);
-    await seedProfileFromCloud();   // before initNotes(), or the sample note syncs up as a stray
-    reloadForProfile();
-    loadPending();
-    await maybeAdoptLocalNotes();
-  }
-  setCloudStatus("sync");
-  renderCloudUI();
-  await cloudPull();
-  await cloudPush();
-  try { await pushMissingImages(true); } catch(_){}
-  subscribeRealtime();
-  setCloudStatus(DIRTY.size || DEAD.size ? "queue" : "idle");
-  startPullHeartbeat();
-}
-/* Seed a brand-new local namespace straight from the cloud BEFORE initNotes()
-   runs. Without this, a second device would find an empty store, create the
-   built-in sample sheet, and then sync that sample up as a stray note. */
-async function seedProfileFromCloud(){
-  if (!CLOUD_ON || !cloudReady()) return false;
-  try {
-    if (parseNotesStore(lsGet(LS_NOTES))) return false;    // this device already has notes
-    const { data: rows, error } = await SB.from("notes")
-      .select("id,title,content,created,updated,rev,deleted")
-      .eq("deleted", false).order("updated", { ascending: false }).limit(3000);
-    if (error || !rows || !rows.length) return false;
-    rows.forEach(r => REV.set(r.id, r.rev));
-    const store = { v: 1, current: rows[0].id, notes: rows.map(r => ({
-      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
-    const raw = JSON.stringify(store);
-    lsSet(LS_NOTES, raw, false);
-    lastNotesRaw = raw;
-    return true;
-  } catch(e){ console.error("seed from cloud:", e); return false; }
-}
-/* Re-read every local store for the profile now in effect. */
-function reloadForProfile(){
-  try { imgReloadForProfile(); } catch(_){}
-  try { initNotes(); } catch(e){ console.error(e); }
-  try { HIST_STORE = loadHistoryStore(); } catch(_){ HIST_STORE = {}; }
-  committedBase = editor.value;
-  try { updateHistUI(); } catch(_){}
-  try { renderNotesList(); } catch(_){}
-  const t = $("#note-title"); if (t && curNote) t.value = curNote.title;
-  renderNow().catch(reportRenderError);
-}
-/* One-time: the notes that were already in this browser before anyone signed in
-   are moved into the first account that signs in. They are copied, never
-   deleted — signing out still shows them — and the flag stops a second account
-   from adopting the same notes. */
-async function maybeAdoptLocalNotes(){
-  try {
-    let claimed = "";
-    try { claimed = String(localStorage.getItem(ADOPT_FLAG) || ""); } catch(_){}
-    if (claimed) return;
-    const raw = readRawKey(LS_NOTES, "");            // the signed-out profile
-    const local = parseNotesStore(raw);
-    if (!local || !local.notes.length){ markAdopted(); return; }
-    const { count } = await SB.from("notes").select("id", { count: "exact", head: true }).eq("deleted", false);
-    if (count && count > 0){ markAdopted(); return; } // this account already has its own notes
-    const moved = [];
-    for (const n of local.notes){
-      if (!n || typeof n.id !== "string") continue;
-      if (NOTES_STORE && !NOTES_STORE.notes.some(x => x.id === n.id)) NOTES_STORE.notes.push(n);
-      moved.push(n.id);
-    }
-    if (!moved.length){ markAdopted(); return; }
-    if (NOTES_STORE && (!curNote || !NOTES_STORE.notes.some(x => x.id === curNote.id))){
-      curNote = NOTES_STORE.notes[0]; NOTES_STORE.current = curNote.id;
-      editor.value = curNote.content; committedBase = curNote.content;
-      writeMirror(curNote.content);
-      const t = $("#note-title"); if (t) t.value = curNote.title;
-    }
-    moved.forEach(id => DIRTY.add(id));
-    saveNotesStore(); renderNotesList(); persistPending();
-    markAdopted();
-    /* their pictures came with them */
-    try { await adoptLocalImages(local.notes); } catch(_){}
-    reloadForProfile();
-    toast(moved.length + " note(s) stored in this browser were moved into your account.");
-  } catch(e){ console.error("adopt local notes:", e); }
-}
-function markAdopted(){
-  try { if (CLOUD_USER) localStorage.setItem(ADOPT_FLAG, CLOUD_USER.id); } catch(_){}
-}
-function readRawKey(key, profile){
-  try { return localStorage.getItem(profile ? key + "::" + profile : key); } catch(_){ return null; }
-}
-async function adoptLocalImages(notes){
-  /* Copy the signed-out profile's image bytes into this account's namespace and
-     queue them for upload, so adopted notes do not arrive with broken pictures. */
-  const ids = new Set();
-  (notes || []).forEach(n => imgIdsIn(n && n.content).forEach(i => ids.add(i)));
-  if (!ids.size) return;
-  const rawDump = readRawKey(LS_IMAGES, "");
-  let dump = {};
-  try { dump = JSON.parse(rawDump || "{}") || {}; } catch(_){ dump = {}; }
-  for (const id of ids){
-    let data = null;
-    if (typeof dump[id] === "string") data = dump[id];
-    else {
-      try {
-        const db = await openOtherProfileDb();
-        if (db) data = await imgIdbGetRaw(db, id);
-      } catch(_){}
-    }
-    if (typeof data !== "string") continue;
-    IMG_MAP.set(id, data);
-    try { if (imgDb) await imgIdbPut(imgDb, id, data); } catch(_){}
-    queueImageUpload(id, data);
-  }
-}
-function openOtherProfileDb(){
-  return new Promise((resolve) => {
-    try {
-      const rq = indexedDB.open("gnote-images", 1);
-      rq.onsuccess = () => resolve(rq.result);
-      rq.onerror = () => resolve(null);
-      rq.onblocked = () => resolve(null);
-    } catch(_){ resolve(null); }
-  });
-}
-function imgIdbGetRaw(db, bareId){
-  /* read a signed-out-profile row (bare id) while a different profile is active */
-  return new Promise((resolve) => {
-    try {
-      const rq = db.transaction("images", "readonly").objectStore("images").get(bareId);
-      rq.onsuccess = () => resolve(rq.result && rq.result.data);
-      rq.onerror = () => resolve(null);
-    } catch(_){ resolve(null); }
-  });
-}
-
-/* ---------------- auth entry points ---------------- */
-async function cloudSignIn(email, password){
-  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
-  const { data, error } = await SB.auth.signInWithPassword({ email: String(email).trim(), password: String(password) });
-  if (error) throw new Error(friendlyAuthError(error));
-  await adoptSession(data.session);
-  return data.user;
-}
-async function cloudSignUp(email, password){
-  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
-  const { data, error } = await SB.auth.signUp({ email: String(email).trim(), password: String(password) });
-  if (error) throw new Error(friendlyAuthError(error));
-  if (!data.session) throw new Error("Check your email to confirm the address, then sign in.");
-  await adoptSession(data.session);
-  return data.user;
-}
-async function cloudSignInGoogle(){
-  if (!cloudReady()) throw new Error(CLOUD_NOTE || "Cloud is unavailable in this build.");
-  const { error } = await SB.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } },
-  });
-  if (error) throw new Error(friendlyAuthError(error));
-}
-async function cloudSignOut(){
-  const had = CLOUD_USER;
-  try { if (SB) await SB.auth.signOut(); } catch(_){}
-  /* Local namespace first, then the credential: a hanging request must never be
-     able to write into the account we just left. */
-  CLOUD_ON = false; CLOUD_USER = null;
-  DIRTY.clear(); DEAD.clear(); REV.clear(); imgCloudIds = null; imgCloudCache = null;
-  unsubscribeRealtime(); stopPullHeartbeat();
-  setProfile("");
-  reloadForProfile();
-  loadPending();
-  cloudNote("");
-  setCloudStatus("off", "Signed out — showing the notes stored in this browser");
-  renderCloudUI();
-  if (had) toast("Signed out of " + had.email + ". Their notes stay in the cloud.");
-}
-function friendlyAuthError(err){
-  const m = String((err && (err.message || err)) || "Sign-in failed.");
-  if (/invalid login credentials/i.test(m)) return "That email and password do not match.";
-  if (/email not confirmed/i.test(m)) return "That address is not confirmed yet.";
-  if (/rate limit/i.test(m)) return "Too many attempts — wait a minute and try again.";
-  if (/already registered|already been registered/i.test(m)) return "That address already has an account — sign in instead.";
-  if (/provider is not enabled|unsupported provider/i.test(m))
-    return "Google sign-in is not available here. Use your email and password.";
-  if (/password/i.test(m) && /short|least/i.test(m)) return "Use at least 6 characters.";
-  if (/Failed to fetch|NetworkError|fetch/i.test(m)) return "Cannot reach the cloud — check your connection.";
-  return m;
-}
-
-/* ---------------- pending queue (survives a reload) ---------------- */
-function persistPending(){
-  try { lsSet(LS_PENDING, JSON.stringify({ dirty: [...DIRTY], dead: [...DEAD] }), false); } catch(_){}
-}
-function loadPending(){
-  DIRTY.clear(); DEAD.clear();
-  loadCloudImageCache();
-  try {
-    const p = JSON.parse(lsGet(LS_PENDING) || "{}");
-    if (p && Array.isArray(p.dirty)) p.dirty.forEach(x => typeof x === "string" && DIRTY.add(x));
-    if (p && Array.isArray(p.dead)) p.dead.forEach(x => typeof x === "string" && DEAD.add(x));
-  } catch(_){}
-}
-
-/* ---------------- push ---------------- */
-function rowOf(n){
-  return {
-    id: n.id,
-    title: String(n.title || "Untitled note").slice(0, 120),
-    content: String(n.content == null ? "" : n.content),
-    created: Number.isFinite(+n.created) ? +n.created : Date.now(),
-    updated: Number.isFinite(+n.updated) ? +n.updated : Date.now(),
-  };
-}
-function cloudMarkDirty(id){
-  if (!CLOUD_ON || !id) return;
-  DIRTY.add(id); DEAD.delete(id);
-  persistPending();
-  schedulePush();
-}
-function cloudMarkDeleted(id){
-  if (!CLOUD_ON || !id) return;
-  DEAD.add(id); DIRTY.delete(id);
-  persistPending();
-  schedulePush();
-}
-function schedulePush(){
-  if (!CLOUD_ON) return;
-  clearTimeout(pushTimer);
-  setCloudStatus("sync");
-  pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 2200);
-}
-async function cloudPush(){
-  if (!CLOUD_ON || !cloudReady() || pushing) return false;
-  if (!DIRTY.size && !DEAD.size) return true;
-  if (navigator.onLine === false){ setCloudStatus("queue"); return false; }
-  pushing = true;
-  setCloudStatus("sync");
-  let ok = true;
-  try {
-    for (const id of [...DEAD]){
-      const known = REV.get(id);
-      const q = SB.from("notes").update({ deleted: true, updated: Date.now(), ...(known ? { rev: known + 1 } : {}) })
-                  .eq("id", id);
-      const { data, error } = await (known ? q.eq("rev", known).select("rev") : q.select("rev"));
-      if (error){ if (!isMissingRow(error)) { handleCloudError(error); ok = false; } }
-      else if (data && data.length){ REV.set(id, data[0].rev); DEAD.delete(id); }
-      else { DEAD.delete(id); }              // nothing on the server to tombstone
-      persistPending();
-    }
-    for (const id of [...DIRTY]){
-      const n = NOTES_STORE && NOTES_STORE.notes.find(x => x.id === id);
-      if (!n){ DIRTY.delete(id); continue; }
-      if (!await pushNote(n)) ok = false;
-      persistPending();
-      /* ~3 writes/second is the ceiling Google/Supabase impose on sustained
-         writes; a short gap keeps a burst of edits well inside it. */
-      await new Promise(r => setTimeout(r, 120));
-    }
-  } catch(e){ handleCloudError(e); ok = false; }
-  finally {
-    pushing = false;
-    persistPending();
-    setCloudStatus(ok ? "idle" : (DIRTY.size || DEAD.size ? "queue" : "error"));
-  }
-  return ok;
-}
-async function pushNote(n){
-  const row = rowOf(n);
-  let known = REV.get(n.id);
-  if (known === undefined){
-    const { data, error } = await SB.from("notes").select("rev, updated, deleted").eq("id", n.id).maybeSingle();
-    if (error){ handleCloudError(error); return false; }
-    if (data){ REV.set(n.id, data.rev); known = data.rev; }
-  }
-  if (known === undefined){
-    const { data, error } = await SB.from("notes")
-      .insert({ ...row, rev: 1, deleted: false }).select("rev");
-    if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
-    if (error && isUniqueViolation(error)){
-      const again = await SB.from("notes").select("rev").eq("id", n.id).maybeSingle();
-      if (again.data){ REV.set(n.id, again.data.rev); return pushNote(n); }
-    }
-    if (error) handleCloudError(error);
-    return false;
-  }
-  const { data, error } = await SB.from("notes")
-    .update({ ...row, rev: known + 1, deleted: false }).eq("id", n.id).eq("rev", known).select("rev");
-  if (!error && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
-  if (error){ handleCloudError(error); return false; }
-  return resolveConflict(n);              // 0 rows: the server moved on under us
-}
-/* The server has a different revision. Whoever is newer wins the note; the other
-   version is kept as its own note so nothing is ever silently destroyed. */
-async function resolveConflict(n){
-  const { data: remote, error } = await SB.from("notes")
-    .select("id,title,content,created,updated,rev,deleted").eq("id", n.id).maybeSingle();
-  if (error){ handleCloudError(error); return false; }
-  if (!remote){ REV.delete(n.id); return pushNote(n); }
-  REV.set(n.id, remote.rev);
-  if (remote.content === n.content && remote.title === n.title){
-    DIRTY.delete(n.id); applyRemoteNote(remote); return true;
-  }
-  if ((+remote.updated || 0) >= (+n.updated || 0)){
-    const stampTxt = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    const copy = makeNote((n.title || "Untitled note") + " (unsent edits " + stampTxt + ")", n.content);
-    copy.created = +n.created || Date.now(); copy.updated = Date.now();
-    NOTES_STORE.notes.push(copy);
-    DIRTY.add(copy.id);
-    /* This copy now owns the local edits, so the original id is no longer
-       pending. Clearing it BEFORE applyRemoteNote matters: that function only
-       writes the winner into the open editor when the note is not dirty, so
-       leaving the flag set would show the losing text on screen while the store
-       held the winner — and the next push would send the loser back up. */
-    DIRTY.delete(n.id);
-    applyRemoteNote(remote);
-    saveNotesStore(); renderNotesList(); persistPending();
-    toast("Another device had newer changes for “" + (n.title || "this note") + "” — your version was kept as a separate note.");
-    return true;
-  }
-  const { data, error: e2 } = await SB.from("notes")
-    .update({ ...rowOf(n), rev: remote.rev + 1, deleted: false }).eq("id", n.id).eq("rev", remote.rev).select("rev");
-  if (!e2 && data && data.length){ REV.set(n.id, data[0].rev); DIRTY.delete(n.id); return true; }
-  if (e2) handleCloudError(e2);
-  return false;
-}
-function applyRemoteNote(r){
-  if (!NOTES_STORE || !r) return;
-  const mine = NOTES_STORE.notes.find(x => x.id === r.id);
-  const incoming = { id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated };
-  if (mine) Object.assign(mine, incoming); else NOTES_STORE.notes.push(incoming);
-  if (curNote && curNote.id === r.id && !DIRTY.has(r.id)){
-    curNote.content = incoming.content; curNote.title = incoming.title; curNote.updated = incoming.updated;
-    if (editor.value !== incoming.content){
-      editor.value = incoming.content; committedBase = incoming.content;
-      writeMirror(incoming.content);
-      const t = $("#note-title"); if (t) t.value = incoming.title;
-    }
-  }
-}
-
-/* ---------------- pull ---------------- */
-/* Our own write comes back down the Realtime channel, so a pull is scheduled
-   ~900ms after every push — which is exactly when the next debounced push may be
-   in flight. A pull mutates REV for every row it reads; doing that under a push
-   makes the push's rev guard fail and can spawn a spurious "(unsent edits …)"
-   duplicate. Reads therefore wait for writes to finish (bounded, never forever).
-   Writes do NOT wait for reads: typing must never be held up by a sync. */
-function waitForPushIdle(ms = 8000){
-  return new Promise(resolve => {
-    if (!pushing) return resolve();
-    const t0 = Date.now();
-    const tick = () => (!pushing || Date.now() - t0 > ms) ? resolve() : setTimeout(tick, 50);
-    tick();
-  });
-}
-async function cloudPull(){
-  if (!CLOUD_ON || !cloudReady() || pulling) return false;
-  if (navigator.onLine === false) return false;
-  await waitForPushIdle();
-  if (pulling) return false;
-  pulling = true;
-  try {
-    const { data: rows, error } = await SB.from("notes")
-      .select("id,title,content,created,updated,rev,deleted")
-      .order("updated", { ascending: false }).limit(3000);
-    if (error){ handleCloudError(error); return false; }
-    if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
-    const editingId = curNote && curNote.id;
-    (rows || []).forEach(r => REV.set(r.id, r.rev));
-    /* tombstones from another device remove the note here too — unless this
-       device has unsent edits to it, in which case the push will reconcile */
-    const gone = new Set((rows || []).filter(r => r.deleted).map(r => r.id));
-    if (gone.size){
-      NOTES_STORE.notes = NOTES_STORE.notes.filter(n => !gone.has(n.id) || DIRTY.has(n.id));
-      if (editingId && gone.has(editingId) && !DIRTY.has(editingId)){
-        curNote = NOTES_STORE.notes[0] || null;
-        if (!curNote){ curNote = makeNote("Untitled note", ""); NOTES_STORE.notes.push(curNote); }
-        NOTES_STORE.current = curNote.id;
-        editor.value = curNote.content; committedBase = curNote.content;
-        writeMirror(curNote.content);
-        const t = $("#note-title"); if (t) t.value = curNote.title;
-      }
-    }
-    const remote = { v: 1, current: NOTES_STORE.current, notes: (rows || []).filter(r => !r.deleted).map(r => ({
-      id: r.id, title: r.title, content: r.content, created: +r.created, updated: +r.updated })) };
-    if (remote.notes.length){
-      NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
-      curNote = NOTES_STORE.notes.find(n => n.id === editingId) ||
-                NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || curNote || NOTES_STORE.notes[0];
-      if (curNote){
-        NOTES_STORE.current = curNote.id;
-        const fresh = remote.notes.find(r => r.id === curNote.id);
-        if (fresh && !DIRTY.has(curNote.id) && editor.value !== fresh.content){
-          editor.value = fresh.content; committedBase = fresh.content;
-          curNote.content = fresh.content; curNote.title = fresh.title;
-          writeMirror(fresh.content);
-          const t = $("#note-title"); if (t) t.value = fresh.title;
-        }
-      }
-      HIST_STORE = pruneHistory(HIST_STORE, NOTES_STORE);
-      lastNotesRaw = JSON.stringify(NOTES_STORE);
-      try { lsSet(LS_NOTES, lastNotesRaw, true); } catch(_){}
-      renderNotesList();
-      renderNow().catch(reportRenderError);
-    }
-    await refreshCloudImageIds();
-    try { await pushMissingImages(true); } catch(_){}   // self-heal anything never uploaded
-    return true;
-  } catch(e){ handleCloudError(e); return false; }
   finally { pulling = false; }
 }
 function startPullHeartbeat(){
@@ -919,7 +478,7 @@ async function cloudRestoreAll(file){
   const sn = $("#cloud-syncnow");
   if (sn) sn.addEventListener("click", async () => {
     sn.disabled = true; sn.textContent = "Syncing…";
-    try { await cloudPull(); await cloudPush(); await refreshCloudImageIds(); }
+    try { await cloudPull(); await statePull(); await cloudPush(); await statePush(); await refreshCloudImageIds(); }
     catch(_){}
     sn.disabled = false; sn.textContent = "Sync now";
     renderCloudUI();
@@ -1081,6 +640,7 @@ function setNetState(){
 }
 window.addEventListener("online", () => {
   setNetState();
+  try { retryPendingWrites(); } catch(_){}
   try { toast("Back online."); } catch(_){}
   /* Anything queued while offline goes now, and the cloud copy is re-read in
      case another device wrote in the meantime. */
@@ -1090,6 +650,17 @@ window.addEventListener("online", () => {
   } } catch(_){}
 });
 window.addEventListener("offline", () => { setNetState(); try { toast("No connection — editing and Export still work."); } catch(_){} });
+/* Retries also run when the reader comes back to the tab: storage that was full
+   a moment ago may have room now, and the values are still in memory. */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible"){ try { retryPendingWrites(); } catch(_){} }
+});
+window.addEventListener("beforeunload", e => {
+  if (!hasPendingLocalWrites()) return;
+  e.preventDefault();
+  e.returnValue = "Some changes could not be saved in this browser yet. Leave anyway?";
+  return e.returnValue;
+});
 try { setNetState(); } catch(_){}
 
 /* A back/forward cache restore brings the page back without re-reading storage. */
@@ -1449,3 +1020,696 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   }
   /* Rendering drops far more than emphasis markers — math delimiters become
      typeset glyphs, links keep only their label — so compare a canonical form:
+     letters and digits only. */
+  const norm = t => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const key = t => norm(t).replace(/[^a-z0-9]+/g, "");
+  /* Greedy in-order pairing: exact heading text first, then a prefix match, then
+     whatever is left. A rendered heading the source parser cannot see (a raw HTML
+     tag swallowing markdown, say) simply keeps the next unused source heading. */
+  function pairWithSource(entries, src){
+    const used = new Array(src.length).fill(false);
+    const take = (pred) => {
+      for (let s = 0; s < src.length; s++){
+        if (used[s]) continue;
+        if (pred(src[s])){ used[s] = true; return src[s]; }
+      }
+      return null;
+    };
+    const result = new Array(entries.length).fill(null);
+    let cursor = 0;
+    for (let i = 0; i < entries.length; i++){
+      const want = key(entries[i].text);
+      let hit = null;
+      // 1. exact match, in document order from the last hit (keeps duplicates in order)
+      for (let s = cursor; s < src.length && !hit; s++){
+        if (used[s]) continue;
+        if (src[s].level === entries[i].level && key(src[s].text) === want){ hit = src[s]; used[s] = true; cursor = s + 1; }
+      }
+      // 2. exact match anywhere, then same level + a long shared prefix
+      if (!hit) hit = take(s => key(s.text) === want);
+      if (!hit && want.length > 5) hit = take(s => s.level === entries[i].level && key(s.text).startsWith(want.slice(0, 16)));
+      // 3. a rendered heading the source cannot express (raw HTML swallowed the
+      //    markdown): fall back to the nearest unused heading of that level
+      if (!hit) hit = take(s => s.level === entries[i].level);
+      result[i] = hit;
+    }
+    return result;
+  }
+
+  /* Where a character offset sits inside the textarea, measured with a throwaway
+     copy of the editor's own text metrics (there is no API for this). */
+  function editorOffsetTop(offset){
+    const meas = document.createElement("div");
+    meas.className = "editor-highlights";
+    meas.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;height:auto;overflow:visible";
+    meas.style.width = editor.clientWidth + "px";
+    meas.textContent = editor.value.slice(0, offset);
+    const marker = document.createElement("span");
+    marker.textContent = "\u200b";
+    meas.appendChild(marker);
+    (editor.parentElement || document.body).appendChild(meas);
+    const y = marker.offsetTop;
+    meas.remove();
+    return y;
+  }
+  function jumpEditor(src){
+    if (!src || !editor) return false;
+    try {
+      const pad = parseFloat(getComputedStyle(editor).paddingTop) || 18;
+      const top = Math.max(0, editorOffsetTop(src.offset) - pad);
+      editor.focus({ preventScroll: true });
+      /* caret at the end of the heading text — never a selection, so a stray
+         keystroke can't wipe the heading */
+      const caret = Math.min(editor.value.length, src.lineEnd);
+      try { editor.setSelectionRange(caret, caret); } catch(_) {}
+      editor.scrollTop = top;
+      /* iOS re-scrolls the field when it takes focus, so pin the position again
+         on the next frame */
+      requestAnimationFrame(() => { try { editor.scrollTop = top; } catch(_){} });
+      if (isDrawer()){
+        const pane = document.querySelector(".editor-pane");
+        if (pane && pane.scrollIntoView) pane.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+      }
+      return true;
+    } catch(_){ return false; }
+  }
+
+  /* The preview is only its own scroll box on wide screens: below 760px the CSS
+     lets the sheet flow and the *document* scrolls instead. So every measurement
+     below asks which element really scrolls, and works in viewport coordinates —
+     otherwise a jump on a phone silently scrolls a box that cannot scroll. */
+  function scroller(){
+    const cs = getComputedStyle(preview);
+    const own = (cs.overflowY === "auto" || cs.overflowY === "scroll" || cs.overflowY === "overlay") &&
+                preview.scrollHeight > preview.clientHeight + 4;
+    return own ? preview : (document.scrollingElement || document.documentElement);
+  }
+  function scrollTopOf(sc){
+    return sc === preview ? preview.scrollTop : Math.max(0, window.pageYOffset || 0);
+  }
+  function scrollMaxOf(sc){
+    if (sc === preview) return Math.max(0, preview.scrollHeight - preview.clientHeight);
+    const doc = document.scrollingElement || document.documentElement;
+    return Math.max(0, doc.scrollHeight - window.innerHeight);
+  }
+  /* Where a heading should come to rest: just under the sticky header when the
+     document scrolls, just inside the pane when the pane scrolls. */
+  function readingLine(sc){
+    if (sc === preview) return preview.getBoundingClientRect().top + 12;
+    /* the page header is tall on a phone; keep the heading clear of it when it is
+       on screen, and leave a breathing gap when the header has scrolled away */
+    const hd = document.querySelector(".app-header");
+    const bottom = hd ? hd.getBoundingClientRect().bottom : 0;
+    return (bottom > 24 ? bottom : 0) + 14;
+  }
+  const isDrawer = () => !!(window.matchMedia && window.matchMedia(NARROW).matches);
+
+  /* A heading's textContent leaks rendered math (KaTeX ships MathML *and* an
+     HTML twin) and drops image alt text. Build the label from a throwaway clone
+     whose math becomes its TeX source and whose images become their alt text. */
+  function labelOf(h){
+    const simple = !h.querySelector(".katex, img, svg");
+    if (simple) return clean(h.textContent);
+    const clone = h.cloneNode(true);
+    clone.querySelectorAll(".katex").forEach(k => {
+      const tex = k.querySelector('annotation[encoding="application/x-tex"]');
+      k.replaceWith(document.createTextNode(tex ? tex.textContent : k.textContent));
+    });
+    clone.querySelectorAll("img").forEach(img => {
+      img.replaceWith(document.createTextNode(img.getAttribute("alt") || ""));
+    });
+    clone.querySelectorAll("svg").forEach(svg => svg.remove());
+    return clean(clone.textContent);
+  }
+
+  function scan(){
+    const out = [];
+    const pages = pagesRoot.querySelectorAll(".page");
+    for (let i = 0; i < pages.length; i++){
+      const heads = pages[i].querySelectorAll(HEADINGS);
+      for (let j = 0; j < heads.length; j++){
+        const text = labelOf(heads[j]);
+        if (!text) continue;
+        out.push({ heading: heads[j], level: levelOf(heads[j]), text: text, page: i + 1 });
+      }
+    }
+    return out;
+  }
+
+  function build(){
+    const scanned = scan();
+    const sig = scanned.map(e => e.page + "\u0002" + e.level + "\u0002" + e.text).join("\u0001");
+    /* Same headings on the same pages → pagination only replaced the nodes.
+       Re-point the entries instead of rebuilding, so typing in the editor does
+       not make the panel flicker or lose its scroll position. */
+    if (sig === signature && scanned.length === items.length){
+      for (let i = 0; i < scanned.length; i++) items[i].heading = scanned[i].heading;
+      spy();
+      return;
+    }
+    signature = sig;
+    items = scanned;
+    activeIdx = -1;
+    pinned = null;
+    const keepScroll = list.scrollTop;
+    list.innerHTML = "";
+    if (!items.length){
+      const broken = !!pagesRoot.querySelector(".fatal-error");
+      const empty = document.createElement("div");
+      empty.className = "outline-empty";
+      empty.textContent = broken
+        ? "The preview could not be rendered, so there is no outline yet."
+        : "No headings yet — start a line with # to build an outline.";
+      list.appendChild(empty);
+      countEl.textContent = broken ? "Preview unavailable" : "No headings yet";
+      return;
+    }
+    const srcList = sourceHeadings(editor ? editor.value : "");
+    const srcFor = pairWithSource(items, srcList);
+    items.forEach((it, i) => { it.src = srcFor[i]; });
+    let wrap = null, currentPage = -1, pageCount = 0;
+    const parentPage = [];          // deepest parent page per level, to spot continuations
+    for (const entry of items){
+      /* a sub-heading whose *section* began on an earlier page (the document
+         title h1 spans every page, so only level 3 and deeper count) */
+      let parentLvl = entry.level - 1;
+      while (parentLvl >= 2 && parentPage[parentLvl] === undefined) parentLvl--;
+      const continuesSection = entry.level >= 3 && parentLvl >= 2 &&
+                               parentPage[parentLvl] !== undefined &&
+                               parentPage[parentLvl] !== entry.page;
+      if (entry.page !== currentPage){
+        currentPage = entry.page;
+        pageCount++;
+        wrap = document.createElement("div");
+        wrap.className = "outline-page";
+        const label = document.createElement("div");
+        label.className = "outline-page-label";
+        label.textContent = "Page " + entry.page;
+        wrap.appendChild(label);
+        list.appendChild(wrap);
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "outline-item lvl-" + entry.level + (continuesSection ? " cont" : "");
+      btn.textContent = entry.text;
+      /* headings can be long (or, in a malformed document, swallow whole
+         paragraphs) — keep the tooltip readable */
+      btn.title = "Page " + entry.page + " · " +
+                  (entry.text.length > 140 ? entry.text.slice(0, 140) + "…" : entry.text);
+      btn.addEventListener("click", () => activate(entry));
+      wrap.appendChild(btn);
+      entry.btn = btn;
+      parentPage[entry.level] = entry.page;
+      for (let deeper = entry.level + 1; deeper <= 6; deeper++) parentPage[deeper] = undefined;
+    }
+    countEl.textContent = items.length + (items.length === 1 ? " heading" : " headings") +
+                          " · " + pageCount + (pageCount === 1 ? " page" : " pages");
+    list.scrollTop = keepScroll;
+    spy();
+    flushPendingJump();          // the panel closed → new pagination → land on the clicked heading
+  }
+
+  function markActive(idx, reveal){
+    if (idx < -1) idx = -1;
+    if (idx >= items.length) idx = items.length - 1;
+    if (idx === activeIdx){
+      if (reveal && idx >= 0) revealItem(idx);
+      return;
+    }
+    const prev = activeIdx >= 0 ? items[activeIdx] : null;
+    if (prev && prev.btn){ prev.btn.classList.remove("current"); prev.btn.removeAttribute("aria-current"); }
+    activeIdx = idx;
+    const cur = idx >= 0 ? items[idx] : null;
+    if (cur && cur.btn){ cur.btn.classList.add("current"); cur.btn.setAttribute("aria-current", "true"); }
+    if (reveal && cur) revealItem(idx);
+  }
+
+  /* scroll the entry into view inside the list only (never the page) */
+  function revealItem(idx){
+    const btn = items[idx] && items[idx].btn;
+    if (!btn) return;
+    const box = list.getBoundingClientRect(), r = btn.getBoundingClientRect();
+    if (r.top < box.top + 4) list.scrollTop += r.top - box.top - 4;
+    else if (r.bottom > box.bottom - 4) list.scrollTop += r.bottom - box.bottom + 4;
+  }
+
+  function spy(){
+    spyRaf = 0;
+    if (!items.length){ markActive(-1, false); return; }
+    /* Right after a click the smooth scroll sweeps past other headings (and a
+       multi-column sheet can show several headings on one line), so keep the
+       entry that was clicked until the jump has settled or the user scrolls. */
+    if (pinned){
+      if (Date.now() < pinned.until){ markActive(pinned.idx, false); return; }
+      pinned = null;
+    }
+    const sc = scroller();
+    const limit = readingLine(sc) + 4;
+    /* The sheet is multi-column, so DOM order is column-major and *not* the
+       same as top-to-bottom order. Look at every heading and keep the one that
+       sits closest to (but above) the reading line; ties keep the earliest in
+       document order, i.e. the left-most column. */
+    let idx = -1, bestTop = -Infinity;
+    for (let i = 0; i < items.length; i++){
+      const h = items[i].heading;
+      if (!h || !h.isConnected) continue;
+      const top = h.getBoundingClientRect().top;
+      if (top <= limit && top > bestTop + 1){ idx = i; bestTop = top; }
+    }
+    if (idx < 0) idx = 0;                                   // nothing above the fold yet → first heading
+    /* At the very bottom the last heading can never reach the reading line, so
+       force it — but only when the sheet actually scrolls. A sheet short enough
+       to fit on one screen is already at the "bottom" from the start, and there
+       the top of the document is the first heading, not the last. */
+    const scrollable = scrollMaxOf(sc) > 4;
+    if (scrollable && scrollTopOf(sc) >= scrollMaxOf(sc) - 4) idx = items.length - 1;
+    markActive(idx, true);
+  }
+  function queueSpy(){ if (!spyRaf) spyRaf = requestAnimationFrame(spy); }
+
+  function flash(h){
+    if (reduceMotion) return;             // honour the OS "reduce motion" setting
+    try {
+      if (flashEl && flashEl !== h) flashEl.classList.remove("outline-flash");
+      h.classList.remove("outline-flash");
+      void h.offsetWidth;                    // restart the animation
+      h.classList.add("outline-flash");
+      flashEl = h;
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => {
+        try { h.classList.remove("outline-flash"); } catch(_){}
+        if (flashEl === h) flashEl = null;
+      }, 1100);
+    } catch(_){}
+  }
+
+  function goTo(entry, opts){
+    const h = entry.heading;
+    if (!h || !h.isConnected){
+      /* a render landed between the click and the jump — rebuild, then follow
+         the same heading (matched by text, then by page) if it still exists */
+      const wasIdx = Math.max(0, items.indexOf(entry));
+      const wasOcc = occurrenceOf(wasIdx);
+      build();
+      const atIdx = items[wasIdx];
+      if (atIdx && atIdx.text === entry.text) { goTo(atIdx); return; }
+      let seen = 0, found = null;
+      for (const e of items){
+        if (e.text !== entry.text || e.page !== entry.page) continue;
+        if (seen === wasOcc){ found = e; break; }
+        seen++;
+      }
+      if (found || (found = items.find(e => e.text === entry.text))) goTo(found);
+      return;
+    }
+    const sc = scroller();
+    const r = h.getBoundingClientRect();
+    /* On a phone the panes are stacked, so the caret in the editor and the
+       heading in the preview cannot both be positioned at once — and focusing
+       the editor wins, which used to cancel this scroll halfway. There the tap
+       means "take me to this part of my text", so the caret is the destination
+       and the preview is left where it is. */
+    const stacked = !!(window.matchMedia && window.matchMedia(NARROW).matches);
+    if (!stacked){
+      const top = Math.max(0, scrollTopOf(sc) + (r.top - readingLine(sc)));
+      const smooth = !reduceMotion && !(opts && opts.instant);
+      try {
+        if (sc === preview && preview.scrollTo) preview.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+        else if (sc !== preview && typeof window.scrollTo === "function") window.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+        else sc.scrollTop = top;
+      } catch(_) { sc.scrollTop = top; }
+    }
+    flash(h);
+    jumpEditor(entry.src);              // put the caret on that section in the editor
+    const idx = items.indexOf(entry);
+    markActive(idx, false);
+    pinned = { idx: Math.max(0, idx), until: Date.now() + 950 };
+    queueSpy();
+  }
+
+  /* A tap on an entry now closes the panel — on a phone the drawer would
+     otherwise sit on top of the very section it just revealed. On desktop
+     closing hands the width back to the sheet, which re-paginates and moves the
+     headings, so the jump is re-targeted once the new pagination has settled. */
+  let pendingJump = null, pendingTimer = null;
+  /* Headings can repeat ("## Same" three times), so identify the click by its
+     position *and* by how many earlier entries share the same text — matching on
+     the text alone would always send you to the first duplicate. */
+  function occurrenceOf(idx){
+    const e = items[idx];
+    if (!e) return 0;
+    let n = 0;
+    for (let i = 0; i < idx; i++) if (items[i].text === e.text && items[i].page === e.page) n++;
+    return n;
+  }
+  function resolvePending(){
+    if (!pendingJump) return null;
+    const p = pendingJump;
+    const same = items[p.idx];
+    if (same && same.text === p.text && same.page === p.page) return same;
+    let seen = 0;
+    for (let i = 0; i < items.length; i++){
+      const e = items[i];
+      if (e.text !== p.text || e.page !== p.page) continue;
+      if (seen === p.occurrence) return e;
+      seen++;
+    }
+    return items.find(e => e.text === p.text) || null;
+  }
+  function flushPendingJump(){
+    if (pendingTimer){ clearTimeout(pendingTimer); pendingTimer = null; }
+    if (!pendingJump) return;
+    const entry = resolvePending();
+    if (!entry) return;                       // not rebuilt yet — the next build retries
+    pendingJump = null;
+    goTo(entry, { instant: true });
+  }
+  function activate(entry){
+    const drawer = isDrawer();
+    setOpen(false, false, !drawer);           // a drawer is an overlay: no re-pagination needed
+    if (drawer){ goTo(entry); return; }
+    pendingJump = { idx: Math.max(0, items.indexOf(entry)), text: entry.text, page: entry.page,
+                    occurrence: occurrenceOf(items.indexOf(entry)) };
+    if (!pendingTimer) pendingTimer = setTimeout(() => { pendingTimer = null; flushPendingJump(); }, 700);
+  }
+
+  function setOpen(open, persist = true, repaginate = true){
+    if (repaginate !== false && document.body.classList.contains("outline-closed") === open) capturePreviewAnchor();
+    document.body.classList.toggle("outline-closed", !open);
+    /* a drawer over a page that itself scrolls: freeze the page behind it, or a
+       tap meant for the list drags the sheet along underneath */
+    document.body.classList.toggle("outline-lock", !!open && isDrawer());
+    toggleBtn.setAttribute("aria-expanded", String(!!open));
+    try { panel.inert = !open; } catch(_){}
+    if (persist) lsSet(LS_KEY, open ? "open" : "closed");
+    if (repaginate !== false){
+      requestAnimationFrame(() => { try { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); } catch(_){} });
+    }
+  }
+
+  toggleBtn.addEventListener("click", () => {
+    const willOpen = document.body.classList.contains("outline-closed");
+    setOpen(willOpen);
+    if (willOpen && activeIdx >= 0) requestAnimationFrame(() => revealItem(activeIdx));
+  });
+  if (closeBtn) closeBtn.addEventListener("click", () => setOpen(false));
+  function onScroll(){
+    if (pinned && Date.now() < pinned.until) return;   // the jump itself is still settling
+    pinned = null;
+    queueSpy();
+  }
+  preview.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });   // phones scroll the document, not the pane
+  /* any real gesture means the user is steering again — hand control back */
+  ["wheel", "touchstart", "pointerdown", "keydown"].forEach(ev => {
+    const release = () => { pinned = null; queueSpy(); };
+    preview.addEventListener(ev, release, { passive: true });
+    window.addEventListener(ev, release, { passive: true });
+  });
+  window.addEventListener("resize", () => {
+    queueSpy();
+    const open = !document.body.classList.contains("outline-closed");
+    document.body.classList.toggle("outline-lock", open && isDrawer());
+    /* moving between drawer and docked layout must re-measure the page width */
+    syncHeaderHeight(); applyCSSVars(); queueRepaginate();
+  });
+
+  /* Every render replaces #pages. Pagination can take a while on long sheets,
+     so rebuild only once the page/heading counts stop changing — a fixed delay
+     would happily snapshot a half-paginated document. */
+  function scheduleBuild(){
+    if (buildTimer) return;
+    const tick = () => {
+      const snap = pagesRoot.querySelectorAll(".page").length + ":" + pagesRoot.querySelectorAll(HEADINGS).length;
+      if (snap === lastSnap){ buildTimer = null; build(); return; }
+      lastSnap = snap;
+      buildTimer = setTimeout(tick, 140);
+    };
+    buildTimer = setTimeout(tick, 140);
+  }
+  if (typeof MutationObserver === "function"){
+    try { new MutationObserver(scheduleBuild).observe(pagesRoot, { childList: true, subtree: true }); } catch(_){}
+  }
+
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.documentElement.classList.remove("booting");   // panels may animate again
+  }));
+  build();                                    // empty state before the first render
+  let pref = null;
+  try { pref = lsGet(LS_KEY); } catch(_){}
+  const narrow = !!(window.matchMedia && window.matchMedia(NARROW).matches);
+  setOpen(pref === "open" ? true : (pref === "closed" ? false : !narrow), false, false);
+  scheduleBuild();
+})();
+
+/* =====================================================================================
+   Uni.note merge — Home page, folders and the Read view
+   -------------------------------------------------------------------------------------
+   Ported from github.com/tewodros-abebe-learns/Uni-note (React/Vite build) into this
+   zero-build single file. Uni.note semantics kept 1:1:
+     • themes light | dark | black ("Full Dark", OLED), default dark, legacy ids mapped
+     • five reading faces, ids persisted, stacks resolved, serif gets looser leading
+     • @@align:size@@ media directives: left|center|right × small|medium|large|full
+       = 35 / 65 / 85 / 100 % of the measure, stray @@ markers cleaned up
+     • Home: hero, search with "/" hint, Recent notes rows, Folders rows
+   Deliberate deviation: YouTube stays a link card here, never an iframe, so print/PDF
+   output keeps working. Folders live in this browser, scoped per signed-in account;
+   notes and images remain the cloud-synced data.
+   ===================================================================================== */
+const HOME_KEY = "cs-studio:home:v1";
+const READ_KEY = "cs-studio:readprefs:v1";
+try { ACCOUNT_SCOPED.add(HOME_KEY); } catch(_){}
+
+/* Uni.note's three themes, and their own descriptions. This is the app's ONE
+   theme setting: it recolours the chrome, the desk, the sheet and the reading
+   view together, because every rule reads the same custom properties. */
+const READ_THEMES = [
+  { id:"light", name:"Light",     sub:"Clean bright workspace" },
+  { id:"dark",  name:"Dark",      sub:"Easy on the eyes · default" },
+  { id:"black", name:"Full Dark", sub:"True black · OLED" }
+];
+const READ_FONTS = {
+  "google":         { name:"Google Sans",     sub:"Default · clean and modern for everything", varName:"--rf-google", serif:false, sample:"The quick brown fox jumps over the lazy dog" },
+  "source-serif":   { name:"Source Serif",    sub:"Long reading · geography, philosophy, history", varName:"--rf-serif", serif:true, sample:"The quick brown fox jumps over the lazy dog" },
+  "lora":            { name:"Lora",            sub:"Warm book serif · essays and literature", varName:"--rf-lora", serif:true, sample:"The quick brown fox jumps over the lazy dog" },
+  "lexend":          { name:"Lexend",          sub:"Easy-reading sans · designed to reduce reading strain", varName:"--rf-lexend", serif:false, sample:"The quick brown fox jumps over the lazy dog" },
+  "jetbrains-mono":  { name:"JetBrains Mono",  sub:"Monospace · code and technical notes", varName:"--rf-mono", serif:false, sample:"The quick brown fox jumps over the lazy dog" }
+};
+const READ_FONT_ORDER = ["google","source-serif","lora","lexend","jetbrains-mono"];
+const READ_DEFAULTS = { theme:"dark", font:"source-serif", size:21, weight:400, width:720, zoom:100, align:"left", editSize:"m" };
+const READ_EDIT_SIZES = { s:15, m:18, l:22 };
+
+function normalizeReadTheme(t){
+  const legacy = { paper:"light", sepia:"light", alabaster:"light", sunset:"light",
+                   midnight:"dark", royal:"dark", forest:"dark", nord:"dark", obsidian:"black" };
+  const s = String(t == null ? "" : t).trim().toLowerCase();
+  if (READ_THEMES.some(x => x.id === s)) return s;
+  return legacy[s] || READ_DEFAULTS.theme;
+}
+function normalizeReadFont(id){
+  const legacy = { merriweather:"source-serif", serif:"source-serif", comic:"lexend", sans:"google",
+                   "product-sans":"google", mono:"jetbrains-mono", georgia:"source-serif", jakarta:"lexend" };
+  const s = String(id == null ? "" : id).trim().toLowerCase();
+  if (READ_FONTS[s]) return s;
+  return READ_FONTS[legacy[s]] ? legacy[s] : READ_DEFAULTS.font;
+}
+function normalizeReadPrefs(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const num = (v, min, max, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : dflt; };
+  return {
+    theme:  normalizeReadTheme(src.theme),
+    font:   normalizeReadFont(src.font),
+    size:   num(src.size, 14, 34, READ_DEFAULTS.size),
+    weight: Math.round(num(src.weight, 300, 700, READ_DEFAULTS.weight) / 50) * 50,
+    width:  num(src.width, 460, 1040, READ_DEFAULTS.width),
+    zoom:   num(src.zoom, 70, 160, READ_DEFAULTS.zoom),
+    align:  ["left","center","right"].includes(String(src.align || "").toLowerCase()) ? String(src.align).toLowerCase() : READ_DEFAULTS.align,
+    editSize: READ_EDIT_SIZES[String(src.editSize || "").toLowerCase()] ? String(src.editSize).toLowerCase() : READ_DEFAULTS.editSize
+  };
+}
+let READ_PREFS = normalizeReadPrefs(null);
+try { READ_PREFS = normalizeReadPrefs(JSON.parse(lsGet(READ_KEY) || "null")); } catch(_){}
+function saveReadPrefs(patch){
+  READ_PREFS = normalizeReadPrefs({ ...READ_PREFS, ...(patch || {}) });
+  READ_UPDATED = Date.now();
+  try { lsSet(READ_KEY, JSON.stringify(READ_PREFS)); } catch(_){}
+  applyReadPrefs();
+  try { scheduleStatePush(); } catch(_){}
+}
+
+/* ---------- folders (this device, per signed-in account) ---------- */
+let _homeCache = null, _homeCacheKey = null;
+function normalizeHome(raw){
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const list = Array.isArray(src.folders) ? src.folders : [];
+  const folders = [];
+  list.forEach((f, i) => {
+    if (!f || typeof f !== "object") return;
+    const id = String(f.id || "").slice(0, 64);
+    if (!id || folders.some(x => x.id === id)) return;
+    if (folders.length >= 200) return;
+    const nm = String(f.name == null ? "" : f.name).trim().slice(0, 80);
+    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i });
+  });
+  folders.sort((a, b) => a.order - b.order);
+  const folderOf = {};
+  const map = (src.folderOf && typeof src.folderOf === "object" && !Array.isArray(src.folderOf)) ? src.folderOf : {};
+  Object.keys(map).forEach(k => {
+    const v = String(map[k] || "");
+    if (v && folders.some(f => f.id === v)) folderOf[String(k).slice(0, 64)] = v;
+  });
+  return { v:1, folders, folderOf, updated: Number.isFinite(+src.updated) ? +src.updated : 0 };
+}
+function homeState(){
+  let k = HOME_KEY;
+  try { k = nsKey(HOME_KEY); } catch(_){}
+  if (_homeCache && _homeCacheKey === k) return _homeCache;
+  let parsed = null;
+  try { parsed = JSON.parse(lsGet(HOME_KEY) || "null"); } catch(_){ parsed = null; }
+  _homeCache = normalizeHome(parsed);
+  _homeCacheKey = k;
+  return _homeCache;
+}
+function saveHome(patch){
+  const st = normalizeHome({ ...homeState(), ...(patch || {}) });
+  st.updated = Date.now();
+  HOME_UPDATED = st.updated;
+  _homeCache = st;
+  try { lsSet(HOME_KEY, JSON.stringify(st)); } catch(_){}
+  try { scheduleStatePush(); } catch(_){}
+  return st;
+}
+function folderName(fid){
+  if (!fid) return "";
+  const f = homeState().folders.find(x => x.id === fid);
+  return f ? f.name : "";
+}
+function createFolder(name){
+  const nm = String(name || "").trim().slice(0, 80) || "Untitled folder";
+  const st = homeState();
+  const id = uid("fld");
+  const order = st.folders.length ? Math.max(...st.folders.map(f => f.order)) + 1 : 0;
+  saveHome({ folders: st.folders.concat([{ id, name: nm, order }]) });
+  return id;
+}
+function renameFolder(fid, name){
+  const nm = String(name || "").trim().slice(0, 80);
+  if (!nm) return false;
+  saveHome({ folders: homeState().folders.map(f => f.id === fid ? { ...f, name: nm } : f) });
+  return true;
+}
+function deleteFolder(fid){
+  const st = homeState();
+  const folderOf = { ...st.folderOf };
+  Object.keys(folderOf).forEach(k => { if (folderOf[k] === fid) delete folderOf[k]; });
+  saveHome({ folders: st.folders.filter(f => f.id !== fid), folderOf });
+}
+function noteFolder(fid){ return fid ? homeState().folderOf[fid] || "" : ""; }
+/* Moving a note is validated before it is written: an unknown note or an
+   unknown folder is refused rather than filed into nowhere. */
+function setNoteFolder(noteId, fid){
+  const id = String(noteId || "");
+  const target = String(fid || "");
+  if (!id) return false;
+  if (NOTES_STORE && !NOTES_STORE.notes.some(n => n.id === id)) return false;
+  if (target && !homeState().folders.some(f => f.id === target)) return false;
+  const folderOf = { ...homeState().folderOf };
+  if (target) folderOf[id] = target; else delete folderOf[id];
+  saveHome({ folderOf });
+  return true;
+}
+
+/* ---------- small helpers ---------- */
+function escHtml(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+    ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+function noteWords(n){
+  const t = String((n && n.content) || "").replace(/[#>*_`~\-\[\]()!]/g, " ");
+  const w = t.split(/\s+/).filter(Boolean);
+  return w.length;
+}
+function fmtWhen(ts){
+  const d = new Date(Number(ts) || Date.now());
+  if (!Number.isFinite(d.getTime())) return "";
+  const diff = Date.now() - d.getTime();
+  if (diff < 60000) return "just now";
+  if (diff < 3600000) return Math.max(1, Math.round(diff / 60000)) + " min ago";
+  if (diff < 86400000) return Math.round(diff / 3600000) + " h ago";
+  if (diff < 604800000) return Math.round(diff / 86400000) + " d ago";
+  return d.toLocaleDateString(undefined, { month:"short", day:"numeric", year:"numeric" });
+}
+function homeConfirm(msg){
+  /* reuse the app's own confirm dialog when it exposes one, else fall back */
+  try {
+    const fn = ["askConfirm","askUser","ask","showConfirm","confirmDialog"]
+      .map(n => (typeof window[n] === "function" ? window[n] : null)).find(Boolean);
+    if (fn) return Promise.resolve(fn(msg));
+  } catch(_){}
+  let ok = false;
+  try { ok = window.confirm(msg); } catch(_){ ok = false; }
+  return Promise.resolve(ok);
+}
+/* Call one of the desk's own functions by name. Deliberately NOT arity-aware:
+   trimming arguments to fn.length silently drops the note id from switchToNote()
+   whenever the function is wrapped, and then the app switches to (or creates) the
+   wrong note. Pass every argument and let the callee ignore what it does not use. */
+function uniCall(name, ...args){
+  try {
+    const fn = window[name];
+    if (typeof fn === "function"){ fn.apply(null, args); return true; }
+  } catch(_){}
+  return false;
+}
+
+/* ---------- Home ---------- */
+let homeQuery = "";
+let homeFolderFilter = "";
+
+function homeNotes(){
+  const list = (NOTES_STORE && Array.isArray(NOTES_STORE.notes)) ? NOTES_STORE.notes.slice() : [];
+  return list.sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+}
+function homeMatches(n, q){
+  if (!q) return true;
+  const hay = (String(n.title || "") + " " + String(n.content || "")).toLowerCase();
+  return hay.indexOf(q) !== -1;
+}
+function highlight(text, q){
+  const safe = escHtml(text);
+  if (!q) return safe;
+  const i = String(text).toLowerCase().indexOf(q);
+  if (i === -1) return safe;
+  return escHtml(String(text).slice(0, i)) + "<mark class=\"hl\">" +
+         escHtml(String(text).slice(i, i + q.length)) + "</mark>" +
+         escHtml(String(text).slice(i + q.length));
+}
+function rowHtml(opts){
+  const acts = (opts.actions || []).map(a =>
+    `<button class="btn small ghost" type="button" data-act="${escHtml(a.act)}" data-id="${escHtml(opts.id)}" title="${escHtml(a.title || a.label)}">` +
+    `<span class="btn-label">${escHtml(a.label)}</span></button>`).join("");
+  return `<div class="row" data-row="${escHtml(opts.id)}">
+    <span class="row-ico" aria-hidden="true">${opts.icon || ""}</span>
+    <span class="row-main" data-act="${escHtml(opts.openAct)}" data-id="${escHtml(opts.id)}" role="button" tabindex="0">
+      <span class="row-title">${opts.title}</span>
+      <span class="row-meta">${opts.meta}</span>
+    </span>
+    <span class="row-acts">${acts}
+      ${opts.deletable ? `<button class="row-del" type="button" data-act="${escHtml(opts.deleteAct)}" data-id="${escHtml(opts.id)}" aria-label="Delete">
+        <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>` : ""}
+    </span>
+  </div>`;
+}
+const ICO_NOTE = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg>';
+const ICO_FOLDER = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+
+function renderHome(){
+  const recent = $("#home-recent"), folders = $("#home-folders");
+  if (!recent || !folders) return;
+  const q = homeQuery.trim().toLowerCase();
+  const st = homeState();
+  const all = homeNotes();
+
+  /* recent notes, optionally narrowed to one folder */
+  let notes = all.filter(n => homeMatches(n, q));
