@@ -471,12 +471,18 @@ ev("the toolbar says which section is open and how long the note takes to read",
     ta.value = 'Tiny note.';
     ta.dispatchEvent(new Event('input', { bubbles: true }));
     const afterType = document.getElementById('re-stat-words').textContent;
+    ta.value = '';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const whenEmpty = document.getElementById('re-stat-words').textContent;
     ta.value = curNote.content;
     closeReadEdit();
-    return { duringEdit, afterType };`);
+    return { duringEdit, afterType, whenEmpty };`);
   const ok = r.duringEdit.section === 'Alpha' && r.duringEdit.strong === true
     && /^40\d words · 3 min read$/.test(r.duringEdit.words)
-    && r.afterType === '2 words · 1 min read';
+    && r.afterType === '2 words · 1 min read'
+    /* an empty note is still "1 min", never "0 min": a reader is never told
+       there is nothing to read while they are looking at the page */
+    && r.whenEmpty === '0 words · 1 min read';
   return ok || JSON.stringify(r);
 });
 

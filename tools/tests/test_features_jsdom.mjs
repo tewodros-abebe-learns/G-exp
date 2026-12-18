@@ -226,6 +226,55 @@ ev("setSettings changes and re-persists a design value", () => {
   return W("lsGet(LS_SETTINGS)") !== before;
 });
 
+/* ---------------- dragging a slider must not cost a full panel rebuild ---- */
+ev("a slider drag applies the value at once but stores it once, at the end", () => {
+  const keep = W("S.margin");
+  W(`(() => {
+    lsSet(LS_SETTINGS, JSON.stringify({ ...normalizeSettings(S), margin: ${keep} }));
+    const s = document.getElementById('opt-margin');
+    for (let i = 0; i < 40; i++){
+      s.value = String(8 + (i % 20));
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  })()`);
+  /* every tick reached the sheet and the control under the thumb ... */
+  const applied = W("S.margin") === 27
+    && W("document.documentElement.style.getPropertyValue('--margin-mm').trim()") === "27"
+    && W("document.getElementById('val-margin').textContent") === "27mm"
+    && W("document.getElementById('opt-margin').style.getPropertyValue('--fill')") !== "";
+  /* ... but 40 ticks did not mean 40 storage writes */
+  const pendingDuring = W("!!_ctlPersistTimer");
+  W("document.getElementById('opt-margin').dispatchEvent(new Event('change', { bubbles: true }))");
+  const landed = W("JSON.parse(lsGet(LS_SETTINGS)).margin") === 27 && W("!_ctlPersistTimer");
+  W(`setSettings({ margin: ${keep} }, false)`);
+  return (applied && pendingDuring && landed)
+    || JSON.stringify({ applied, pendingDuring, landed });
+});
+ev("releasing a drag repaints the panel, and leaving the page never drops it", () => {
+  const keep = W("S.columnGap");
+  W(`(() => {
+    const s = document.getElementById('opt-colgap');
+    s.value = '6'; s.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const deferred = W("!!_ctlSyncFrame");
+  W("flushEverything()");                       // pagehide path: the write must not be lost
+  const stored = W("JSON.parse(lsGet(LS_SETTINGS)).columnGap") === 6;
+  W(`setSettings({ columnGap: ${keep} }, false)`);
+  return (deferred && stored) || JSON.stringify({ deferred, stored });
+});
+
+/* ---------------- the sticky inspector head is measured, not guessed ------ */
+ev("opening a settings group re-measures the sticky offset under the head", () => {
+  W("document.documentElement.style.setProperty('--insp-head-h', '777px')");
+  W("document.getElementById('controls').dispatchEvent(new Event('toggle'))");
+  const remeasured = W("document.documentElement.style.getPropertyValue('--insp-head-h').trim()") === "0px";
+  W("syncHeaderHeight()");
+  const again = W("document.documentElement.style.getPropertyValue('--insp-head-h').trim()") === "0px";
+  /* jsdom has no layout, so the measured head is 0px; the gate is that the
+     variable is written at all and rewritten by a group toggle */
+  return (remeasured && again) || JSON.stringify({ remeasured, again });
+});
+
 /* ---------------- flush / lifecycle ---------------- */
 ev("flushEverything runs clean", () => { W("flushEverything()"); return true; });
 ev("editor still holds its value after flush", () => W("editor.value.length") > 0);

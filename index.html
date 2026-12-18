@@ -3321,7 +3321,34 @@ function applySettingsToControls(){
   markActivePreset();
 }
 
-function readControls(){
+/* ---------------- one repaint per drag tick, not one per event -----------
+   Dragging a slider used to rebuild the whole panel on every input event: read
+   every control back, rewrite every range fill and every output label, re-mark
+   the preset chips, restyle the theme button and store the settings — once per
+   pointer move, which on a long sheet is a style recalculation and a layout of
+   every page per tick. The sheet itself still follows the thumb immediately
+   (that is what applyCSSVars is for); the panel around it and the storage write
+   are coalesced to one per animation frame, and `change` — which fires when the
+   drag ends — does all three at once so nothing is ever left half-applied. */
+var _ctlSyncFrame = 0, _ctlPersistTimer = null;
+function applySettingsToControlsSoon(){
+  if (_ctlSyncFrame) return;
+  const step = (window.requestAnimationFrame || function(f){ return setTimeout(f, 16); });
+  _ctlSyncFrame = step(() => { _ctlSyncFrame = 0; try { applySettingsToControls(); } catch(_){} });
+}
+function persistSettingsSoon(){
+  if (_ctlPersistTimer) return;
+  _ctlPersistTimer = setTimeout(() => { _ctlPersistTimer = null; try { persistSettings(); } catch(_){} }, 260);
+}
+function flushPersistSettings(){
+  if (!_ctlPersistTimer) return;
+  clearTimeout(_ctlPersistTimer); _ctlPersistTimer = null;
+  try { persistSettings(); } catch(_){}
+}
+function readControls(opts){
+  /* sync === false is the dragging path: the settings are current straight away,
+     the panel repaint and the storage write land with the next frame. */
+  const sync = !(opts && opts.sync === false);
   S.cols = +segmentedValue("seg-cols", S.cols);
   S.paper = segmentedValue("seg-paper", S.paper);
   S.fontFamily = segmentedValue("seg-fontfamily", S.fontFamily);
@@ -3342,9 +3369,8 @@ function readControls(){
   S.footer = $("#opt-footer").value;
   S = normalizeSettings(S);
 
-  persistSettings();
-  applySettingsToControls();
-  applyCSSVars();
+  if (sync){ persistSettings(); applySettingsToControls(); applyCSSVars(); }
+  else { persistSettingsSoon(); applySettingsToControlsSoon(); applyCSSVars(); }
 }
 
 function persistSettings(){
@@ -4238,9 +4264,16 @@ function queueRepaginate(){
 editor.addEventListener("input", () => { saveContent(); histNoteInput(); queueRender(); });
 document.getElementById("controls").addEventListener("input", e => {
   if (e.target && e.target.id === "opt-zoom") S.zoomMode = "manual";
-  readControls(); queueRender();
+  readControls({ sync: false });
+  /* the control under the thumb keeps its own fill and readout, every tick */
+  if (e.target && e.target.type === "range"){
+    setRangeFill(e.target);
+    const out = RANGE_FIELDS.find(([sel]) => sel === "#" + e.target.id);
+    if (out && out[2]){ const el = $(out[2]); if (el) el.textContent = out[3](S[out[1]]); }
+  }
+  queueRender();
 });
-document.getElementById("controls").addEventListener("change", () => { readControls(); queueRender(); });
+document.getElementById("controls").addEventListener("change", () => { flushPersistSettings(); readControls(); queueRender(); });
 /* opening or closing a group can re-wrap the head; keep the sticky offset true */
 document.getElementById("controls").addEventListener("toggle", () => { syncHeaderHeight(); }, true);
 window.addEventListener("resize", () => { syncHeaderHeight(); applyCSSVars(); queueRepaginate(); });
@@ -6076,7 +6109,7 @@ IMG_READY.then(async () => {
 /* Last-resort flush: a tab close, refresh or backgrounding can never cost a
    keystroke, an undo step or the note library. */
 function flushEverything(){
-  commitPendingEdit(); persistHistory(); flushNotesSave();
+  commitPendingEdit(); persistHistory(); flushNotesSave(); flushPersistSettings();
   const payload = JSON.stringify({ v: MIRROR_V, id: (curNote && curNote.id) || "", text: editor.value });
   lsSet(LS_CONTENT, payload, false);
 }
@@ -8532,7 +8565,7 @@ function paintEditStats(){
     const words = String(text).replace(/[#>*_`~\-\[\]()!]/g, " ").split(/\s+/).filter(Boolean).length;
     const mins = Math.max(1, Math.ceil(words / 180));
     wordEl.textContent = words.toLocaleString() + (words === 1 ? " word" : " words") + " · " +
-      mins + (mins === 1 ? " min" : " min") + " read";
+      mins + " min read";
     wordEl.title = words.toLocaleString() + " words, about " + mins + " minute" + (mins === 1 ? "" : "s") + " to read";
   }
 }

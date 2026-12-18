@@ -254,6 +254,34 @@ ev("settings that were saved before this change still load", () => W(`(() => {
   return s.margin === 12 && s.sheetBg === '#fff6e9' && s.sheetInk === '#1f1f1f' && s.cols === 3;
 })()`));
 
+/* ---------------- the inspector's sticky head must hide what scrolls past -- */
+ev("the inspector head is opaque and its group labels stick below it", async () => {
+  const raw = (await readFile(FILE, "utf8")).replace(/\s+/g, " ");
+  const head = raw.indexOf(".inspector-head{ position:sticky;top:0;");
+  const headRule = head === -1 ? "" : raw.slice(head, raw.indexOf("}", head));
+  const sum = raw.indexOf(".design-section>summary{");
+  const sumRule = sum === -1 ? "" : raw.slice(sum, raw.indexOf("}", sum));
+  const opaqueHead = headRule.indexOf("background:var(--panel-2)") !== -1
+    && headRule.indexOf("backdrop-filter") === -1 && headRule.indexOf("rgba(") === -1;
+  const sticksBelow = sumRule.indexOf("position:sticky;top:var(--insp-head-h,0px)") !== -1
+    && sumRule.indexOf("background:var(--panel-2)") !== -1;
+  return (opaqueHead && sticksBelow) || JSON.stringify({ headRule, sumRule });
+});
+ev("opening or closing a group re-measures the sticky offset", () => W(`(() => {
+  document.documentElement.style.setProperty('--insp-head-h', '777px');
+  const det = document.querySelector('#controls .design-section');
+  det.dispatchEvent(new Event('toggle'));
+  const measured = document.documentElement.style.getPropertyValue('--insp-head-h').trim();
+  /* jsdom has no layout, so the head measures 0px; the gate is that the stale
+     sentinel is gone, i.e. the capture-phase toggle listener really re-measured */
+  const resized = (function(){
+    document.documentElement.style.setProperty('--insp-head-h', '777px');
+    window.dispatchEvent(new Event('resize'));
+    return document.documentElement.style.getPropertyValue('--insp-head-h').trim();
+  })();
+  return measured === '0px' && resized === '0px';
+})()`));
+
 await runGates();
 const lines = out;
 clearTimeout(killer);
