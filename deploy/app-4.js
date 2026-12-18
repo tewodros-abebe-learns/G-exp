@@ -1,875 +1,422 @@
-  if (homeFolderFilter) notes = notes.filter(n => noteFolder(n.id) === homeFolderFilter);
-  const label = $("#home-recent-label");
-  if (label){
-    label.innerHTML = homeFolderFilter
-      ? `Notes in <span class="chip">${escHtml(folderName(homeFolderFilter) || "folder")}<button type="button" data-act="clear-folder" aria-label="Show all notes">✕</button></span>`
-      : "Recent notes";
-  }
-  if (!notes.length){
-    recent.innerHTML = `<div class="home-empty">${
-      all.length ? "Nothing matches that search." : "No notes yet."
-    }</div>`;
-  } else {
-    recent.innerHTML = notes.slice(0, 30).map(n => {
-      const w = noteWords(n), fld = folderName(noteFolder(n.id));
-      const meta = [fmtWhen(n.updated), w + (w === 1 ? " word" : " words")].concat(fld ? [fld] : []).join(" · ");
-      return rowHtml({
-        id: n.id, icon: ICO_NOTE, openAct: "open-note", deleteAct: "del-note", deletable: true,
-        title: highlight(String(n.title || "Untitled note").slice(0, 90), q),
-        meta: escHtml(meta),
-        actions: [{ act:"open-note", label:"Open" }, { act:"full-edit", label:"Full edit" }]
-      });
-    }).join("");
-  }
-
-  /* folders */
-  const shownFolders = st.folders.filter(f => !q || f.name.toLowerCase().indexOf(q) !== -1);
-  if (!shownFolders.length){
-    folders.innerHTML = `<div class="home-empty">${
-      st.folders.length ? "No folder matches that search." : "No folders yet."
-    }</div>`;
-  } else {
-    folders.innerHTML = shownFolders.map(f => {
-      const count = all.filter(n => noteFolder(n.id) === f.id).length;
-      return rowHtml({
-        id: f.id, icon: ICO_FOLDER, openAct: "open-folder", deleteAct: "del-folder", deletable: true,
-        title: highlight(f.name, q),
-        meta: escHtml(count + (count === 1 ? " note" : " notes")),
-        actions: [{ act:"open-folder", label:"Open" }, { act:"rename-folder", label:"Rename" }]
-      });
-    }).join("");
-  }
-}
-function showHome(){
-  const v = $("#view-home");
-  if (!v) return;
-  renderHome();
-  v.hidden = false;
-  document.documentElement.classList.add("on-home");
-}
-function showEditor(){
-  const v = $("#view-home");
-  if (v) v.hidden = true;
-  document.documentElement.classList.remove("on-home");
-}
-function homeIsOpen(){
-  const v = $("#view-home");
-  return !!(v && !v.hidden);
-}
-/* Open = the reading experience (Uni.note's default); Full edit = the design studio. */
-function openNoteInRead(id){
-  const n = homeNotes().find(x => x.id === id);
-  if (!n) return false;
-  uniCall("switchToNote", id);
-  uniCall("renderNotesList");
-  openRead();
-  return true;
-}
-function openNoteFromHome(id){
-  const n = homeNotes().find(x => x.id === id);
-  if (!n) return false;
-  showEditor();
-  uniCall("switchToNote", id);
-  uniCall("renderNotesList");
-  return true;
-}
-function newNoteFromHome(){
-  showEditor();
-  uniCall("createNote");
-  homeFolderFilter && curNote && setNoteFolder(curNote.id, homeFolderFilter);
-  renderHome();
-}
-
-/* ================= Recently deleted: 30 days, per account =================
-   Deleting used to be final. It is not any more: the note is copied into a
-   per-account trash before it leaves the library, kept for 30 days, and can be
-   put back — with its folder — from Home. The cloud still gets a tombstone, so
-   the delete reaches other devices; a restore pushes the note back with
-   deleted:false, which revives it everywhere. */
-const TRASH_KEY = "cs-studio:trash:v1";
-const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const TRASH_CAP = 200;
-try { ACCOUNT_SCOPED.add(TRASH_KEY); } catch(_){}
-
-function jsonClone(v){
-  try { return JSON.parse(JSON.stringify(v)); } catch(_){ return null; }
-}
-function normalizeTrash(raw){
-  const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.items) ? raw.items : []);
-  const now = Date.now(), out = [], seen = new Set();
-  list.forEach(e => {
-    if (!e || typeof e !== "object" || !e.note || !e.note.id) return;
-    const id = String(e.note.id).slice(0, 64);
-    if (!id || seen.has(id)) return;
-    seen.add(id);
-    const at = Number.isFinite(+e.deletedAt) ? +e.deletedAt : now;
-    if (now - at > TRASH_RETENTION_MS) return;        // older than 30 days: gone
-    if (out.length >= TRASH_CAP) return;
-    const note = jsonClone(e.note);
-    if (!note) return;
-    out.push({ note, deletedAt: at, folder: typeof e.folder === "string" ? e.folder.slice(0, 64) : "" });
-  });
-  out.sort((a, b) => b.deletedAt - a.deletedAt);
-  return out;
-}
-function readTrash(){
-  let raw = null;
-  try { raw = JSON.parse(lsGet(TRASH_KEY) || "null"); } catch(_){ raw = null; }
-  return normalizeTrash(raw);
-}
-function writeTrash(list){
-  const next = normalizeTrash(list);
-  writeLocalValue(TRASH_KEY, JSON.stringify(next));
-  return next;
-}
-function listTrash(){ return readTrash(); }
-function addToTrash(note, folder){
-  if (!note || !note.id) return readTrash();
-  const kept = readTrash().filter(e => String(e.note.id) !== String(note.id));
-  const copy = jsonClone(note);
-  if (!copy) return kept;
-  kept.unshift({ note: copy, deletedAt: Date.now(), folder: typeof folder === "string" ? folder : "" });
-  return writeTrash(kept);
-}
-function takeFromTrash(id){
-  const list = readTrash();
-  const hit = list.find(e => String(e.note.id) === String(id));
-  if (!hit) return null;
-  writeTrash(list.filter(e => String(e.note.id) !== String(id)));
-  return hit;
-}
-function removeFromTrash(id){
-  writeTrash(readTrash().filter(e => String(e.note.id) !== String(id)));
-}
-function clearTrash(){ writeTrash([]); }
-/* Restoring is a normal write: the note goes back into the library, keeps its
-   folder, and is marked dirty so the cloud learns it exists again. An id that
-   has been re-used in the meantime gets a fresh id instead of clobbering it. */
-function restoreFromTrash(id){
-  const hit = takeFromTrash(id);
-  if (!hit || !NOTES_STORE) return null;
-  let note = hit.note;
-  if (NOTES_STORE.notes.some(n => n.id === note.id)){
-    note = Object.assign({}, note, { id: uid("n"), title: (note.title || "Untitled note") + " (restored)", updated: Date.now() });
-  }
-  NOTES_STORE.notes.push(note);
-  NOTES_STORE.current = note.id;
-  curNote = note;
-  if (hit.folder && homeState().folders.some(f => f.id === hit.folder)) setNoteFolder(note.id, hit.folder);
-  try { saveNotesStore(); } catch(_){}
-  try { renderNotesList(); } catch(_){}
-  try { if (typeof editor !== "undefined" && editor) editor.value = String(note.content || ""); } catch(_){}
-  try { cloudMarkDirty(note.id); } catch(_){}
-  return note;
-}
-function renderTrashPop(){
-  const box = $("#trash-list");
-  if (!box) return;
-  const items = readTrash();
-  const clear = $("#trash-clear");
-  if (clear) clear.hidden = items.length === 0;
-  box.textContent = "";
-  if (!items.length){
-    const p = document.createElement("p");
-    p.className = "pop-empty";
-    p.textContent = "Nothing here. Deleted notes are kept for 30 days.";
-    box.appendChild(p);
-    return;
-  }
-  items.forEach(e => {
-    const row = document.createElement("div");
-    row.className = "pop-item";
-    row.style.cursor = "default";
-    const days = Math.max(0, Math.ceil((TRASH_RETENTION_MS - (Date.now() - e.deletedAt)) / 86400000));
-    const words = (String(e.note.content || "").match(/\S+/g) || []).length;
-    const main = document.createElement("span");
-    main.style.flex = "1";
-    const b = document.createElement("b");
-    b.textContent = String(e.note.title || "Untitled note");
-    const s = document.createElement("span");
-    s.textContent = words + " words · " + days + " days left" + (e.folder ? " · " + (folderName(e.folder) || "folder") : "");
-    main.appendChild(b); main.appendChild(s);
-    const back = document.createElement("button");
-    back.type = "button"; back.className = "btn small"; back.textContent = "Put back";
-    back.setAttribute("data-trash-restore", String(e.note.id));
-    const gone = document.createElement("button");
-    gone.type = "button"; gone.className = "btn small ghost"; gone.textContent = "Delete forever";
-    gone.setAttribute("data-trash-purge", String(e.note.id));
-    row.appendChild(main); row.appendChild(back); row.appendChild(gone);
-    box.appendChild(row);
-  });
-}
-function openTrashPop(){
-  renderTrashPop();
-  popOpen("trash-pop");
-}
-
-/* ================= Folders and reading preferences follow the account =================
-   Folders used to live in this browser only, so signing in on a second device
-   showed the notes but not the way they were organised. They now travel through
-   the per-account state table, merged so that nothing is ever dropped:
-   folders are unioned by id, filings by note id, and the newer copy of a name
-   wins. Reading preferences take the newer copy outright. */
-let HOME_UPDATED = 0;
-let READ_UPDATED = 0;
-let statePushTimer = null;
-
-function scheduleStatePush(){
-  if (typeof CLOUD_ON === "undefined" || !CLOUD_ON) return;
-  clearTimeout(statePushTimer);
-  statePushTimer = setTimeout(() => { statePush().catch(() => {}); }, 1200);
-}
-async function statePush(){
-  if (!CLOUD_ON || !cloudReady()) return false;
-  const rows = [];
-  try { rows.push({ key: "home", value: homeState(), updated: HOME_UPDATED || Date.now() }); } catch(_){}
-  try { rows.push({ key: "readprefs", value: READ_PREFS, updated: READ_UPDATED || Date.now() }); } catch(_){}
-  let ok = true;
-  for (const r of rows){
-    /* one lane per key: a burst of folder edits cannot interleave two writes */
-    const done = await enqueueWrite("state:" + r.key, async () => {
-      const { error } = await SB.from("app_state")
-        .upsert({ key: r.key, value: r.value, updated: r.updated }, { onConflict: "key" });
-      if (error){ handleCloudError(error); return false; }
-      return true;
-    });
-    if (!done) ok = false;
-  }
-  return ok;
-}
-function mergeHomeState(local, cloud){
-  const base = normalizeHome(local);
-  const other = normalizeHome(cloud);
-  const folders = base.folders.slice();
-  other.folders.forEach(f => {
-    const hit = folders.find(x => x.id === f.id);
-    if (!hit) folders.push(f);
-    else if ((+other.updated || 0) > (+base.updated || 0)) hit.name = f.name;
-  });
-  /* a filing both sides know about follows the newer side, so un-filing a note
-     on this device is not undone by an older copy from the account state */
-  const folderOf = (+other.updated || 0) > (+base.updated || 0)
-    ? Object.assign({}, base.folderOf, other.folderOf)
-    : Object.assign({}, other.folderOf, base.folderOf);
-  /* a filing that points at a folder neither side has is dropped, never shown */
-  Object.keys(folderOf).forEach(k => { if (!folders.some(f => f.id === folderOf[k])) delete folderOf[k]; });
-  return normalizeHome({ folders, folderOf, updated: Math.max(+base.updated || 0, +other.updated || 0) });
-}
-async function statePull(){
-  if (!CLOUD_ON || !cloudReady()) return false;
-  const { data, error } = await SB.from("app_state").select("key, value, updated");
-  if (error){ handleCloudError(error); return false; }
-  const rows = data || [];
-  const home = rows.find(r => r.key === "home");
-  if (home && home.value){
-    if (!rows.length) { /* nothing to do */ }
-    const local = homeState();
-    const localHas = local.folders.length || Object.keys(local.folderOf || {}).length;
-    if (!localHas){
-      _homeCache = null; _homeCacheKey = "";
-      writeLocalValue(HOME_KEY, JSON.stringify(normalizeHome(home.value)));
-      HOME_UPDATED = +home.updated || HOME_UPDATED;
-    } else if ((+home.updated || 0) >= (HOME_UPDATED || 0)){
-      _homeCache = null; _homeCacheKey = "";
-      writeLocalValue(HOME_KEY, JSON.stringify(mergeHomeState(local, home.value)));
-      HOME_UPDATED = +home.updated || HOME_UPDATED;
+    let hit = b;
+    if (lineStamp != null){
+      const byLine = blocks.find(x => x.line === Number(lineStamp));
+      if (byLine) hit = byLine;
     } else {
-      /* this browser is newer: merge so the cloud copy is not lost, then push */
-      _homeCache = null; _homeCacheKey = "";
-      writeLocalValue(HOME_KEY, JSON.stringify(mergeHomeState(local, home.value)));
-      scheduleStatePush();
-    }
-  } else if (CLOUD_ON){
-    scheduleStatePush();               // first device to sign in uploads what it has
-  }
-  const prefs = rows.find(r => r.key === "readprefs");
-  if (prefs && prefs.value && (+prefs.updated || 0) >= (READ_UPDATED || 0)){
-    try { saveReadPrefs(prefs.value, true); } catch(_){}
-    READ_UPDATED = +prefs.updated || READ_UPDATED;
-  }
-  try { renderHome(); } catch(_){}
-  try { uniCall("renderNotesList"); } catch(_){}
-  return true;
-}
-
-/* ---------- Read view ---------- */
-function readMarkdownToNode(md){
-  const errs = [];
-  let out = null;
-  try { out = renderMarkdown(md, errs); } catch(_){ out = null; }
-  if (out && typeof out === "object" && out.nodeType) return out;
-  const holder = document.createElement("div");
-  holder.innerHTML = String(out == null ? "" : out);
-  return holder;
-}
-/* ================= Pop-ups =================
-   Uni.note keeps its toolbar short by moving secondary controls into modals.
-   These helpers are the only way a pop-up is opened or closed, so the "is it
-   open?" question has one answer everywhere (the dialog's own open attribute),
-   which is also what the automated checks read. */
-function popOpen(id){
-  const dlg = typeof id === "string" ? $(id.charAt(0) === "#" ? id : "#" + id) : id;
-  if (!dlg) return null;
-  try { if (typeof dlg.showModal === "function" && !dlg.hasAttribute("open")) dlg.showModal(); else dlg.setAttribute("open", ""); }
-  catch(_){ try { dlg.setAttribute("open", ""); } catch(__){} }
-  document.querySelectorAll('[aria-expanded][data-pop-for]').forEach(b =>
-    b.setAttribute("aria-expanded", b.getAttribute("data-pop-for") === dlg.id ? "true" : "false"));
-  return dlg;
-}
-function popClose(id){
-  const dlg = typeof id === "string" ? $(id.charAt(0) === "#" ? id : "#" + id) : id;
-  if (!dlg) return;
-  try { if (typeof dlg.close === "function" && dlg.hasAttribute("open")) dlg.close(); else dlg.removeAttribute("open"); }
-  catch(_){ try { dlg.removeAttribute("open"); } catch(__){} }
-  document.querySelectorAll('[aria-expanded][data-pop-for]').forEach(b => {
-    if (b.getAttribute("data-pop-for") === dlg.id) b.setAttribute("aria-expanded", "false");
-  });
-}
-function popIsOpen(id){
-  const dlg = typeof id === "string" ? $(id.charAt(0) === "#" ? id : "#" + id) : id;
-  return !!dlg && dlg.hasAttribute("open");
-}
-function anyPopOpen(){
-  return Array.prototype.some.call(document.querySelectorAll("dialog.pop"), d => d.hasAttribute("open"));
-}
-/* A click on any [data-pop-close] dismisses; a click on the backdrop (the dialog
-   element itself, not its card) dismisses too, which is how Uni.note's modals
-   behave. */
-document.addEventListener("click", e => {
-  const btn = e.target.closest && e.target.closest("[data-pop-close]");
-  if (btn){ popClose(btn.getAttribute("data-pop-close")); return; }
-  const dlg = e.target.closest && e.target.closest("dialog.pop");
-  if (dlg && e.target === dlg) popClose(dlg.id);
-});
-/* Escape closes the topmost pop-up only — the reading view stays open behind it.
-   This listener is registered before the reading view's own Escape handler, so
-   it wins while a pop-up is on screen. */
-document.addEventListener("keydown", e => {
-  if (e.key !== "Escape" || !anyPopOpen()) return;
-  const open = Array.prototype.filter.call(document.querySelectorAll("dialog.pop"), d => d.hasAttribute("open"));
-  if (open.length){ popClose(open[open.length - 1].id); e.preventDefault(); e.stopImmediatePropagation(); }
-});
-
-/* ================= YouTube: the same pipeline Uni.note runs =================
-   A video can be written three ways and all three become a real player:
-     - [youtube](https://youtu.be/ID)                       the Insert pop-up's form
-     - [Any label](https://www.youtube.com/watch?v=ID&t=90s)
-     - a bare link on its own line
-   extractYouTubeId() also accepts a Shorts URL, an /embed/ URL and a bare
-   11-character ID, and keeps a start time when the link carries one. Playlist
-   and channel links have no 11-character id, so they stay ordinary links. */
-const YT_SIZES = ["small", "medium", "large", "full"];
-const YT_ALIGNS = ["left", "center", "right"];
-const YT_SIZE_PCT = { small: 35, medium: 65, large: 85, full: 100 };
-function ytParseStart(value){
-  const raw = String(value == null ? "" : value).trim();
-  if (!raw) return 0;
-  if (/^\d+$/.test(raw)) return Math.max(0, parseInt(raw, 10));
-  const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
-  if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return 0;
-  return (parseInt(m[1] || "0", 10) * 3600) + (parseInt(m[2] || "0", 10) * 60) + parseInt(m[3] || "0", 10);
-}
-function extractYouTubeId(input){
-  const raw = String(input == null ? "" : input).trim();
-  if (!raw) return null;
-  const bare = raw.match(/^([a-zA-Z0-9_-]{11})$/);
-  if (bare) return { videoId: bare[1], startTime: 0, url: "https://www.youtube.com/watch?v=" + bare[1] };
-  let u;
-  try { u = new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) ? raw : "https://" + raw); } catch(_){ return null; }
-  const host = String(u.hostname || "").toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
-  if (host !== "youtube.com" && host !== "youtu.be" && host !== "youtube-nocookie.com") return null;
-  let videoId = "", start = 0;
-  if (host === "youtu.be"){
-    videoId = decodeURIComponent(u.pathname.replace(/^\//, "")).split("/")[0];
-    start = ytParseStart(u.searchParams.get("t") || u.searchParams.get("start"));
-  } else {
-    const seg = u.pathname.split("/").filter(Boolean);
-    if (seg[0] === "watch") videoId = u.searchParams.get("v") || "";
-    else if (seg[0] === "embed" || seg[0] === "shorts" || seg[0] === "live" || seg[0] === "v") videoId = seg[1] || "";
-    start = ytParseStart(u.searchParams.get("t") || u.searchParams.get("start"));
-  }
-  videoId = String(videoId || "").trim();
-  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
-  return { videoId, startTime: start, url: raw };
-}
-function ytEmbedSrc(info){
-  const q = [];
-  if (info && info.startTime) q.push("start=" + info.startTime);
-  q.push("rel=0", "modestbranding=1");
-  return "https://www.youtube-nocookie.com/embed/" + info.videoId + "?" + q.join("&");
-}
-function ytWatchUrl(info){
-  return "https://www.youtube.com/watch?v=" + info.videoId + (info.startTime ? "&t=" + info.startTime + "s" : "");
-}
-function gearButton(label, tip){
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "media-adjust-trigger";
-  b.setAttribute("data-media-gear", "1");
-  /* the tooltip says what happens, the accessible name says what it is */
-  b.setAttribute("title", tip || "Resize or move this");
-  b.setAttribute("aria-label", label);
-  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/>' +
-    '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>';
-  return b;
-}
-function ytPrintCard(info, always){
-  const card = document.createElement("div");
-  card.className = "yt-print-card" + (always ? " always" : "");
-  const b = document.createElement("b");
-  b.textContent = "Watch the video";
-  const a = document.createElement("a");
-  a.className = "yt-print-url";
-  a.href = ytWatchUrl(info);
-  a.textContent = ytWatchUrl(info);
-  const note = document.createElement("span");
-  note.className = "yt-print-note";
-  note.textContent = info.startTime
-    ? "Opens at " + info.startTime + " seconds. A player cannot be printed, so the link is here instead."
-    : "A player cannot be printed, so the link is here instead.";
-  card.appendChild(b); card.appendChild(a); card.appendChild(note);
-  return card;
-}
-function buildYouTubeWrapper(info, align, size, live){
-  const wrap = document.createElement("div");
-  wrap.className = "media-embed-wrapper youtube-embed-wrapper md-media";
-  wrap.setAttribute("data-media-type", "video");
-  wrap.setAttribute("data-video-id", info.videoId);
-  wrap.setAttribute("data-raw-url", ytWatchUrl(info));
-  wrap.setAttribute("data-yt", info.videoId);
-  wrap.setAttribute("data-start", String(info.startTime || 0));
-  wrap.setAttribute("data-align", YT_ALIGNS.indexOf(align) >= 0 ? align : "center");
-  wrap.setAttribute("data-size", YT_SIZES.indexOf(size) >= 0 ? size : "medium");
-  if (live){
-    const f = document.createElement("iframe");
-    f.src = ytEmbedSrc(info);
-    f.title = "YouTube video player";
-    f.setAttribute("loading", "lazy");
-    f.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
-    f.setAttribute("allowfullscreen", "");
-    f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-    wrap.appendChild(f);
-    wrap.appendChild(gearButton("Adjust video size and alignment", "Resize or move this video"));
-  }
-  /* the sheet is a print preview: it shows the card that will actually print */
-  wrap.appendChild(ytPrintCard(info, !live));
-  return wrap;
-}
-function isReadSurface(root){
-  if (!root) return false;
-  if (root.id === "read-page" || root.id === "re-preview") return true;
-  return !!(root.closest && root.closest(".read-view"));
-}
-/* Walks a rendered tree and turns every YouTube reference into a player (in the
-   reading view) or into the print card (on the sheet). Idempotent: anything
-   already inside a wrapper is skipped, so the reading view's second
-   postProcess() pass cannot nest players. */
-function embedYouTubePlayers(root, live){
-  if (!root || !root.querySelectorAll) return 0;
-  let made = 0;
-  /* A first pass over a detached tree cannot know it is heading for the reading
-     view, so it builds the print card only; this upgrades it to a real player
-     once the tree is on a reading surface. Running twice is therefore safe. */
-  Array.prototype.slice.call(root.querySelectorAll(".youtube-embed-wrapper")).forEach(w => {
-    if (!live || w.querySelector("iframe")) return;
-    const id = w.getAttribute("data-video-id") || "";
-    const info = id ? { videoId: id, startTime: Number(w.getAttribute("data-start")) || 0 } : null;
-    if (!info) return;
-    const f = document.createElement("iframe");
-    f.src = ytEmbedSrc(info);
-    f.title = "YouTube video player";
-    f.setAttribute("loading", "lazy");
-    f.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
-    f.setAttribute("allowfullscreen", "");
-    f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-    w.insertBefore(f, w.firstChild);
-    w.insertBefore(gearButton("Adjust video size and alignment", "Resize or move this video"), f.nextSibling);
-    const card = w.querySelector(".yt-print-card");
-    if (card) card.classList.remove("always");
-    made++;
-  });
-  const swap = (el, info) => {
-    const wrap = buildYouTubeWrapper(info, "", "", live);
-    const block = el.parentElement;
-    /* "alone" means the block holds nothing but this link — a @@align:size@@
-       marker next to it is real text and must survive the swap */
-    const blockText = String(block ? block.textContent || "" : "");
-    const elText = String(el.textContent || "");
-    const at = elText ? blockText.indexOf(elText) : -1;
-    const rest = at >= 0 ? blockText.slice(0, at) + blockText.slice(at + elText.length) : blockText;
-    const alone = !!block && block.children.length === 1 && !rest.trim()
-                  && block.tagName !== "LI" && block.tagName !== "TD" && block.tagName !== "TH"
-                  && !block.classList.contains("md-media");
-    if (alone && block.parentNode) block.parentNode.replaceChild(wrap, block);
-    else if (el.parentNode) el.parentNode.replaceChild(wrap, el);
-    made++;
-  };
-  const MARKER = /@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/;
-  Array.prototype.slice.call(root.querySelectorAll("a[href]")).forEach(a => {
-    if (a.closest(".media-embed-wrapper") || a.closest(".yt-print-card")) return;
-    const href = String(a.getAttribute("href") || "").trim();
-    const info = extractYouTubeId(href);
-    if (!info) return;                       // playlists and channels stay plain links
-    const label = String(a.textContent || "").trim();
-    /* Uni.note embeds on three signals only, and so do we: the [youtube](…) /
-       [video](…) marker form, a bare link that is alone on its line, and any
-       link carrying an @@align:size@@ directive — that directive is an explicit
-       instruction about a photo or a player, so the link is media. A link the
-       author labelled with their own words stays a link. */
-    const isMarkerForm = /^(youtube|video)$/i.test(label);
-    const block = a.parentElement;
-    const blockText = String(block ? block.textContent || "" : "");
-    const at = label ? blockText.indexOf(label) : -1;
-    const rest = at >= 0 ? blockText.slice(0, at) + blockText.slice(at + label.length) : blockText;
-    const bareAlone = !rest.replace(MARKER, "").trim() && extractYouTubeId(label) !== null
-                      && extractYouTubeId(label).videoId === info.videoId;
-    if (!isMarkerForm && !bareAlone && !MARKER.test(rest)) return;
-    swap(a, info);
-  });
-  /* a bare URL on its own line that marked left as plain text (no autolink) */
-  Array.prototype.slice.call(root.querySelectorAll("p")).forEach(p => {
-    if (p.closest(".media-embed-wrapper") || p.querySelector("img,iframe,svg,a")) return;
-    const txt = String(p.textContent || "").trim();
-    if (!txt || txt.length > 220) return;
-    const info = extractYouTubeId(txt.replace(MARKER, "").trim());
-    if (info) swap(p, info);
-  });
-  return made;
-}
-
-/* ================= Media layout: size + alignment =================
-   The marker in the markdown is the source of truth. A resize therefore writes
-   @@align:size@@ back into the text (Uni.note's updateMediaMarker) and lets the
-   normal render pipeline redraw — the DOM is never the only copy, so a resize
-   survives a reload, an export and a sync to another device. */
-let MEDIA_TARGET = null;        // the wrapper the pop-ups are pointing at
-function activeTextSurface(){
-  const reEd = $("#read-edit"), reTa = $("#re-input");
-  if (reEd && !reEd.hidden && reTa) return { kind: "read-edit", el: reTa };
-  const rv = $("#view-read");
-  if (rv && !rv.hidden && curNote) return { kind: "read-page", el: null };
-  const ed = $("#editor");
-  if (ed) return { kind: "desk", el: ed };
-  return null;
-}
-function surfaceText(s){
-  if (!s) return "";
-  if (s.kind === "read-page") return String((curNote && curNote.content) || "");
-  return String(s.el.value || "");
-}
-function setSurfaceText(s, text){
-  if (!s) return;
-  if (s.kind === "read-page"){
-    if (curNote){ curNote.content = text; curNote.updated = Date.now(); }
-    /* the desk's textarea is the store's source for the open note, so it has to
-       carry the same text — otherwise the save below would write the pre-resize
-       copy back over the change */
-    try { const ed = $("#editor"); if (ed) ed.value = text; } catch(_){}
-    try { saveNotesStore(); } catch(_){}
-    try { renderNotesList(); } catch(_){}
-    try { renderRead(); } catch(_){}
-    return;
-  }
-  const ta = s.el;
-  ta.value = text;
-  /* the textarea's own input handler owns the dirty flag, snapshots, autosave
-     and re-render — dispatching it keeps every guarantee in one place */
-  try { ta.dispatchEvent(new Event("input", { bubbles: true })); } catch(_){}
-  if (s.kind === "read-edit"){
-    const pv = $("#re-preview");
-    if (pv && !pv.hidden){ try { setRawMode(false); } catch(_){} }
-  }
-}
-function mediaLineMatches(line, hint){
-  if (!line || !hint || !hint.src) return false;
-  return line.indexOf(hint.src) !== -1;
-}
-function mediaMarker(align, size){
-  return "@@" + (YT_ALIGNS.indexOf(align) >= 0 ? align : "center") + ":" +
-                (YT_SIZES.indexOf(size) >= 0 ? size : "medium") + "@@";
-}
-/* Rewrites (or adds) the marker on the line that owns this photo or player.
-   Returns the new text, or null when the line could not be found — in which
-   case the caller must not pretend the resize was saved. */
-function updateMediaMarker(text, hint, align, size){
-  if (!hint) return null;
-  const lines = String(text == null ? "" : text).split("\n");
-  let idx = -1;
-  if (Number.isFinite(hint.line) && hint.line >= 0 && hint.line < lines.length
-      && mediaLineMatches(lines[hint.line], hint)) idx = hint.line;
-  if (idx < 0){ for (let i = 0; i < lines.length; i++){ if (mediaLineMatches(lines[i], hint)){ idx = i; break; } } }
-  if (idx < 0) return null;
-  const stripped = lines[idx].replace(/@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/g, "").replace(/\s+$/, "");
-  lines[idx] = stripped + " " + mediaMarker(align, size);
-  return lines.join("\n");
-}
-/* Which line of the markdown owns this photo or player, and what to look for on
-   that line. Both are stamped during render (see stampMediaLines) because an
-   image's on-screen src is a data URL that never appears in the text. */
-function hintForWrapper(wrap){
-  if (!wrap) return null;
-  const ref = wrap.getAttribute("data-src-ref") || "";
-  const line = Number(wrap.getAttribute("data-src-line"));
-  const videoId = wrap.getAttribute("data-video-id") || "";
-  const src = ref || videoId;
-  if (!src) return null;
-  return { videoId, src, line: Number.isFinite(line) ? line : NaN };
-}
-function mediaKeyOf(wrap){
-  if (!wrap) return "";
-  const v = wrap.getAttribute("data-video-id");
-  if (v) return "yt:" + v;
-  const ref = wrap.getAttribute("data-src-ref");
-  if (ref) return "ref:" + ref;
-  const img = wrap.querySelector("img");
-  return img ? "src:" + String(img.getAttribute("src") || "").slice(-48) : "";
-}
-function findWrapperByKey(key, root){
-  if (!key) return null;
-  const scope = root || document;
-  const all = scope.querySelectorAll ? scope.querySelectorAll(".media-embed-wrapper") : [];
-  for (let i = 0; i < all.length; i++) if (mediaKeyOf(all[i]) === key) return all[i];
-  return null;
-}
-/* The media tokens in a markdown source, line by line, in document order. Block
-   media keeps its order through marked, so the Nth wrapper in the rendered tree
-   belongs to the Nth token here — that is how a photo's gear finds its own line
-   without ever comparing data URLs. */
-function mediaTokensByLine(md){
-  const MARKER = /@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/;
-  const target = m => { const inner = /\(([^)]*)\)/.exec(m); return inner ? inner[1] : ""; };
-  const out = [];
-  String(md == null ? "" : md).split("\n").forEach((line, i) => {
-    /* Only what will actually become a wrapper is counted, and in the same order
-       the render produces: every image, the [youtube](…) / [video](…) marker
-       form, a bare video link alone on its line, and a labelled link only when a
-       directive on that line says it is media. Counting a labelled link without
-       a directive would shift every later photo onto the wrong line. */
-    const tokens = [];
-    (line.match(/!\[[^\]]*\]\(([^)]*)\)/g) || []).forEach(m => tokens.push(target(m)));
-    (line.match(/\[(?:youtube|video)\]\(([^)]*)\)/gi) || []).forEach(m => {
-      const info = extractYouTubeId(target(m));
-      if (info) tokens.push(info.videoId);
-    });
-    if (!tokens.length){
-      const bare = extractYouTubeId(line.replace(MARKER, "").trim());
-      if (bare) tokens.push(bare.videoId);
-      else if (MARKER.test(line)){
-        const labelled = (line.match(/\[[^\]]*\]\(([^)]*)\)/g) || [])
-          .map(m => extractYouTubeId(target(m))).filter(Boolean);
-        if (labelled.length) tokens.push(labelled[0].videoId);
+      const want = norm(el.textContent).slice(0, 28);
+      if (want && norm(hit.text).indexOf(want) !== 0 && !el.querySelector("img,iframe,svg")){
+        const ahead = blocks.slice(bi, bi + 4).findIndex(x => norm(x.text).indexOf(want) === 0);
+        if (ahead > 0){ bi += ahead; hit = blocks[bi]; }
       }
     }
-    tokens.forEach(tk => out.push({ line: i, ref: tk }));
+    el.setAttribute("data-blk-start", String(hit.start));
+    el.setAttribute("data-blk-end", String(hit.end));
+    el.setAttribute("data-blk-line", String(hit.line));
+    if (hit !== b) bi = blocks.indexOf(hit);
+    bi++; done++;
   });
+  return done;
+}
+/* Geometry of the stamped blocks inside one scroller, in document order. */
+function anchorItems(scroller, root){
+  if (!scroller || !root || !root.children) return [];
+  let base = 0;
+  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
+  const top = scroller.scrollTop || 0;
+  return Array.from(root.children)
+    .filter(el => el.getAttribute && el.getAttribute("data-blk-start") != null)
+    .map(el => {
+      let r = { top: 0, height: 0 };
+      try { r = el.getBoundingClientRect(); } catch(_){}
+      return { top: (r.top || 0) - base + top, height: r.height || 0,
+               start: Number(el.getAttribute("data-blk-start")),
+               end: Number(el.getAttribute("data-blk-end")) };
+    })
+    .filter(it => Number.isFinite(it.start));
+}
+/* The first block still on screen. Pure so it can be tested without a browser. */
+function pickAnchor(items, viewportTop){
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return null;
+  const at = Number(viewportTop) || 0, tol = 6;
+  for (const it of list) if ((it.top || 0) + (it.height || 0) > at + tol) return it;
+  return list[list.length - 1];
+}
+function anchorOffsetOf(scroller, root){
+  const items = anchorItems(scroller, root);
+  if (!items.length) return null;
+  const hit = pickAnchor(items, scroller ? scroller.scrollTop || 0 : 0);
+  return hit ? hit.start : null;
+}
+/* Land a scroller on a source offset. Never moves when the offset cannot be
+   mapped, so a failed lookup keeps the reader where they were. */
+function scrollToOffset(scroller, root, offset){
+  if (!scroller || !root || offset == null) return false;
+  const kids = Array.from(root.children || []);
+  const el = kids.find(e => Number(e.getAttribute("data-blk-start")) === Number(offset))
+    || kids.find(e => {
+         const s = Number(e.getAttribute("data-blk-start")), x = Number(e.getAttribute("data-blk-end"));
+         return Number.isFinite(s) && s <= Number(offset) && Number(offset) <= x;
+       });
+  if (!el) return false;
+  let base = 0, top = 0;
+  try { base = scroller.getBoundingClientRect().top || 0; } catch(_){}
+  try { top = el.getBoundingClientRect().top || 0; } catch(_){}
+  const y = Math.max(0, top - base + (scroller.scrollTop || 0) - 6);
+  try { scroller.scrollTop = y; } catch(_){ return false; }
+  return true;
+}
+/* Where a character offset sits inside a wrapping textarea, measured with a mirror
+   (a textarea has no line-index to pixel mapping of its own). */
+function caretPixelTop(ta, offset){
+  if (!ta) return 0;
+  let mirror = document.getElementById("re-mirror");
+  if (!mirror){
+    mirror = document.createElement("div");
+    mirror.id = "re-mirror";
+    mirror.setAttribute("aria-hidden", "true");
+    mirror.style.cssText = "position:absolute;top:-9999px;left:-9999px;visibility:hidden;white-space:pre-wrap;word-break:break-word;pointer-events:none";
+    document.body.appendChild(mirror);
+  }
+  try {
+    const cs = window.getComputedStyle(ta);
+    ["fontFamily","fontSize","fontWeight","fontStyle","lineHeight","letterSpacing","paddingTop","paddingRight","paddingBottom","paddingLeft","borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth","tabSize"].forEach(k => {
+      try { mirror.style[k] = cs[k]; } catch(_){}
+    });
+    mirror.style.width = (ta.clientWidth || 600) + "px";
+    const value = String(ta.value || "");
+    const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
+    mirror.textContent = value.slice(0, at);
+    const mark = document.createElement("span");
+    mark.textContent = value.slice(at) || ".";
+    mirror.appendChild(mark);
+    return Math.max(0, mark.offsetTop || 0);
+  } catch(_){ return 0; }
+}
+/* The toolbar's status group: which section is open, and how long the note is.
+   Uni.note counts reading time at 180 words a minute, and so do we. */
+function paintEditStats(){
+  const secEl = $("#re-stat-section"), wordEl = $("#re-stat-words");
+  const ta = $("#re-input");
+  const text = ta ? String(ta.value || "") : String((curNote && curNote.content) || "");
+  if (secEl){
+    const many = READ_SECTIONS.length > 1;
+    const sec = currentSection();
+    secEl.textContent = many && sec ? sec.text : "Whole note";
+    secEl.classList.toggle("strong", !!(many && sec));
+    secEl.title = many && sec
+      ? "Editing section " + (SECTION_INDEX + 1) + " of " + READ_SECTIONS.length + ": " + sec.text
+      : "This note has no sections yet - add a heading with # to split it";
+  }
+  if (wordEl){
+    const words = String(text).replace(/[#>*_`~\-\[\]()!]/g, " ").split(/\s+/).filter(Boolean).length;
+    const mins = Math.max(1, Math.ceil(words / 180));
+    wordEl.textContent = words.toLocaleString() + (words === 1 ? " word" : " words") + " · " +
+      mins + " min read";
+    wordEl.title = words.toLocaleString() + " words, about " + mins + " minute" + (mins === 1 ? "" : "s") + " to read";
+  }
+}
+/* Put the caret on a source offset and bring it to the top of the textarea. */
+function placeCaretAt(ta, offset){
+  if (!ta) return false;
+  const value = String(ta.value || "");
+  const at = Math.max(0, Math.min(value.length, Number(offset) || 0));
+  try { ta.setSelectionRange(at, at); } catch(_){}
+  const y = caretPixelTop(ta, at);
+  if (y > 0){ try { ta.scrollTop = Math.max(0, y - 8); } catch(_){} }
+  return true;
+}
+/* ===================================================================
+ * Sections: one note, split at the heading level it actually uses
+ * ---------------------------------------------------------------------
+ * Uni.note treats a note as a set of sections - "one page, as long as you
+ * want". Here the note stays ONE markdown string, because the desk, the PDF
+ * export, the cloud sync, undo and the multi-tab merge all work on that string
+ * and none of them need to know about sections. The sections are DERIVED from
+ * the headings every time they are asked for: H1 splits the note when the note
+ * uses H1s, otherwise H2 splits it, and a note with neither is a single
+ * section. Nothing is stored, so nothing can disagree with the note.
+ * =================================================================== */
+var READ_SECTIONS = [];      // [{index,level,text,line,start,end,blockStart,headings[]}]
+var SECTION_INDEX = 0;       // the section the reader is on
+var SECTION_LEVEL = 0;       // 0 = the note has no split headings at all
+var READ_OUTLINE_OPEN = false;
+
+/* Every heading in the source, with its character offset. Fence-aware, and it
+   understands setext headings too, so a heading inside a code block never
+   becomes a section. */
+function mdHeadings(md){
+  const src = String(md == null ? "" : md);
+  const lines = src.split("\n");
+  const out = [];
+  let offset = 0, fence = null;
+  for (let i = 0; i < lines.length; i++){
+    const line = lines[i];
+    if (fence){ if (line.trim().startsWith(fence)) fence = null; }
+    else {
+      const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) fence = f[1];
+      else {
+        const atx = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
+        if (atx){
+          out.push({ level: atx[1].length,
+                     text: atx[2].replace(/\s+#*\s*$/, "").trim(),
+                     line: i, offset });
+        } else if (i + 1 < lines.length && line.trim()
+                   && !/^\s{0,3}([-*+]|\d+\.)\s/.test(line)
+                   && /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1])){
+          out.push({ level: lines[i + 1].trim().charAt(0) === "=" ? 1 : 2,
+                     text: line.trim(), line: i, offset });
+        }
+      }
+    }
+    offset += line.length + 1;
+  }
   return out;
 }
-function stampMediaLines(root, md){
-  if (!root || !root.querySelectorAll || md == null) return 0;
-  const tokens = mediaTokensByLine(md);
-  const wraps = root.querySelectorAll(".media-embed-wrapper");
-  let n = 0;
-  for (let i = 0; i < wraps.length && i < tokens.length; i++){
-    wraps[i].setAttribute("data-src-line", String(tokens[i].line));
-    if (tokens[i].ref) wraps[i].setAttribute("data-src-ref", String(tokens[i].ref));
-    n++;
+/* Derive the section list. Pure: same markdown in, same sections out. */
+function parseSections(md, fallbackTitle){
+  const src = String(md == null ? "" : md);
+  const hs = mdHeadings(src);
+  const level = hs.some(h => h.level === 1) ? 1 : (hs.some(h => h.level === 2) ? 2 : 0);
+  const blocks = mdBlocks(src);
+  const cuts = level ? hs.filter(h => h.level === level) : [];
+  const secs = [];
+  if (!cuts.length){
+    secs.push({ index: 0, level: 0, text: String(fallbackTitle || "").trim() || "Whole note",
+                line: 0, start: 0, end: src.length, blockStart: 0, headings: hs.slice() });
+    return secs;
   }
-  return n;
+  cuts.forEach((h, i) => {
+    const start = h.offset;
+    const end = i + 1 < cuts.length ? cuts[i + 1].offset : src.length;
+    const blk = blockAtOffset(blocks, start);
+    secs.push({ index: i, level: h.level, text: h.text || ("Section " + (i + 1)),
+                line: h.line, start, end, blockStart: blk ? blk.start : start, headings: [] });
+  });
+  /* markdown before the first cut heading is its own section, so nothing is
+     hidden by the switcher */
+  if (secs[0].start > 0){
+    const blk = blockAtOffset(blocks, 0);
+    secs.unshift({ index: 0, level: level, text: String(fallbackTitle || "").trim() || "Introduction",
+                   line: 0, start: 0, end: secs[0].start, blockStart: blk ? blk.start : 0, headings: [] });
+  }
+  hs.forEach(h => {
+    const at = secs.findIndex(sec => h.offset >= sec.start && h.offset < sec.end);
+    if (at >= 0) secs[at].headings.push(h);
+  });
+  return secs.map((sec, i) => Object.assign({}, sec, { index: i }));
 }
-function setMediaLayout(wrap, align, size){
-  if (!wrap) return false;
-  const a = YT_ALIGNS.indexOf(align) >= 0 ? align : (wrap.getAttribute("data-align") || "center");
-  const s = YT_SIZES.indexOf(size) >= 0 ? size : (wrap.getAttribute("data-size") || "medium");
-  const surface = activeTextSurface(), hint = hintForWrapper(wrap);
-  const text = surfaceText(surface);
-  /* the element answers immediately, then the markdown is made to agree */
-  wrap.setAttribute("data-align", a);
-  wrap.setAttribute("data-size", s);
-  const key = mediaKeyOf(wrap), scope = wrap.closest("#read-page") || wrap.closest("#re-preview") || wrap.parentNode;
-  const next = updateMediaMarker(text, hint, a, s);
-  if (next !== null && next !== text){
-    setSurfaceText(surface, next);
-    /* the re-render replaced every node, so re-select the same media by identity */
-    selectMedia(findWrapperByKey(key, scope) || findWrapperByKey(key, document));
+function sectionOfOffset(offset){
+  const at = Number(offset) || 0;
+  for (let i = READ_SECTIONS.length - 1; i >= 0; i--) if (at >= READ_SECTIONS[i].start) return READ_SECTIONS[i];
+  return READ_SECTIONS.length ? READ_SECTIONS[0] : null;
+}
+function sectionIndexOfOffset(offset){
+  const sec = sectionOfOffset(offset);
+  return sec ? sec.index : 0;
+}
+/* The markdown of one section, as its own document. */
+function sectionMarkdown(i){
+  const sec = READ_SECTIONS[i] || READ_SECTIONS[SECTION_INDEX];
+  if (!sec) return "";
+  const src = curNote ? String(curNote.content || "") : "";
+  return src.slice(sec.start, sec.end).replace(/^\n+/, "").replace(/\s+$/, "");
+}
+function currentSection(){ return READ_SECTIONS[SECTION_INDEX] || READ_SECTIONS[0] || null; }
+
+/* ---- the chrome: section switcher, position badge, outline ---- */
+function paintSectionChrome(){
+  const sel = $("#rd-section"), pos = $("#rd-pos"), wrap = $("#rd-section-wrap");
+  const many = READ_SECTIONS.length > 1;
+  if (wrap) wrap.hidden = !many;
+  if (pos) pos.hidden = !many;
+  if (!sel) return;
+  if (SECTION_INDEX >= READ_SECTIONS.length) SECTION_INDEX = Math.max(0, READ_SECTIONS.length - 1);
+  if (many){
+    /* rebuild only when the option set actually changed: the select can be the
+       element the reader is interacting with */
+    const sig = READ_SECTIONS.map(sec => sec.level + "|" + sec.text).join("\u0001");
+    if (sel.dataset.sig !== sig){
+      sel.dataset.sig = sig;
+      sel.innerHTML = READ_SECTIONS.map(sec =>
+        '<option value="' + sec.index + '">' + escHtml(sec.text.slice(0, 60)) + "</option>").join("");
+    }
+    sel.value = String(SECTION_INDEX);
+  }
+  if (pos) pos.textContent = (SECTION_INDEX + 1) + " / " + Math.max(1, READ_SECTIONS.length);
+}
+/* The outline marks the deepest heading at or above what is on screen. */
+function paintOutlineCurrent(off){
+  const list = $("#rd-out-list");
+  if (!list) return;
+  let at = Number(off);
+  if (!Number.isFinite(at)){
+    const sc = $("#read-scroll"), page = $("#read-page");
+    const seen = (sc && page && !sc.hidden) ? anchorOffsetOf(sc, page) : null;
+    const sec = currentSection();
+    at = seen != null ? seen : (sec ? sec.start : 0);
+  }
+  const btns = Array.from(list.querySelectorAll(".rd-out-btn"));
+  let cur = null;
+  btns.forEach(b => { if (Number(b.dataset.off) <= at) cur = b; });
+  btns.forEach(b => b.setAttribute("aria-current", b === cur ? "true" : "false"));
+}
+function renderReadSections(){
+  const n = curNote;
+  READ_SECTIONS = n ? parseSections(String(n.content || ""), n.title) : [];
+  SECTION_LEVEL = READ_SECTIONS.length ? READ_SECTIONS[0].level : 0;
+  if (SECTION_INDEX >= READ_SECTIONS.length) SECTION_INDEX = 0;
+  paintSectionChrome();
+  const list = $("#rd-out-list"), countEl = $("#rd-out-count");
+  const hs = [];
+  READ_SECTIONS.forEach(sec => sec.headings.forEach(h => hs.push(h)));
+  hs.sort((a, b) => a.offset - b.offset);
+  if (countEl) countEl.textContent = hs.length
+    ? hs.length + (hs.length === 1 ? " heading" : " headings")
+    : "No headings yet";
+  if (list){
+    list.innerHTML = hs.length ? hs.map(h =>
+      '<button class="rd-out-btn" type="button" data-lv="' + h.level + '" data-off="' + h.offset + '"' +
+      ' data-line="' + h.line + '" title="' + escHtml(h.text) + '">' + escHtml(h.text || "(untitled)") + "</button>"
+    ).join("") : '<div class="rd-out-empty">Add a heading with # or ## and the outline fills in.</div>';
+  }
+  paintOutlineCurrent();
+  const out = $("#read-outline"), btn = $("#btn-read-outline");
+  if (out) out.hidden = !READ_OUTLINE_OPEN;
+  if (btn) btn.setAttribute("aria-expanded", READ_OUTLINE_OPEN ? "true" : "false");
+}
+function setReadOutline(open){
+  READ_OUTLINE_OPEN = !!open;
+  const out = $("#read-outline"), btn = $("#btn-read-outline");
+  if (out) out.hidden = !READ_OUTLINE_OPEN;
+  if (btn) btn.setAttribute("aria-expanded", READ_OUTLINE_OPEN ? "true" : "false");
+  try { lsSet("cs-studio:readoutline:v1", READ_OUTLINE_OPEN ? "1" : "0"); } catch(_){}
+}
+/* Jump to a section: the reader lands on its heading, and the switcher, the
+   badge and the outline all follow. */
+function selectSection(i, opts){
+  const want = Math.max(0, Math.min(READ_SECTIONS.length - 1, Number(i) || 0));
+  const moved = want !== SECTION_INDEX;
+  SECTION_INDEX = want;
+  paintSectionChrome();
+  paintOutlineCurrent();
+  const sec = READ_SECTIONS[want];
+  if (!sec) return moved;
+  /* jumping is the point of the switcher, so it happens unless a caller
+     explicitly asks for a silent selection */
+  if (!opts || opts.jump !== false){
+    const sc = $("#read-scroll"), page = $("#read-page");
+    READ_NAV.keep = sec.blockStart;
+    if (sc && page && !sc.hidden) scrollToOffset(sc, page, sec.blockStart);
+  }
+  return moved;
+}
+/* Jump to one heading, in either surface: reading scrolls to it and flashes it,
+   editing puts the caret on its line. */
+function jumpToHeading(offset, line){
+  const ed = $("#read-edit");
+  if (ed && !ed.hidden){
+    const ta = $("#re-input");
+    if (ta) placeCaretAt(ta, offset);
+    SECTION_INDEX = sectionIndexOfOffset(offset);
+    paintSectionChrome(); paintOutlineCurrent();
     return true;
   }
-  /* nothing to write back to (a detached preview, or a line we could not find):
-     the wrapper has already changed on screen, and says so honestly */
-  selectMedia(wrap);
-  return false;
-}
-function selectMedia(wrap){
-  MEDIA_TARGET = (wrap && wrap.classList && wrap.classList.contains("media-embed-wrapper")) ? wrap : null;
-  syncMediaUi(MEDIA_TARGET);
-  return MEDIA_TARGET;
-}
-function syncMediaUi(wrap){
-  const badge = $("#re-media-badge");
-  if (badge){
-    if (!wrap) badge.hidden = true;
-    else {
-      badge.hidden = false;
-      const kind = wrap.getAttribute("data-media-type") === "video" ? "Video" : "Photo";
-      const pct = YT_SIZE_PCT[wrap.getAttribute("data-size")] || 100;
-      const b = badge.querySelector("b");
-      if (b) b.textContent = kind + " · " + (wrap.getAttribute("data-align") || "center") + " · " + pct + "%";
-    }
+  const sc = $("#read-scroll"), page = $("#read-page");
+  if (!sc || !page) return false;
+  READ_NAV.keep = offset;
+  scrollToOffset(sc, page, offset);
+  SECTION_INDEX = sectionIndexOfOffset(offset);
+  paintSectionChrome();
+  const kids = Array.from(page.children);
+  const el = kids.find(e => Number(e.getAttribute("data-blk-start")) === Number(offset));
+  if (el){
+    el.classList.remove("rd-flash");
+    void el.offsetWidth;
+    el.classList.add("rd-flash");
+    setTimeout(() => { try { el.classList.remove("rd-flash"); } catch(_){} }, 1800);
   }
-  [["#fmt-sizes", "media-size", "data-size"], ["#fmt-aligns", "media-align", "data-align"],
-   ["#mp-sizes", "mp-size", "data-size"], ["#mp-aligns", "mp-align", "data-align"],
-   ["#yt-sizes", "yt-size", null], ["#yt-aligns", "yt-align", null]].forEach(([sel, attr, from]) => {
-    const box = $(sel); if (!box) return;
-    const want = (from && wrap) ? wrap.getAttribute(from) : null;
-    Array.prototype.forEach.call(box.querySelectorAll("[data-" + attr + "]"), b => {
-      if (!want) return;
-      b.setAttribute("aria-checked", b.getAttribute("data-" + attr) === want ? "true" : "false");
+  paintOutlineCurrent();
+  return true;
+}
+/* Keep the switcher honest while the reader scrolls. */
+function readScrollSpy(){
+  if (!READ_SECTIONS.length) return;
+  const sc = $("#read-scroll"), page = $("#read-page");
+  if (!sc || !page || sc.hidden) return;
+  const off = anchorOffsetOf(sc, page);
+  if (off == null) return;
+  const i = sectionIndexOfOffset(off);
+  if (i !== SECTION_INDEX){ SECTION_INDEX = i; paintSectionChrome(); }
+  paintOutlineCurrent();
+}
+function wireReadNav(){
+  const sc = $("#read-scroll");
+  if (sc && !sc.dataset.navWired){
+    sc.dataset.navWired = "1";
+    let raf = 0;
+    sc.addEventListener("scroll", () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; try { readScrollSpy(); } catch(_){} });
+    }, { passive: true });
+  }
+  const sel = $("#rd-section");
+  if (sel && !sel.dataset.navWired){
+    sel.dataset.navWired = "1";
+    sel.addEventListener("change", () => { try { selectSection(sel.value); } catch(_){} });
+  }
+  const ob = $("#btn-read-outline"), cb = $("#btn-read-outline-close");
+  if (ob && !ob.dataset.navWired){
+    ob.dataset.navWired = "1";
+    ob.addEventListener("click", () => { try { setReadOutline(!READ_OUTLINE_OPEN); } catch(_){} });
+  }
+  if (cb && !cb.dataset.navWired){
+    cb.dataset.navWired = "1";
+    cb.addEventListener("click", () => { try { setReadOutline(false); } catch(_){} });
+  }
+  const list = $("#rd-out-list");
+  if (list && !list.dataset.navWired){
+    list.dataset.navWired = "1";
+    list.addEventListener("click", ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest(".rd-out-btn") : null;
+      if (!b) return;
+      try { jumpToHeading(Number(b.dataset.off), Number(b.dataset.line)); } catch(_){}
     });
-  });
-  const chip = $("#fmt-target");
-  if (chip){
-    chip.textContent = "";
-    const c = document.createElement("span");
-    c.className = "pop-chip";
-    c.textContent = wrap
-      ? (wrap.getAttribute("data-media-type") === "video" ? "Video player" : "Photo") + " — " +
-        (YT_SIZE_PCT[wrap.getAttribute("data-size")] || 100) + "% · " + (wrap.getAttribute("data-align") || "center")
-      : "Nothing selected — tap the gear on a photo or a player";
-    chip.appendChild(c);
   }
-  Array.prototype.forEach.call(document.querySelectorAll(".active-media-selected"), el => el.classList.remove("active-media-selected"));
-  if (wrap && wrap.classList) wrap.classList.add("active-media-selected");
-  const sub = $("#media-pop-sub");
-  if (sub) sub.textContent = !wrap ? "Applies to the photo or player you tapped."
-    : (wrap.getAttribute("data-media-type") === "video" ? "Applies to the video player you tapped." : "Applies to the photo you tapped.");
+  /* Alt+ArrowUp/Down steps section to section while editing, as in Uni.note */
+  const ta = $("#re-input");
+  if (ta && !ta.dataset.navWired){
+    ta.dataset.navWired = "1";
+    ta.addEventListener("keydown", ev => {
+      if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+      if (!READ_SECTIONS.length) return;
+      ev.preventDefault();
+      const secs = parseSections(String(ta.value || ""), curNote && curNote.title);
+      const caret = ta.selectionStart || 0;
+      /* the section the caret is IN is the last one that starts at or before it */
+      let at = 0;
+      for (let k = secs.length - 1; k >= 0; k--) if (caret >= secs[k].start){ at = k; break; }
+      const next = ev.key === "ArrowDown" ? Math.min(secs.length - 1, at + 1) : Math.max(0, at - 1);
+      placeCaretAt(ta, secs[next].start);
+      READ_SECTIONS = secs;
+      SECTION_INDEX = next;
+      paintSectionChrome(); paintOutlineCurrent(); paintEditStats();
+    });
+  }
 }
-/* The gear on every photo and player — and a click on the media itself — opens
-   the same pop-up: one control surface for both media types. */
-document.addEventListener("click", e => {
-  const gear = e.target.closest && e.target.closest(".media-adjust-trigger");
-  const wrap = gear ? gear.closest(".media-embed-wrapper")
-                    : (e.target.closest && e.target.closest(".media-embed-wrapper"));
-  if (!wrap || !isReadSurface(wrap)) return;              // the sheet has no controls
-  if (!gear && e.target.closest("iframe,a,button,input")) return;
-  e.preventDefault();
-  selectMedia(wrap);
-  popOpen("media-pop");
-});
-/* Gives every photo in the reading view the same wrapper, gear and size rules a
-   video has — that is what makes images resizable exactly like Uni.note's. */
-function decorateMedia(root){
-  if (!root || !root.querySelectorAll || !isReadSurface(root)) return;
-  Array.prototype.forEach.call(root.querySelectorAll(".media-embed-wrapper"), w => {
-    if (w.getAttribute("data-media-type") === "video") return;
-    w.setAttribute("data-media-type", "image");
-    if (!w.classList.contains("image-embed-wrapper")) w.classList.add("image-embed-wrapper");
-    if (!w.querySelector("[data-media-gear]")) w.appendChild(gearButton("Adjust photo size and alignment", "Resize or move this photo"));
-  });
-  Array.prototype.forEach.call(root.querySelectorAll("img"), img => {
-    if (img.closest(".media-embed-wrapper") || img.closest(".yt-print-card")) return;
-    const host = img.parentElement;
-    if (!host || host.tagName === "TD" || host.tagName === "TH" || host.tagName === "LI") return;
-    if (host.tagName === "FIGURE" && host.querySelector("figcaption")) return;   // a captioned figure stays as it is
-    /* an @@align:size@@ directive already boxed this photo: upgrade that box into
-       the Uni.note wrapper instead of nesting a second one inside it. A directive
-       next to the picture makes the box an inline span, which cannot carry a
-       width, so it is turned into a block here. */
-    const boxed = img.closest(".md-media");
-    if (boxed){
-      boxed.classList.add("media-embed-wrapper", "image-embed-wrapper");
-      boxed.setAttribute("data-media-type", "image");
-      if (boxed.tagName === "SPAN") boxed.style.display = "block";
-      if (!boxed.querySelector("[data-media-gear]")) boxed.appendChild(gearButton("Adjust photo size and alignment", "Resize or move this photo"));
-      return;
-    }
-    /* No size or alignment is invented here: a photo the author gave no
-       @@align:size@@ directive to keeps filling the measure exactly as before,
-       and the gear is what adds a directive when they want one. */
-    const wrap = document.createElement("div");
-    wrap.className = "media-embed-wrapper image-embed-wrapper md-media";
-    wrap.setAttribute("data-media-type", "image");
-    host.insertBefore(wrap, img);
-    wrap.appendChild(img);
-    wrap.appendChild(gearButton("Adjust photo size and alignment", "Resize or move this photo"));
-  });
-}
+try {
+  const savedOutline = String(localStorage.getItem("cs-studio:readoutline:v1") || "");
+  READ_OUTLINE_OPEN = savedOutline === "1";
+} catch(_){}
 
-
-/* @@align:size@@ — attach the directive to the nearest media element and clean the marker */
-function findMediaForTextNode(tn){
-  const sel = ".media-embed-wrapper, img, .yt-card, [data-yt], a[href*='youtube.com'], a[href*='youtu.be']";
-  let node = tn.parentElement;
-  for (let guard = 0; node && node.id !== "read-page" && guard < 8; guard++, node = node.parentElement){
-    const kids = Array.from(node.children);
-    const idx = kids.indexOf(tn.parentElement);
-    for (let i = (idx === -1 ? kids.length - 1 : idx - 1); i >= 0; i--){
-      if (kids[i].matches && kids[i].matches(sel)) return kids[i];
-      const hit = kids[i].querySelector && kids[i].querySelector(sel);
-      if (hit) return hit;
-    }
-    if (node.matches && node.matches(sel)) return node;
-    const own = node.querySelector && node.querySelector(sel);
-    if (own) return own;
-  }
-  return null;
-}
-function wrapMedia(el, align, size){
-  if (!el || !el.parentElement) return;
-  /* a photo or player that already wears Uni.note's wrapper is sized in place —
-     wrapping it again would apply the size twice */
-  const existing = el.closest ? el.closest(".media-embed-wrapper") : null;
-  if (existing){
-    if (align) existing.setAttribute("data-align", align);
-    if (size) existing.setAttribute("data-size", size);
-    existing.classList.add("md-media");
-    return;
-  }
-  let box = el.closest ? el.closest(".md-media") : null;
-  if (!box){
-    const block = el.parentElement;
-    const only = block && block.children.length === 1 && !String(block.textContent || "").trim();
-    if (only && block.tagName !== "LI" && block.tagName !== "TD"){
-      box = block;
-    } else {
-      box = document.createElement("span");
-      el.parentElement.insertBefore(box, el);
-      box.appendChild(el);
-    }
-  }
-  box.classList.add("md-media");
-  if (align) box.setAttribute("data-align", align);
-  if (size) box.setAttribute("data-size", size);
-}
-function applyMediaDirectives(root){
-  if (!root) return 0;
-  const hits = [];
-  try {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    let tn;
-    while ((tn = walker.nextNode())){
-      if (tn.nodeValue && tn.nodeValue.indexOf("@@") !== -1) hits.push(tn);
-    }
-  } catch(_){ /* no TreeWalker: markers simply stay inert text */ }
-  let applied = 0;
-  hits.forEach(tn => {
-    const re = /@@\s*([a-zA-Z]*)\s*(?::\s*([a-zA-Z]*)\s*)?@@/g;
-    const text = tn.nodeValue;
-    let m, align = "", size = "";
-    while ((m = re.exec(text))){
-      const a = String(m[1] || "").toLowerCase(), b = String(m[2] || "").toLowerCase();
-      if (/^(left|center|right)$/.test(a)) align = a;
-      if (/^(small|medium|large|full)$/.test(b)) size = b;
-      else if (/^(small|medium|large|full)$/.test(a)) size = a;
-    }
-    tn.nodeValue = text.replace(/@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/g, "");
-    if (!align && !size) return;
-    const target = findMediaForTextNode(tn);
-    if (target){ wrapMedia(target, align, size); applied++; }
-  });
-  root.querySelectorAll("p, div").forEach(p => {
-    if (p.classList.contains("md-media")) return;
-    if (!String(p.textContent || "").trim() && !p.querySelector("img,svg,iframe,video,a")) p.remove();
-  });
-  return applied;
+/* Re-render the reading view and land back on the same block. */
+function renderReadKeeping(){
+  const sc = $("#read-scroll"), page = $("#read-page");
+  const off = anchorOffsetOf(sc, page);
+  if (off != null) READ_NAV.keep = off;
+  try { renderRead(); } catch(_){ return false; }
+  return true;
 }
 function renderRead(){
   const page = $("#read-page"), titleEl = $("#read-title");
@@ -879,6 +426,8 @@ function renderRead(){
   page.innerHTML = "";
   if (!n){
     page.innerHTML = '<div class="read-empty">No note is open.<br>Go back and pick a note first.</div>';
+    READ_SECTIONS = []; SECTION_INDEX = 0;
+    try { paintSectionChrome(); renderReadSections(); } catch(_){}
     return;
   }
   const src = readMarkdownToNode(String(n.content || ""));
@@ -887,8 +436,16 @@ function renderRead(){
      only a reading surface gets (postProcess now runs the directive pass too) */
   try { postProcess(page, String(n.content || "")); } catch(_){}
   applyReadPrefs();
+  /* sections and the outline are derived from the same string, so they are
+     rebuilt with the view rather than kept beside it */
+  try { wireReadNav(); renderReadSections(); } catch(_){}
   const sc = $("#read-scroll");
-  if (sc) sc.scrollTop = 0;
+  if (sc){
+    /* a different note starts at the top; the same note keeps the reader exactly
+       where they were, across a save, a preference change or a media resize */
+    if (READ_NAV.note !== (n && n.id)){ sc.scrollTop = 0; READ_NAV.note = n && n.id; READ_NAV.keep = null; }
+    else if (READ_NAV.keep != null){ scrollToOffset(sc, page, READ_NAV.keep); READ_NAV.keep = null; }
+  }
 }
 function applyReadPrefs(){
   const v = $("#view-read");
@@ -980,12 +537,18 @@ function openFolderDlg(mode, id){
   if (!dlg) return;
   folderDlgMode = mode; folderDlgId = id || "";
   const title = $("#folderdlg-title"), input = $("#folder-name"), ok = $("#folder-ok");
+  const sub = $("#folderdlg-sub");
   if (mode === "rename"){
     if (title) title.textContent = "Rename folder";
     if (input) input.value = folderName(id) || "";
     if (ok) ok.textContent = "Save";
+    if (sub) sub.textContent = "";
   } else {
-    if (title) title.textContent = "New folder";
+    const inside = folderById(id);
+    if (title) title.textContent = inside ? "New sub-folder" : "New folder";
+    if (sub) sub.textContent = inside
+      ? 'It will be created inside "' + inside.name + '".'
+      : "It will sit at the top level of Home.";
     if (input) input.value = "";
     if (ok) ok.textContent = "Create";
   }
@@ -993,8 +556,72 @@ function openFolderDlg(mode, id){
   if (input) setTimeout(() => { try { input.focus(); input.select(); } catch(_){} }, 30);
 }
 
+/* ---------- move a folder ----------
+   The list offers the top level and every folder that is legal: the folder
+   itself and anything below it are left out, because moving a branch inside
+   itself would detach it from the tree. */
+let moveDlgId = "";
+function moveTargets(fid){
+  const out = [{ id: "", name: "Top level (no folder)", depth: 0 }];
+  const blocked = [String(fid)].concat(folderDescendants(fid));
+  const walk = (parentId, depth) => {
+    folderChildren(parentId).forEach(f => {
+      if (blocked.indexOf(f.id) !== -1) return;
+      out.push({ id: f.id, name: f.name, depth });
+      walk(f.id, depth + 1);
+    });
+  };
+  walk(null, 0);
+  return out;
+}
+function openMoveDlg(fid){
+  const dlg = $("#movedlg");
+  if (!dlg || !folderById(fid)) return;
+  moveDlgId = String(fid);
+  const sel = $("#move-target"), sub = $("#move-sub");
+  const targets = moveTargets(fid);
+  const here = folderParentId(fid) || "";
+  if (sel){
+    sel.innerHTML = targets.map(t =>
+      '<option value="' + escHtml(t.id) + '"' + (t.id === here ? " selected" : "") + ">" +
+      escHtml((t.depth ? "\u00a0\u00a0".repeat(t.depth) + "\u21b3 " : "") + t.name) + "</option>").join("");
+  }
+  if (sub){
+    const kids = folderChildren(fid).length;
+    sub.textContent = 'Move "' + folderName(fid) + '"' +
+      (kids ? " and its " + kids + (kids === 1 ? " sub-folder" : " sub-folders") : "") +
+      " (its notes stay with it).";
+  }
+  try { dlg.showModal(); } catch(_){ try { dlg.setAttribute("open", ""); } catch(__){} }
+}
+function wireMoveDlg(){
+  const form = $("#move-form");
+  if (form && !form.dataset.wired){
+    form.dataset.wired = "1";
+    form.addEventListener("submit", e => {
+      const btn = e.submitter || document.activeElement;
+      const val = btn && btn.value ? btn.value : "cancel";
+      if (val !== "ok") return;
+      const sel = $("#move-target");
+      const target = sel ? sel.value : "";
+      if (moveFolder(moveDlgId, target || null)){
+        folderAncestors(moveDlgId).concat([moveDlgId]).forEach(id => HOME_OPEN.add(id));
+        saveHomeTree();
+        if (homeFolderFilter && !folderById(homeFolderFilter)) homeFolderFilter = "";
+        try {
+          toast(target ? 'Moved into "' + folderName(target) + '"' : "Moved to the top level");
+        } catch(_){}
+        renderHome();
+      } else {
+        try { toast("That folder cannot be moved there."); } catch(_){}
+      }
+    });
+  }
+}
+
 /* ---------- wiring ---------- */
 function initUniMerge(){
+  try { wireMoveDlg(); } catch(_){}
   const readBtn = $("#btn-read");
   if (readBtn && !readBtn.dataset.wired){
     readBtn.dataset.wired = "1";
@@ -1062,7 +689,8 @@ function initUniMerge(){
   const newFolder = $("#btn-home-newfolder");
   if (newFolder && !newFolder.dataset.wired){
     newFolder.dataset.wired = "1";
-    newFolder.addEventListener("click", () => openFolderDlg("create", ""));
+    /* a folder created while you are inside one is created inside it */
+    newFolder.addEventListener("click", () => openFolderDlg("create", homeFolderFilter || ""));
   }
   const trashBtn = $("#btn-home-trash");
   if (trashBtn && !trashBtn.dataset.wired){
@@ -1147,14 +775,23 @@ function initUniMerge(){
           try { toast("Deleted. Put it back from Recently deleted within 30 days."); } catch(_){}
         });
       }
-      else if (a === "open-folder"){ homeFolderFilter = idv; homeQuery = ""; if (search) search.value = ""; renderHome(); }
+      else if (a === "open-folder"){
+        homeFolderFilter = idv; homeQuery = ""; if (search) search.value = "";
+        /* opening a folder also opens its branch, so its sub-folders are visible */
+        HOME_OPEN.add(idv); saveHomeTree();
+        renderHome();
+      }
+      else if (a === "toggle-folder"){ toggleFolderOpen(idv); renderHome(); }
       else if (a === "clear-folder"){ homeFolderFilter = ""; renderHome(); }
       else if (a === "rename-folder"){ openFolderDlg("rename", idv); }
+      else if (a === "move-folder"){ openMoveDlg(idv); }
       else if (a === "del-folder"){
-        homeConfirm('Delete the folder "' + (folderName(idv) || "") + '"? Its notes are kept.').then(ok => {
+        const kids = folderChildren(idv).length;
+        homeConfirm('Delete the folder "' + (folderName(idv) || "") + '"? Its notes are kept' +
+          (kids ? ", and its " + kids + (kids === 1 ? " sub-folder moves up" : " sub-folders move up") + " to where it was." : ".")).then(ok => {
           if (!ok) return;
           deleteFolder(idv);
-          if (homeFolderFilter === idv) homeFolderFilter = "";
+          if (homeFolderFilter === idv) homeFolderFilter = folderParentId(idv) || "";
           renderHome();
         });
       }
@@ -1181,8 +818,14 @@ function initUniMerge(){
         renameFolder(folderDlgId, name);
         try { toast("Folder renamed"); } catch(_){}
       } else {
-        createFolder(name);
-        try { toast("Folder created"); } catch(_){}
+        const parent = folderById(folderDlgId) ? folderDlgId : null;
+        if (parent && folderDepth(parent) + 1 >= FOLDER_MAX_DEPTH){
+          try { toast("Folders cannot nest deeper than " + FOLDER_MAX_DEPTH + " levels."); } catch(_){}
+          return;
+        }
+        createFolder(name, parent);
+        if (parent) homeFolderFilter = parent;
+        try { toast(parent ? "Sub-folder created" : "Folder created"); } catch(_){}
       }
       renderHome();
     });
@@ -1593,22 +1236,42 @@ function wirePopControls(){
 }
 try { wirePopControls(); } catch(_){}
 
+let RE_ANCHOR = 0;
 function readEditOpen(){ const ed = $("#read-edit"); return !!(ed && !ed.hidden); }
 function openReadEdit(){
   const ed = $("#read-edit"), sc = $("#read-scroll"), ta = $("#re-input");
   if (!ed || !ta || !curNote) return;
+  /* where the reader was looking is where the editor opens */
+  const off = anchorOffsetOf(sc, $("#read-page"));
+  RE_ANCHOR = off == null ? 0 : off;
+  /* opening the editor on a segment also selects that segment's section */
+  try {
+    SECTION_INDEX = sectionIndexOfOffset(RE_ANCHOR);
+    paintSectionChrome(); paintOutlineCurrent();
+  } catch(_){}
   ta.value = String(curNote.content || "");
   RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
   ed.hidden = false;
   if (sc) sc.hidden = true;
   setRawMode(true);
   applyReadPrefs();
-  ta.focus();
+  placeCaretAt(ta, RE_ANCHOR);
+  try { paintEditStats(); } catch(_){}
+  try { ta.focus({ preventScroll: true }); } catch(_){ try { ta.focus(); } catch(__){} }
 }
 function closeReadEdit(){
-  const ed = $("#read-edit"), sc = $("#read-scroll");
+  const ed = $("#read-edit"), sc = $("#read-scroll"), ta = $("#re-input");
   if (ed) ed.hidden = true;
   if (sc) sc.hidden = false;
+  /* leaving the editor returns to the segment that was being edited, not the top */
+  if (sc && !sc.hidden && ta && typeof ta.selectionStart === "number"){
+    const blocks = mdBlocks(ta.value);
+    const hit = blockAtOffset(blocks, ta.selectionStart);
+    if (hit){
+      READ_NAV.keep = hit.start;
+      try { SECTION_INDEX = sectionIndexOfOffset(hit.start); paintSectionChrome(); paintOutlineCurrent(); } catch(_){}
+    }
+  }
   ["re-insert-pop", "re-format-pop", "re-color-pop", "re-youtube-pop", "media-pop"].forEach(popClose);
   selectMedia(null);
 }
@@ -1616,11 +1279,20 @@ function setRawMode(raw){
   const ta = $("#re-input"), pv = $("#re-preview"), btn = $("#re-raw");
   if (!ta || !pv) return;
   if (!raw){
+    /* the caret's block is the block the preview lands on */
+    const hit = blockAtOffset(mdBlocks(ta.value), ta.selectionStart || 0);
     pv.innerHTML = "";
     const src = readMarkdownToNode(ta.value);
     while (src.firstChild) pv.appendChild(src.firstChild);
     try { postProcess(pv, ta.value); } catch(_){}
     applyReadPrefs();
+    ta.hidden = true; pv.hidden = false;
+    if (hit) scrollToOffset(pv, pv, hit.start);
+  } else {
+    /* and coming back to raw returns to the block that was on screen */
+    const off = anchorOffsetOf(pv, pv);
+    ta.hidden = false; pv.hidden = true;
+    if (off != null) placeCaretAt(ta, off);
   }
   ta.hidden = !raw;
   pv.hidden = raw;
@@ -1628,6 +1300,7 @@ function setRawMode(raw){
     btn.setAttribute("aria-pressed", raw ? "true" : "false");
     btn.textContent = raw ? "Preview" : "Raw Markdown";
   }
+  try { paintEditStats(); } catch(_){}
 }
 function readEditSave(){
   const ta = $("#re-input"); if (!ta || !curNote) return false;
@@ -1636,6 +1309,15 @@ function readEditSave(){
   uniCall("schedulePush");
   uniCall("queueRender");
   RE_UNDO = [ta.value]; RE_REDO = []; RE_DIRTY = false;
+  const hit = blockAtOffset(mdBlocks(ta.value), ta.selectionStart || 0);
+  if (hit) READ_NAV.keep = hit.start;
+  /* the section list is stale the moment the text changes, so re-derive it
+     before the view repaints and let the switcher follow the caret */
+  try {
+    READ_SECTIONS = parseSections(ta.value, curNote && curNote.title);
+    SECTION_LEVEL = READ_SECTIONS.length ? READ_SECTIONS[0].level : 0;
+    SECTION_INDEX = sectionIndexOfOffset(hit ? hit.start : 0);
+  } catch(_){}
   renderRead();
   refreshUsageMeter();
   try { toast("Saved"); } catch(_){}
@@ -1687,6 +1369,690 @@ function exportNoteJson(){
   if (!curNote) return false;
   return downloadText(JSON.stringify(curNote, null, 2), slugName(curNote.title, "note") + ".json", "application/json");
 }
+/* ===================================================================
+ * Export: one section, one note, or everything - as .md, .json or .html
+ * ---------------------------------------------------------------------
+ * Markdown and JSON carry the note's own source, so they come back exactly.
+ * The web page carries the rendered note AND its source in a data block, so it
+ * reads in any browser, plays its videos, and still imports without a loss.
+ * Stored images are expanded to data URLs on the way out (an exported file must
+ * never point at something only this device has) and stored again on the way in.
+ * =================================================================== */
+var EXPORT_SCOPE = "note";
+var EXPORT_FORMAT = "md";
+var IMPORT_LIMITS = { notes: 2000, folders: 500, depth: 50, bytes: 50 * 1024 * 1024 };
+var EXPORT_BYTES_GUARD = 50 * 1024 * 1024;
+
+function safeFileName(s, dflt){
+  const cleaned = String(s == null ? "" : s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-")
+    .replace(/\s+/g, " ").trim().slice(0, 80);
+  return cleaned || dflt || "export";
+}
+function expandForExport(md){
+  let out = String(md == null ? "" : md);
+  try { out = expandRefs(out); } catch(_){}
+  return out;
+}
+function storeAllNotes(){ return (NOTES_STORE && NOTES_STORE.notes) || []; }
+/* The markdown of whatever is being exported, images included. */
+function exportScopeText(scope){
+  if (scope === "vault") return null;
+  if (!curNote) return "";
+  if (scope === "section" && READ_SECTIONS.length > 1){
+    const sec = currentSection();
+    if (sec) return expandForExport(sectionMarkdown(sec.index));
+  }
+  return expandForExport(curNote.content);
+}
+function exportLabel(scope){
+  if (scope === "vault") return "Everything";
+  if (!curNote) return "Untitled note";
+  const base = String(curNote.title || "").trim() || "Untitled note";
+  if (scope === "section" && READ_SECTIONS.length > 1){
+    const sec = currentSection();
+    if (sec && sec.text) return base + " - " + sec.text;
+  }
+  return base;
+}
+function exportWordCount(scope){
+  const text = scope === "vault"
+    ? storeAllNotes().reduce((sum, n) => sum + String(n.content || "").length, 0)
+    : String(exportScopeText(scope) || "").length;
+  const words = String(scope === "vault"
+      ? storeAllNotes().map(n => n.content || "").join(" ")
+      : (exportScopeText(scope) || "")).trim().split(/\s+/).filter(Boolean).length;
+  return { words, chars: text };
+}
+/* Every note as one readable Markdown file. The marker at the top is what makes
+   it importable again as the same set of notes. */
+function vaultMarkdown(){
+  const notes = storeAllNotes();
+  const parts = notes.map(n => {
+    const title = String(n.title || "").trim() || "Untitled note";
+    const body = expandForExport(n.content).replace(/\s+$/, "");
+    return (/^\s{0,3}#\s+/.test(body) ? body : "# " + title + "\n\n" + body);
+  });
+  return "<!-- gnote-vault 1 -->\n\n" + parts.join("\n\n---\n\n") + "\n";
+}
+function noteJsonPayload(scope){
+  const text = exportScopeText(scope);
+  const exported = new Date().toISOString();
+  if (scope === "section" && READ_SECTIONS.length > 1){
+    const sec = currentSection();
+    return { app: "G/note.", kind: "note-section", version: 1, exported,
+             title: exportLabel(scope), noteTitle: String(curNote.title || ""),
+             section: sec ? sec.text : "", sectionIndex: sec ? sec.index : 0,
+             folderId: noteFolder(curNote.id) || null, content: text };
+  }
+  const base = curNote ? Object.assign({}, curNote) : { title: "Untitled note", content: "" };
+  base.app = "G/note."; base.kind = "note"; base.version = 1; base.exported = exported;
+  base.content = text;
+  base.folderId = (curNote && noteFolder(curNote.id)) || base.folderId || null;
+  return base;
+}
+function vaultJsonPayload(){
+  return { app: "G/note.", kind: "vault", version: 1, exported: new Date().toISOString(),
+           notes: storeAllNotes().map(n => Object.assign({}, n, { content: expandForExport(n.content) })),
+           folders: homeState().folders };
+}
+
+/* ---- the standalone web page ---- */
+function exportTokenBlock(){
+  /* the exported page is themed from the tokens in force right now, so it looks
+     like the note the reader is looking at, and the generator itself carries no
+     hard-coded colours */
+  const cs = window.getComputedStyle ? window.getComputedStyle(document.documentElement) : null;
+  const want = ["--bg-main", "--bg-surface", "--bg-hover", "--text-main", "--text-muted", "--text-dim",
+                "--border-subtle", "--accent", "--on-accent", "--radius-card",
+                "--rf-serif", "--rf-sans", "--rf-mono"];
+  const lines = [];
+  want.forEach(k => {
+    let v = "";
+    try { v = (cs.getPropertyValue(k) || "").trim(); } catch(_){}
+    if (v) lines.push("  " + k + ":" + v + ";");
+  });
+  return lines.join("\n");
+}
+var EXPORT_PAGE_CSS = [
+  "*{box-sizing:border-box}",
+  "html{background:var(--bg-main)}",
+  "body{margin:0;padding:0 20px 80px;background:var(--bg-main);color:var(--text-main);",
+  "  font-family:var(--rf-serif,Georgia,serif);font-size:19px;line-height:1.7;-webkit-text-size-adjust:100%}",
+  "main,.doc-head,.doc-foot{max-width:760px;margin-left:auto;margin-right:auto}",
+  ".doc-head{padding:30px 0 16px;border-bottom:1px solid var(--border-subtle);font-family:var(--rf-sans,system-ui,sans-serif)}",
+  ".doc-head h1{margin:0;font-size:25px;line-height:1.25;color:var(--text-main)}",
+  ".doc-head p{margin:7px 0 0;font-size:12.5px;color:var(--text-dim)}",
+  ".doc-body{padding-top:24px}",
+  ".doc-body>:first-child{margin-top:0}",
+  "h1,h2,h3,h4,h5,h6{font-family:var(--rf-sans,system-ui,sans-serif);line-height:1.28;margin:1.5em 0 .55em;color:var(--text-main)}",
+  "h1{font-size:1.62em}h2{font-size:1.36em}h3{font-size:1.17em}h4{font-size:1.05em}",
+  "p{margin:0 0 1.05em}",
+  "a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}",
+  "strong{font-weight:700}",
+  "blockquote{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid var(--accent);color:var(--text-muted)}",
+  "ul,ol{margin:0 0 1.05em;padding-left:1.5em}li{margin:.34em 0}",
+  "code{font-family:var(--rf-mono,ui-monospace,monospace);font-size:.86em;background:var(--bg-surface);",
+  "  border:1px solid var(--border-subtle);border-radius:5px;padding:.12em .38em}",
+  "pre{background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:12px;padding:13px;",
+  "  overflow-x:auto;margin:1.2em 0}pre code{background:transparent;border:0;padding:0;font-size:1em}",
+  "hr{border:0;border-top:1px solid var(--border-subtle);margin:2.4em 0}",
+  "table{border-collapse:collapse;width:100%;margin:1.3em 0;font-size:.9em;display:block;overflow-x:auto}",
+  "th,td{border:1px solid var(--border-subtle);padding:7px 9px;text-align:left}",
+  "th{background:var(--bg-surface);font-weight:700}",
+  "img{max-width:100%;height:auto;border-radius:10px;border:1px solid var(--border-subtle)}",
+  "figure{margin:1.3em 0}figcaption{font-size:.82em;color:var(--text-dim);margin-top:6px;",
+  "  font-family:var(--rf-sans,system-ui,sans-serif)}",
+  ".katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0;margin:1.2em 0}",
+  ".media-embed-wrapper{position:relative;margin:22px 0;max-width:100%}",
+  '.media-embed-wrapper[data-align="center"]{margin-left:auto;margin-right:auto}',
+  '.media-embed-wrapper[data-align="right"]{margin-left:auto;margin-right:0}',
+  '.media-embed-wrapper[data-align="left"]{margin-left:0;margin-right:auto}',
+  '.media-embed-wrapper[data-size="small"]{width:35%}',
+  '.media-embed-wrapper[data-size="medium"]{width:65%}',
+  '.media-embed-wrapper[data-size="large"]{width:85%}',
+  '.media-embed-wrapper[data-size="full"]{width:100%}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="small"]{min-width:min(280px,100%)}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="medium"]{min-width:min(360px,100%)}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="large"]{min-width:min(480px,100%)}',
+  '.media-embed-wrapper[data-media-type="video"][data-size="full"]{min-width:100%}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="small"]{min-width:min(200px,100%)}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="medium"]{min-width:min(300px,100%)}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="large"]{min-width:min(400px,100%)}',
+  '.media-embed-wrapper[data-media-type="image"][data-size="full"]{min-width:100%}',
+  ".youtube-embed-wrapper{aspect-ratio:16/9;border-radius:1rem;overflow:hidden;background:var(--bg-surface);",
+  "  border:1px solid var(--border-subtle)}",
+  ".youtube-embed-wrapper iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}",
+  ".image-embed-wrapper img{display:block;width:100%;height:auto;border-radius:var(--radius-card,12px)}",
+  ".yt-print-card{display:none}",
+  ".doc-foot{padding:26px 0 0;margin-top:34px;border-top:1px solid var(--border-subtle);",
+  "  font-size:11.5px;color:var(--text-dim);font-family:var(--rf-sans,system-ui,sans-serif)}",
+  "@media print{body{padding:0;font-size:11.5pt}.doc-head,.doc-foot{border:0}",
+  "  .youtube-embed-wrapper{display:none}.yt-print-card{display:block;font-size:9.5pt;color:var(--text-main)}",
+  "  .yt-print-card b{display:block;font-size:10pt;margin-bottom:2px}",
+  "  .yt-print-card .yt-print-url{word-break:break-all;color:var(--text-muted)}",
+  "  .yt-print-card .yt-print-note{display:block;margin-top:3px;color:var(--text-dim);font-size:8.5pt}}",
+].join("\n");
+
+/* Render markdown the way the reading view does, then lift the HTML out. The
+   stage lives inside .read-view so it is treated as a reading surface and gets
+   real players; everything interactive is stripped before it is serialised. */
+function renderForExport(markdown){
+  const host = $("#view-read") || document.body;
+  const stage = document.createElement("div");
+  stage.className = "read-page export-stage";
+  stage.setAttribute("hidden", "");
+  host.appendChild(stage);
+  let html = "";
+  try {
+    const node = readMarkdownToNode(String(markdown == null ? "" : markdown));
+    while (node.firstChild) stage.appendChild(node.firstChild);
+    try { postProcess(stage, String(markdown || "")); } catch(_){}
+    stage.querySelectorAll(".media-adjust-trigger,[data-pop-for],button,.active-media-selected").forEach(el => {
+      try { el.remove(); } catch(_){}
+    });
+    stage.querySelectorAll("*").forEach(el => {
+      ["data-blk-start", "data-blk-end", "data-blk-line", "data-src-line", "data-src-ref"].forEach(a => {
+        try { el.removeAttribute(a); } catch(_){}
+      });
+      el.classList.remove("rd-flash");
+    });
+    stage.removeAttribute("hidden");
+    html = stage.innerHTML;
+  } finally { try { stage.remove(); } catch(_){} }
+  return html;
+}
+async function katexCssForExport(){
+  try {
+    const res = await fetch("https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css", { cache: "force-cache" });
+    if (!res || !res.ok) return null;
+    const css = await res.text();
+    /* the vendored sheet points at fonts beside it; an exported page has no
+       vendor folder, so the faces come from the same release on a CDN */
+    return css.replace(/url\(fonts\//g, "url(https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/fonts/");
+  } catch(_){ return null; }
+}
+async function htmlExportDocument(opts){
+  const o = opts || {};
+  const exported = o.exported || new Date().toISOString();
+  const title = String(o.title || "Untitled note");
+  const katex = await katexCssForExport();
+  const mathCss = katex ? "<style>\n" + katex + "\n</style>"
+    : '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
+  const bodyHtml = o.bodyHtml != null ? o.bodyHtml : renderForExport(o.markdown);
+  const source = JSON.stringify({
+    app: "G/note.", kind: o.kind || "note-html", version: 1, exported,
+    title, noteId: o.noteId || null, scope: o.scope || "note",
+    markdown: o.markdown != null ? o.markdown : null,
+    notes: o.notes || null, folders: o.folders || null,
+  }).replace(/</g, "\\u003c");
+  const when = exported.replace("T", " ").slice(0, 16) + " UTC";
+  return "<!doctype html>\n" +
+    '<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
+    '<meta name="generator" content="G/note.">\n' +
+    "<title>" + escHtml(title) + "</title>\n" +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' +
+    "style-src 'unsafe-inline' https://cdn.jsdelivr.net; " +
+    "img-src data: blob: https:; media-src https: blob:; " +
+    'frame-src https://www.youtube-nocookie.com; font-src https://cdn.jsdelivr.net; ' +
+    "connect-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
+    "<style>\n:root{\n" + exportTokenBlock() + "\n}\n" + EXPORT_PAGE_CSS + "\n</style>\n" +
+    mathCss + "\n</head>\n<body>\n" +
+    '<header class="doc-head"><h1>' + escHtml(title) + "</h1>" +
+    "<p>Exported from G/note. on " + escHtml(when) + " &middot; " + escHtml(String(o.scopeLabel || "whole note")) + "</p></header>\n" +
+    '<main class="doc-body">\n' + bodyHtml + "\n</main>\n" +
+    '<footer class="doc-foot">This page keeps the note\'s own source in the data block below, so it can be ' +
+    "imported straight back into G/note. without losing anything.</footer>\n" +
+    '<script type="application/json" id="gnote-source">' + source + "<" + "/script>\n" +
+    "</body>\n</html>\n";
+}
+/* One entry point: scope x format -> { name, mime, text } or { error }. */
+async function buildExport(scope, format){
+  const sc = ["section", "note", "vault"].indexOf(scope) >= 0 ? scope : "note";
+  const fmt = ["md", "json", "html"].indexOf(format) >= 0 ? format : "md";
+  if (sc !== "vault" && !curNote) return { error: "Open a note first." };
+  if (sc === "vault" && !storeAllNotes().length) return { error: "There is nothing to export yet." };
+  if (sc === "section" && READ_SECTIONS.length < 2){
+    /* a note with no split headings has one section: exporting it is exporting
+       the note, and the reader is told so instead of getting an empty file */
+    return { error: "This note has no sections yet. Add a heading with # to split it." };
+  }
+  const exported = new Date().toISOString();
+  const label = exportLabel(sc);
+  if (sc === "vault"){
+    if (fmt === "md"){
+      const text = vaultMarkdown();
+      return { name: "gnote-vault.md", mime: "text/markdown", text, scope: sc, format: fmt, label: "Everything" };
+    }
+    if (fmt === "json"){
+      const payload = vaultJsonPayload();
+      return { name: "gnote-vault.json", mime: "application/json",
+               text: JSON.stringify(payload, null, 2), scope: sc, format: fmt, label: "Everything" };
+    }
+    const notes = storeAllNotes();
+    const combined = notes.map(n => {
+      const t = String(n.title || "").trim() || "Untitled note";
+      const body = expandForExport(n.content);
+      return (/^\s{0,3}#\s+/.test(body) ? body : "# " + t + "\n\n" + body);
+    }).join("\n\n---\n\n");
+    const html = await htmlExportDocument({
+      title: "G/note. library", kind: "vault-html", scope: "vault", scopeLabel: notes.length + " notes",
+      exported, markdown: combined,
+      notes: notes.map(n => Object.assign({}, n, { content: expandForExport(n.content) })),
+      folders: homeState().folders,
+    });
+    return { name: "gnote-vault.html", mime: "text/html", text: html, scope: sc, format: fmt, label: "Everything" };
+  }
+  const text = exportScopeText(sc);
+  const base = safeFileName(label, sc === "section" ? "section" : "note");
+  if (fmt === "md") return { name: base + ".md", mime: "text/markdown", text, scope: sc, format: fmt, label };
+  if (fmt === "json"){
+    const payload = noteJsonPayload(sc);
+    return { name: base + ".json", mime: "application/json",
+             text: JSON.stringify(payload, null, 2), scope: sc, format: fmt, label };
+  }
+  const html = await htmlExportDocument({
+    title: label, kind: sc === "section" ? "section-html" : "note-html", scope: sc,
+    scopeLabel: sc === "section" ? "one section" : "whole note",
+    exported, markdown: text, noteId: curNote ? curNote.id : null,
+  });
+  return { name: base + ".html", mime: "text/html", text: html, scope: sc, format: fmt, label };
+}
+async function runExport(scope, format){
+  const built = await buildExport(scope, format);
+  if (built.error){ try { toast(built.error); } catch(_){} return false; }
+  if (built.text.length > EXPORT_BYTES_GUARD){
+    try { toast("That export is over 50 MB, so images stay as internal references."); } catch(_){}
+  }
+  const ok = downloadText(built.text, built.name, built.mime);
+  if (ok){
+    const wc = exportWordCount(scope);
+    try { toast("Exported " + built.label + " as " + built.name + " (" + wc.words.toLocaleString() + " words)"); } catch(_){}
+  } else { try { toast("The browser blocked that download."); } catch(_){} }
+  return ok;
+}
+/* the three shortcuts that existed before the dialog keep working */
+function exportVault(){ return downloadText(JSON.stringify(vaultJsonPayload(), null, 2), "gnote-vault.json", "application/json"); }
+function exportNoteMd(){
+  if (!curNote) return false;
+  return downloadText(expandForExport(curNote.content), safeFileName(curNote.title, "note") + ".md", "text/markdown");
+}
+function exportNoteJson(){
+  if (!curNote) return false;
+  return downloadText(JSON.stringify(noteJsonPayload("note"), null, 2),
+                      safeFileName(curNote.title, "note") + ".json", "application/json");
+}
+function paintExportPop(){
+  const hint = $("#ex-hint"), nm = $("#ex-scope-name");
+  const secBtn = document.querySelector('#ex-scope [data-ex-scope="section"]');
+  if (nm) nm.textContent = READ_SECTIONS.length > 1
+    ? (currentSection() ? currentSection().text.slice(0, 34) : "This section")
+    : "No sections yet";
+  if (secBtn) secBtn.disabled = READ_SECTIONS.length < 2;
+  if (EXPORT_SCOPE === "section" && READ_SECTIONS.length < 2) EXPORT_SCOPE = "note";
+  document.querySelectorAll("#ex-scope [data-ex-scope]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.exScope === EXPORT_SCOPE ? "true" : "false"));
+  document.querySelectorAll("#ex-format [data-ex-format]").forEach(b =>
+    b.setAttribute("aria-checked", b.dataset.exFormat === EXPORT_FORMAT ? "true" : "false"));
+  if (!hint) return;
+  const wc = exportWordCount(EXPORT_SCOPE);
+  const ext = EXPORT_FORMAT === "md" ? ".md" : EXPORT_FORMAT === "json" ? ".json" : ".html";
+  const nNotes = storeAllNotes().length, nFolders = homeState().folders.length;
+  const what = EXPORT_SCOPE === "vault"
+    ? nNotes + (nNotes === 1 ? " note" : " notes") + " and " +
+      nFolders + (nFolders === 1 ? " folder" : " folders")
+    : exportLabel(EXPORT_SCOPE);
+  hint.textContent = what + " - " + wc.words.toLocaleString() + " words, about " +
+    Math.max(1, Math.round(wc.chars / 1024)) + " KB - written as " +
+    safeFileName(EXPORT_SCOPE === "vault" ? "gnote-vault" : what, "export") + ext;
+}
+function wireExportPop(){
+  const scope = $("#ex-scope"), fmt = $("#ex-format"), go = $("#ex-go");
+  if (scope && !scope.dataset.popWired){
+    scope.dataset.popWired = "1";
+    scope.addEventListener("click", ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest("[data-ex-scope]") : null;
+      if (!b || b.disabled) return;
+      EXPORT_SCOPE = b.dataset.exScope; paintExportPop();
+    });
+  }
+  if (fmt && !fmt.dataset.popWired){
+    fmt.dataset.popWired = "1";
+    fmt.addEventListener("click", ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest("[data-ex-format]") : null;
+      if (!b) return;
+      EXPORT_FORMAT = b.dataset.exFormat; paintExportPop();
+    });
+  }
+  if (go && !go.dataset.popWired){
+    go.dataset.popWired = "1";
+    go.addEventListener("click", async () => {
+      const sc = EXPORT_SCOPE, fm = EXPORT_FORMAT;
+      try { popClose("export-pop"); } catch(_){}
+      await runExport(sc, fm);
+    });
+  }
+}
+
+/* ===================================================================
+ * Import: .md, .json and .html all come back as working notes
+ * ---------------------------------------------------------------------
+ * Nothing is written until the whole file has been planned: it is parsed,
+ * checked against the limits, and its ids are remapped, so a bad or hostile file
+ * cannot half-land in the library. Uni.note's own vault (notes made of stored
+ * sections) folds back into the single markdown string this app keeps.
+ * =================================================================== */
+function uidFor(prefix){
+  return String(prefix) + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+function sectionsToMarkdown(note){
+  const secs = Array.isArray(note && note.sections)
+    ? note.sections.filter(x => x && typeof x === "object") : [];
+  if (!secs.length) return String(note && note.content != null ? note.content
+                                : (note && note.markdown != null ? note.markdown : ""));
+  return secs.map(sec => {
+    const title = String(sec.title || "").trim();
+    const body = String(sec.content == null ? "" : sec.content).replace(/^\s+|\s+$/g, "");
+    return (title ? "## " + title + "\n\n" : "") + body;
+  }).join("\n\n").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+}
+/* A web page we did not export ourselves: keep the structure that carries
+   meaning and drop the rest. The result is ordinary editable markdown. */
+function htmlInlineMarkdown(node){
+  const out = [];
+  Array.from(node.childNodes).forEach(kid => {
+    if (kid.nodeType === 3){ out.push(kid.nodeValue.replace(/\s+/g, " ")); return; }
+    if (kid.nodeType !== 1) return;
+    const tag = kid.tagName.toLowerCase();
+    if (tag === "br"){ out.push("  \n"); return; }
+    if (tag === "script" || tag === "style" || tag === "noscript") return;
+    const inner = htmlInlineMarkdown(kid);
+    if (tag === "strong" || tag === "b") out.push(inner.trim() ? "**" + inner.trim() + "**" : inner);
+    else if (tag === "em" || tag === "i") out.push(inner.trim() ? "*" + inner.trim() + "*" : inner);
+    else if (tag === "code") out.push("`" + inner.replace(/\s+/g, " ").trim() + "`");
+    else if (tag === "del" || tag === "s") out.push("~~" + inner.trim() + "~~");
+    else if (tag === "u") out.push("<u>" + inner + "</u>");
+    else if (tag === "a"){
+      const href = kid.getAttribute("href") || "";
+      out.push(href && !href.startsWith("#") ? "[" + (inner.trim() || href) + "](" + href + ")" : inner);
+    } else if (tag === "img"){
+      const src = kid.getAttribute("src") || "";
+      if (src) out.push("![" + (kid.getAttribute("alt") || "") + "](" + src + ")");
+    } else if (tag === "iframe"){
+      const src = kid.getAttribute("src") || "";
+      const id = /\/embed\/([\w-]{11})/.exec(src);
+      const st = /[?&]start=(\d+)/.exec(src);
+      /* a player becomes the link form this app writes, start time included */
+      if (id) out.push("[youtube](https://www.youtube.com/watch?v=" + id[1] +
+                       (st ? "?t=" + st[1] + "s" : "") + ")");
+      else if (src) out.push("[" + src + "](" + src + ")");
+    } else out.push(inner);
+  });
+  return out.join("");
+}
+function htmlToMarkdown(root){
+  if (!root) return "";
+  const blocks = [];
+  const walk = node => {
+    Array.from(node.children).forEach(el => {
+      const tag = el.tagName.toLowerCase();
+      if (/^h[1-6]$/.test(tag)){
+        blocks.push("#".repeat(Number(tag.slice(1))) + " " + htmlInlineMarkdown(el).trim());
+      } else if (tag === "p"){
+        const text = htmlInlineMarkdown(el).trim();
+        if (text) blocks.push(text);
+      } else if (tag === "ul" || tag === "ol"){
+        Array.from(el.children).forEach((li, i) => {
+          if (li.tagName.toLowerCase() !== "li") return;
+          blocks.push((tag === "ol" ? (i + 1) + ". " : "- ") + htmlInlineMarkdown(li).trim());
+        });
+      } else if (tag === "pre"){
+        blocks.push("```\n" + el.textContent.replace(/\n+$/, "") + "\n```");
+      } else if (tag === "blockquote"){
+        blocks.push(htmlToMarkdown(el).split("\n").map(l => "> " + l).join("\n"));
+      } else if (tag === "hr"){ blocks.push("---");
+      } else if (tag === "table"){
+        const rows = Array.from(el.querySelectorAll("tr"));
+        rows.forEach((tr, r) => {
+          const cells = Array.from(tr.querySelectorAll("th,td")).map(c => htmlInlineMarkdown(c).trim());
+          blocks.push("| " + cells.join(" | ") + " |");
+          if (r === 0) blocks.push("|" + cells.map(() => " --- |").join(""));
+        });
+      } else if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template"){
+        return;                                  // a foreign page's code is not content
+      } else if (tag === "iframe"){
+        /* a player on someone else's page becomes the link form this app writes,
+           so it plays again once it is back here */
+        const src = el.getAttribute("src") || "";
+        const id = /\/embed\/([\w-]{11})/.exec(src);
+        const st = /[?&](?:t|start)=(\d+)/.exec(src);
+        if (id) blocks.push("[youtube](https://www.youtube.com/watch?v=" + id[1] + (st ? "?t=" + st[1] + "s" : "") + ")");
+        else if (src) blocks.push("[" + src + "](" + src + ")");
+      } else if (tag === "img"){
+        const src = el.getAttribute("src") || "";
+        if (src) blocks.push("![" + (el.getAttribute("alt") || "") + "](" + src + ")");
+      } else if (tag === "figure" || tag === "div" || tag === "section" || tag === "article" || tag === "main"){
+        const own = Array.from(el.children);
+        if (own.length) walk(el);
+        else { const t = htmlInlineMarkdown(el).trim(); if (t) blocks.push(t); }
+      } else {
+        const t = htmlInlineMarkdown(el).trim();
+        if (t) blocks.push(t);
+      }
+    });
+  };
+  walk(root);
+  return blocks.join("\n\n").replace(/\n{3,}/g, "\n\n");
+}
+function importTitleFrom(text, fallback){
+  const h = /^\s{0,3}#\s+(.+)$/m.exec(String(text || ""));
+  const t = (h ? h[1] : "").replace(/\s+#*\s*$/, "").trim();
+  return (t || String(fallback || "")).slice(0, 120) || "Imported note";
+}
+function planImport(text, fileName){
+  const plan = { ok: false, kind: "", notes: [], folders: [], errors: [], warnings: [] };
+  const raw = String(text == null ? "" : text);
+  const stem = String(fileName || "").replace(/\.[^.]+$/, "").trim() || "Imported note";
+  const ext = ((/\.([a-z0-9]+)$/i.exec(String(fileName || "")) || [, ""])[1] || "").toLowerCase();
+  if (!raw.trim()){ plan.errors.push("That file is empty."); return plan; }
+  if (raw.length > IMPORT_LIMITS.bytes){
+    plan.errors.push("That file is bigger than 50 MB."); return plan;
+  }
+
+  /* ---- a web page ---- */
+  if (ext === "html" || ext === "htm" || /^\s*<!doctype html/i.test(raw) || /^\s*<html[\s>]/i.test(raw)){
+    let doc = null;
+    try { doc = new DOMParser().parseFromString(raw, "text/html"); } catch(e){ doc = null; }
+    if (!doc){ plan.errors.push("That HTML could not be read."); return plan; }
+    const block = doc.getElementById("gnote-source");
+    if (block){
+      let payload = null;
+      try { payload = JSON.parse(String(block.textContent || "").replace(/\\u003c/g, "<")); } catch(e){ payload = null; }
+      if (payload) return planFromPayload(payload, plan, stem);
+      plan.warnings.push("Its embedded source could not be read, so the page was converted instead.");
+    }
+    plan.kind = "html";
+    const t = doc.querySelector("title");
+    const main = doc.querySelector(".doc-body") || doc.body;
+    const content = htmlToMarkdown(main);
+    if (!content.trim()){ plan.errors.push("That page has no text in it."); return plan; }
+    plan.notes.push({ title: importTitleFrom(content, (t && t.textContent || stem).trim() || stem), content });
+    plan.ok = true;
+    return plan;
+  }
+
+  /* ---- JSON ---- */
+  if (ext === "json" || /^\s*[[{]/.test(raw)){
+    let payload = null;
+    try { payload = JSON.parse(raw); } catch(e){
+      if (ext === "json"){ plan.errors.push("That is not valid JSON."); return plan; }
+      payload = null;   // a markdown file is allowed to start with a brace
+    }
+    if (payload != null) return planFromPayload(payload, plan, stem);
+  }
+
+  /* ---- markdown or plain text ---- */
+  plan.kind = "markdown";
+  if (/^\s*<!--\s*gnote-vault\s+1\s*-->/.test(raw)){
+    plan.kind = "vault";
+    const body = raw.replace(/^\s*<!--\s*gnote-vault\s+1\s*-->\s*/, "");
+    body.split(/\n\s*---\s*\n/).forEach(part => {
+      const text = part.replace(/^\s+|\s+$/g, "");
+      if (!text) return;
+      const h = /^\s{0,3}#\s+(.+)$/m.exec(text);
+      const title = h ? h[1].replace(/\s+#*\s*$/, "").trim() : stem;
+      const content = h ? (text.slice(0, h.index) + text.slice(h.index + h[0].length)).replace(/^\s+/, "") : text;
+      plan.notes.push({ title: (title || stem).slice(0, 120), content: content.replace(/\s+$/, "") });
+    });
+    if (!plan.notes.length) plan.errors.push("That vault file has no notes in it.");
+    plan.ok = plan.notes.length > 0;
+    return plan;
+  }
+  plan.notes.push({ title: importTitleFrom(raw, stem), content: raw.replace(/\s+$/, "") });
+  plan.ok = true;
+  return plan;
+}
+function planFromPayload(payload, plan, stem){
+  const p = payload && typeof payload === "object" ? payload : null;
+  if (!p){ plan.errors.push("That file does not contain a note."); return plan; }
+  const list = Array.isArray(p) ? p
+    : Array.isArray(p.notes) ? p.notes
+    : (p.note && typeof p.note === "object") ? [p.note]
+    : (p.title != null || p.content != null || p.sections != null || p.markdown != null) ? [p]
+    : null;
+  if (!list){ plan.errors.push("No notes were found in that file."); return plan; }
+  if (!list.length){ plan.errors.push("That file has no notes in it."); return plan; }
+  if (list.length > IMPORT_LIMITS.notes){
+    plan.errors.push("That file has more than " + IMPORT_LIMITS.notes + " notes."); return plan;
+  }
+  const rawFolders = Array.isArray(p.folders) ? p.folders.filter(f => f && typeof f === "object") : [];
+  if (rawFolders.length > IMPORT_LIMITS.folders){
+    plan.errors.push("That file has more than " + IMPORT_LIMITS.folders + " folders."); return plan;
+  }
+  plan.kind = (rawFolders.length || list.length > 1) ? "vault" : "note";
+
+  /* folders first: new ids, and a depth/cycle guard so a folder can never end
+     up inside itself */
+  const bySource = Object.create(null);
+  rawFolders.forEach(f => {
+    const sid = f.id != null ? String(f.id) : "";
+    if (!sid || bySource[sid]){ if (sid) plan.warnings.push("A duplicate folder id was skipped."); return; }
+    bySource[sid] = { id: uidFor("fld"), name: String(f.name || "Folder").trim().slice(0, 80) || "Folder",
+                      parentId: null, sourceId: sid,
+                      sourceParent: f.parentId == null ? null : String(f.parentId) };
+  });
+  Object.keys(bySource).forEach(sid => {
+    const f = bySource[sid];
+    if (f.sourceParent == null || !bySource[f.sourceParent]){ return; }
+    /* walk up: a cycle or a chain deeper than the limit is cut at the root */
+    let cur = f.sourceParent, depth = 1, seen = Object.create(null);
+    seen[sid] = true;
+    while (cur != null && bySource[cur]){
+      if (seen[cur] || depth > IMPORT_LIMITS.depth){
+        f.sourceParent = null;
+        plan.warnings.push("A folder loop was cut, so some folders landed at the top level.");
+        return;
+      }
+      seen[cur] = true;
+      cur = bySource[cur].sourceParent;
+      depth++;
+    }
+    f.parentId = f.sourceParent != null && bySource[f.sourceParent] ? bySource[f.sourceParent].id : null;
+  });
+  plan.folders = Object.keys(bySource).map(k => bySource[k]);
+
+  list.forEach(n => {
+    if (!n || typeof n !== "object") return;
+    let content = "";
+    if (typeof n.markdown === "string") content = n.markdown;
+    else if (Array.isArray(n.sections)) content = sectionsToMarkdown(n);
+    else content = String(n.content == null ? "" : n.content);
+    if (typeof content !== "string") content = "";
+    const title = String(n.title || "").trim().slice(0, 120) || importTitleFrom(content, stem);
+    const srcFolder = n.folderId != null ? String(n.folderId) : null;
+    const folder = srcFolder && bySource[srcFolder] ? bySource[srcFolder].id : null;
+    plan.notes.push({ id: uidFor("note"), title, content: content.replace(/\s+$/, ""),
+                      folderId: folder, isImported: true });
+  });
+  if (!plan.notes.length) plan.errors.push("No notes were found in that file.");
+  plan.ok = plan.notes.length > 0;
+  return plan;
+}
+/* Commit a plan. Notes are added to the library, folders to Home, and the first
+   note opens in the editor so the reader sees what arrived. */
+async function applyImport(plan){
+  if (!plan || !plan.ok || !plan.notes.length) return false;
+  if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
+  /* stored images: an imported data URL becomes a stored tag, exactly as a paste
+     does, so the file stays inside the storage budget */
+  for (const n of plan.notes){
+    try { n.content = await extractInlineImages(String(n.content || "")); } catch(_){}
+  }
+  const st = homeState();
+  const addedFolders = (plan.folders || []).map(f => ({ id: f.id, name: f.name, parentId: f.parentId || null,
+    order: (st.folders.length ? Math.max.apply(null, st.folders.map(x => x.order || 0)) + 1 : 0) }));
+  if (addedFolders.length) saveHome({ folders: st.folders.concat(addedFolders) });
+  const now = Date.now();
+  const made = plan.notes.map((n, i) => ({
+    id: n.id, title: n.title, content: n.content,
+    created: now + i, updated: now + i, isImported: true,
+  }));
+  NOTES_STORE.notes = NOTES_STORE.notes.concat(made);
+  const folderOf = Object.assign({}, homeState().folderOf);
+  plan.notes.forEach(n => { if (n.folderId) folderOf[n.id] = n.folderId; });
+  saveHome({ folderOf });
+  saveNotesStore();
+  const first = made[0];
+  if (first){
+    try { switchToNote(first.id); } catch(_){}
+  }
+  try { uniCall("schedulePush"); } catch(_){}
+  try { if (homeIsOpen()) renderHome(); } catch(_){}
+  try {
+    const bits = [];
+    bits.push(made.length + (made.length === 1 ? " note" : " notes"));
+    if (addedFolders.length) bits.push(addedFolders.length + (addedFolders.length === 1 ? " folder" : " folders"));
+    let msg = "Imported " + bits.join(" and ") + ".";
+    if (plan.warnings && plan.warnings.length) msg += " " + plan.warnings[0];
+    toast(msg);
+  } catch(_){}
+  return true;
+}
+async function handleImportFile(file){
+  if (!file) return false;
+  let text = "";
+  try { text = await file.text(); } catch(e){
+    try { toast("Could not read that file."); } catch(_){}
+    return false;
+  }
+  const plan = planImport(text, file.name || "");
+  if (!plan.ok){
+    try { toast(plan.errors[0] || "That file could not be imported."); } catch(_){}
+    return false;
+  }
+  /* one plain markdown file keeps the old behaviour: it lands in the editor,
+     because that is what "open this file" has always meant here */
+  if (plan.kind === "markdown" && plan.notes.length === 1){
+    const body = plan.notes[0].content;
+    const replaced = !(editor.value || "").trim() || await askConfirm(
+      "Replace what is in the editor with this file? Choose Cancel to insert it at the cursor instead.",
+      { title: "Replace the editor?", okLabel: "Replace" });
+    if (replaced){
+      const stored = await extractInlineImages(body).catch(() => body);
+      applyContentEdit(() => { editor.value = stored; });
+      saveContent(); queueRender();
+      if (curNote && curNote.title === "Untitled note"){
+        const t = plan.notes[0].title;
+        if (t){ curNote.title = t.slice(0, 120); const el = $("#note-title"); if (el) el.value = curNote.title; saveNotesStore(); }
+      }
+      try { toast("Loaded " + (file.name || "file")); } catch(_){}
+      return true;
+    }
+    insertAtCursor("\n\n" + body);
+    return true;
+  }
+  return applyImport(plan);
+}
 function toggleFullscreen(){
   try {
     const d = document;
@@ -1699,15 +2065,16 @@ function wireReadExtras(){
   [["re-undo", () => reUndo()], ["re-redo", () => reRedo()],
    ["re-s", () => saveReadPrefs({ editSize:"s" })], ["re-m", () => saveReadPrefs({ editSize:"m" })], ["re-l", () => saveReadPrefs({ editSize:"l" })],
    ["re-left", () => saveReadPrefs({ align:"left" })], ["re-center", () => saveReadPrefs({ align:"center" })], ["re-right", () => saveReadPrefs({ align:"right" })],
+   ["re-bold", () => reWrap("**", "**")],
+   ["re-italic", () => reWrap("*", "*")],
    ["re-underline", () => reWrap("<u>", "</u>")],
    /* highlight, formula, photo and video now live in the Insert and Colour
       pop-ups — see wirePopControls(), bound once at start-up */
    ["re-raw", () => setRawMode($("#re-input") ? $("#re-input").hidden : true)],
    ["re-save", () => readEditSave()],
    ["pf-fullscreen", () => toggleFullscreen()],
-   ["pf-vault", () => exportVault()],
-   ["pf-md", () => exportNoteMd()],
-   ["pf-json", () => exportNoteJson()],
+   ["pf-export", () => { try { wireExportPop(); paintExportPop(); popOpen("export-pop"); } catch(_){} }],
+   ["pf-import", () => { const f = $("#file-md"); if (f) { try { f.click(); } catch(_){} } }],
    ["pf-desk", () => { closeRead(); showEditor(); }]
   ].forEach(([id, fn]) => {
     const el = $("#" + id);
@@ -1720,6 +2087,7 @@ function wireReadExtras(){
     ta.dataset.wired = "1";
     ta.addEventListener("input", () => {
       RE_DIRTY = true;
+      try { paintEditStats(); } catch(_){}
       clearTimeout(RE_TYPE_TIMER);
       RE_TYPE_TIMER = setTimeout(() => reSnapshot(), 700);
     });

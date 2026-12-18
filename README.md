@@ -34,18 +34,29 @@ inside this app's zero-build, Supabase-backed architecture — no React, no seco
   (press `/` to jump into it), **Recent notes** rows and **Folders** rows. No stored preference can pin the
   boot screen anywhere else; only an explicit `#editor` (or `#desk`) hash opens the studio directly.
   Each note row's **⋯** menu offers **Open** (the reading view), **Full edit** (the design studio), rename
-  and delete; folders can be created, renamed, filtered and deleted.
+  and delete. **Folders nest**: a folder can live inside another (to fifty levels), the tree expands and
+  collapses per branch and remembers which branches were open, and clicking a folder filters the notes to
+  it and everything under it. A **breadcrumb trail** above the list shows where you are, and every crumb is
+  a way back out. Folders can be created, renamed, moved and deleted — *Move* offers every legal
+  destination and refuses to put a folder inside itself or inside one of its own sub-folders, and deleting
+  a folder lifts its sub-folders up to where it was and un-files its notes rather than deleting them.
 - **A Read button, immediately left of Share.** It opens the note as a distraction-free page with its own
   **Preferences**: three themes (Light, Dark, and Full Dark for OLED screens), five reading faces
   (Google Sans, Source Serif, Lora, Lexend, JetBrains Mono — all bundled, so they work offline) shown as
   Uni.note-style cards with the *quick brown fox* sample and a one-line description, plus Font size /
   Weight / Measure / **Zoom level** sliders, a **storage meter** for this device, **Toggle fullscreen**,
-  **Vault export (.json)**, **This note (.md)** and **This note (.json)**. Serif faces get looser leading,
-  exactly as Uni.note does. Preferences are remembered on the device and apply to every note.
+  **Export this note or one section** and **Import a .md, .json or .html file**. Serif faces get looser
+  leading, exactly as Uni.note does. Preferences are remembered on the device and apply to every note.
+- **Sections and an outline.** A note is split by its own headings, never by a stored list: `#` makes a
+  section when the note has any H1, otherwise `##` does, and the text before the first heading is a section
+  of its own. The reading top bar names the section you are in and lists them all in an **Outline** drawer;
+  picking one scrolls there and flashes the heading, and scrolling updates the drawer in turn.
+  **Alt+↑ / Alt+↓** in the editor walks section by section.
 - **Editing without leaving Read.** *Edit* in the reading top bar (or **⋯ → Open** then *Edit*) swaps the
-  page for Uni.note's writing surface: undo / redo, **S M L** type sizes, left / centre / right alignment,
-  underline, highlight, a `π` formula wrapper, and a **Raw Markdown ⇄ preview** toggle and **Save**.
-  Eight toolbar controls stay on one row; three of them open Uni.note's **pop-up editors** — *Insert*
+  page for Uni.note's writing surface, in five labelled groups: **undo and redo**, **insert and place
+  media**, **format the selected words** (bold, italic, underline, highlight), **where you are in the
+  note** (the section name, the word count and the reading time) and **view and save** (**Raw Markdown ⇄
+  preview**, **Save**). Three controls open Uni.note's **pop-up editors** — *Insert*
   (photo, video, formula), *Format* and *Colour* — and a video or photo is finished in its own pop-up
   (URL field with live validation, size chips, alignment chips) or with the **gear on the media itself**. Images go through the desk's own storage pipeline (downscaled, stored,
   replaced by a short `gnote-img:` tag), and Save writes through the desk's textarea and `saveNotesStore()`,
@@ -75,9 +86,10 @@ One deliberate difference remains, to protect what already worked:
 
 Everything is covered by `tools/tests/test_unimerge_jsdom.mjs` (**53 checks**),
 `tools/tests/test_uniparity_jsdom.mjs` (**32 checks** for the inline editor, the preference-panel features
-and the landing rule) and `tools/tests/test_uninative_jsdom.mjs` (**52 checks** for the Uni.note-native
-design system, the media layer, the pop-ups, Recently deleted, the storage retry lanes and the state
-sync), which run next to the other suites — all six must end `CLEAN` before a deploy.
+and the landing rule) and `tools/tests/test_uninative_jsdom.mjs` (**93 checks** for the Uni.note-native
+design system, the media layer, the pop-ups, sections and outline, export and import, the folder tree,
+Recently deleted, the storage retry lanes and the state sync), which run next to the other suites —
+**323 checks across six suites**, all of which must end `CLEAN` before a deploy.
 
 ## Cloud sync (optional) — **Cloud** button, top bar
 
@@ -98,7 +110,7 @@ Free-tier limits worth knowing: **1 GB** of image storage, 5 GB/month of egress,
 
 | Content | Syntax |
 |---|---|
-| Title / sections | `#`, `##` (ruled GPAI section), `###` sub-section |
+| Title / sections | `#`, `##` (ruled GPAI section), `###` sub-section — the same headings split the reading view into sections |
 | Inline math | `$F=ma$`, `\(F=ma\)` |
 | Display math | `$$E_k=\tfrac12mv^2$$`, `\[…\]`, `\begin{aligned}…\end{aligned}`, `cases`, `pmatrix`… (KaTeX) |
 | Tables | GitHub-flavoured Markdown tables (math allowed in cells; captions and `<tfoot>` survive splitting) |
@@ -191,7 +203,7 @@ The deployed files are generated from the single canonical `index.html` by **`to
 
 1. Edit the canonical `index.html` (and/or `vendor/`).
 2. Run the no-browser suites — they are the regression gate:
-   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (53 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (24 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (52 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
+   `cd tools/tests && npm install` once, then `node test_features_jsdom.mjs` (56 checks), `node test_cloud_local.mjs` (63 checks), `node test_unimerge_jsdom.mjs` (53 checks), `node test_polish_jsdom.mjs` (26 checks), `node test_uniparity_jsdom.mjs` (32 checks) and `node test_uninative_jsdom.mjs` (93 checks). All six must end `CLEAN` — each prints its own count, so these numbers cannot drift silently.
 3. Run `python3 tools/build_online.py` to regenerate `deploy/` and confirm it prints `app.js reassembled == original: True`.
 4. Commit and push the branch. Automatic deploy-on-push is **disabled** on this project, so then trigger the production deployment — in the Vercel dashboard open *g-note-cloud → Deployments → ⋯ → Redeploy*, or `vercel deploy --prod` from the repo root, or ask an agent with the Vercel connector to create a deployment from this branch with `target: production`.
 5. Reload https://g-note-cloud.vercel.app and sanity-check: the sample renders (1 page, no ⚠ badge), and the footer pill reads *Cloud: Sign in to sync across devices.* — that line only appears when `vendor/supabase.min.js` loaded, so it doubles as a deploy check.
@@ -226,32 +238,35 @@ Two origin-related notes:
 - `tools/build_online.py` — turns `index.html` into `deploy/` and prints a SHA-1 manifest.
 - `tools/tests/` — Playwright suites: `test_final_audit_a.py` (multi-page, multi-image, feature-collision, hostile-content), `test_final_audit_b.py` (preference matrix, import/export edges, per-note isolation, responsive 320→1500px, storage-blocked boot), plus the persistence/undo/notes/dark/images, flow-modes/UI, new-features, and deploy-build regressions. Serve the folder over `python3 -m http.server 8000` (deploy on `:8010`) and run them from `tools/tests/`.
   Six suites need no browser and no Playwright — run them with plain `node` after `cd tools/tests && npm install` (they load the real `index.html` under jsdom):
-  - `test_features_jsdom.mjs` — **53 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify (a hostile raw `<iframe>` or `onerror` is still stripped), the multi-tab merge rules, settings, flush, and the five faces of a pasted **YouTube URL**: a bare link plays in Read, a labelled link stays a link, the printed sheet shows only print cards, the directive reaches the right block, and the card names the video.
+  - `test_features_jsdom.mjs` — **56 checks** that the original app still works: note CRUD, undo/redo capped at 3, image tags, KaTeX math, GFM tables, code fences, DOMPurify (a hostile raw `<iframe>` or `onerror` is still stripped), the multi-tab merge rules, settings, flush, and the five faces of a pasted **YouTube URL**: a bare link plays in Read, a labelled link stays a link, the printed sheet shows only print cards, the directive reaches the right block, and the card names the video.
   - `test_unimerge_jsdom.mjs` — **53 checks** on the Uni.note merge: Read sits left of Share, the reading
     preferences (themes, five faces, size/weight/measure) apply and persist, legacy theme and font ids map,
     every `@@align:size@@` combination lands on the right element with the right width and no marker survives,
     **no iframe ever reaches the printed sheet**, Home renders/searches/opens/deletes, folders create, rename,
     filter and delete without losing notes, and folder state is account-scoped.
-  - `test_polish_jsdom.mjs` — **24 checks** on the final polish: the 0–30 mm margin range and its clamping,
+  - `test_polish_jsdom.mjs` — **26 checks** on the final polish: the 0–30 mm margin range and its clamping,
     `hexColor` across all four hex spellings, paper and text colour as independent settings that reach
     `--sheet-bg` / `--sheet-ink`, hex fields that refuse and flag a half-typed code without committing it
-    or losing it to a re-sync, and the declutter (no placeholders, no hint copy, every control still has an
-    accessible name).
+    or losing it to a re-sync, the declutter (no placeholders, no hint copy, every control still has an
+    accessible name), and the inspector's sticky head being opaque with its group labels measured
+    underneath it.
   - `test_uniparity_jsdom.mjs` — **32 checks** on Uni.note parity inside Read: the URL always lands on Home
     and no stored view preference survives, the inline editor opens with the note's text, Save commits to
     both the note and the desk, undo/redo walk the history, underline / highlight / `π` wrap the selection,
     S-M-L and the three alignments apply and persist, the YouTube pop-up rejects non-YouTube URLs, Raw Markdown
     toggles to a real rendered preview, zoom is clamped and applied, the storage meter moves with the data,
-    the vault export contains every note and folder, both per-note exports fire, and the cleaned-up copy
-    stays clean.
-  - `test_uninative_jsdom.mjs` — **52 checks** on the Uni.note-native rebuild: the palette token by token
+    the Export pop-up reaches every scope and format, the toolbar's five groups are all labelled with no
+    loose button on the bar, and the cleaned-up copy stays clean.
+  - `test_uninative_jsdom.mjs` — **93 checks** on the Uni.note-native rebuild: the palette token by token
     (and that no warm hex or per-component dark-theme fork is left anywhere in the file), the three themes
     propagating from one setting to the chrome, the desk, Read and `<meta name="theme-color">`, the clean
     default page and its five presets, a real player with its start time, print card, gear, resize and
     alignment written back into the markdown, the pop-up editors opening and closing (X, Escape, backdrop)
     without losing the reading view, Recently deleted (30 days, dedupe, restore with its folder, purge),
     the storage retry lane and its honest `NOT saved` pill, validated folder moves, the account `app_state`
-    merge rules, and a desk that still boots, saves and re-renders after all of it.
+    merge rules, sections derived from the note's own headings, the outline drawer and its scroll spy, a
+    full export/import round trip in Markdown, JSON and self-contained HTML, the nested folder tree with
+    its breadcrumbs and guarded move, and a desk that still boots, saves and re-renders after all of it.
   - `test_cloud_local.mjs` — **63 checks** on the cloud layer: per-account isolation, the signed-out no-op guarantees, image key namespacing, error mapping, Export-all/Restore-all, the conflict path, and one gate per bug found in the pre-deploy audit (see `CLOUD.md` §7).
 
   Every audit fix has a matching gate that was verified to **fail** when the fix is reverted, so none of them can silently regress.

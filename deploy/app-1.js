@@ -826,6 +826,15 @@ $$P = \frac{W}{t} \qquad \text{or} \qquad P = \frac{E}{t}$$
    reading preferences own it (see applyReadPrefs); this is only the copy the
    early boot code is allowed to read. */
 let APP_THEME = "dark";
+/* Which note the reading view is showing, and the source offset it should land on
+   after the next render. Declared here (not near renderRead) because boot() can
+   reach the reading view long before that region of the script is evaluated. */
+var READ_NAV = { note: null, keep: null };
+/* Folder-tree state, declared early: boot() reaches normalizeHome() and
+   renderHome() before the home region below is evaluated. */
+var FOLDER_MAX_DEPTH = 50;
+var HOME_OPEN = new Set();
+var HOME_TREE_KEY = "cs-studio:hometree:v1";
 const defaultSettings = {
   cols:1, paper:"a4", margin:20, columnGap:0,
   font:11, lineHeight:1.7, density:"1.7",
@@ -1060,7 +1069,34 @@ function applySettingsToControls(){
   markActivePreset();
 }
 
-function readControls(){
+/* ---------------- one repaint per drag tick, not one per event -----------
+   Dragging a slider used to rebuild the whole panel on every input event: read
+   every control back, rewrite every range fill and every output label, re-mark
+   the preset chips, restyle the theme button and store the settings — once per
+   pointer move, which on a long sheet is a style recalculation and a layout of
+   every page per tick. The sheet itself still follows the thumb immediately
+   (that is what applyCSSVars is for); the panel around it and the storage write
+   are coalesced to one per animation frame, and `change` — which fires when the
+   drag ends — does all three at once so nothing is ever left half-applied. */
+var _ctlSyncFrame = 0, _ctlPersistTimer = null;
+function applySettingsToControlsSoon(){
+  if (_ctlSyncFrame) return;
+  const step = (window.requestAnimationFrame || function(f){ return setTimeout(f, 16); });
+  _ctlSyncFrame = step(() => { _ctlSyncFrame = 0; try { applySettingsToControls(); } catch(_){} });
+}
+function persistSettingsSoon(){
+  if (_ctlPersistTimer) return;
+  _ctlPersistTimer = setTimeout(() => { _ctlPersistTimer = null; try { persistSettings(); } catch(_){} }, 260);
+}
+function flushPersistSettings(){
+  if (!_ctlPersistTimer) return;
+  clearTimeout(_ctlPersistTimer); _ctlPersistTimer = null;
+  try { persistSettings(); } catch(_){}
+}
+function readControls(opts){
+  /* sync === false is the dragging path: the settings are current straight away,
+     the panel repaint and the storage write land with the next frame. */
+  const sync = !(opts && opts.sync === false);
   S.cols = +segmentedValue("seg-cols", S.cols);
   S.paper = segmentedValue("seg-paper", S.paper);
   S.fontFamily = segmentedValue("seg-fontfamily", S.fontFamily);
@@ -1081,9 +1117,8 @@ function readControls(){
   S.footer = $("#opt-footer").value;
   S = normalizeSettings(S);
 
-  persistSettings();
-  applySettingsToControls();
-  applyCSSVars();
+  if (sync){ persistSettings(); applySettingsToControls(); applyCSSVars(); }
+  else { persistSettingsSoon(); applySettingsToControlsSoon(); applyCSSVars(); }
 }
 
 function persistSettings(){
@@ -1358,6 +1393,9 @@ function postProcess(root, srcMd){
     try { stampMediaLines(root, srcMd); } catch(_){}
   }
   applySentenceSpacing(root);
+  /* a reading surface learns which span of the source produced each block, so
+     moving between reading, editing and previewing lands on the same segment */
+  if (liveMedia && srcMd != null){ try { stampBlocks(root, srcMd); } catch(_){} }
 }
 
 /* ---------------- pagination: blocks → columns → pages ---------------- */
@@ -1593,3 +1631,369 @@ function paginate(contentRoot){
       const units = [...node.children].map(li => li.cloneNode(true));
       return units.length ? { shellProto: shell, units } : null;
     }
+    if (node.classList && node.classList.contains("table-wrap")){
+      const tbl = node.querySelector("table"); if (!tbl) return null;
+      // Include footer rows: dropping <tfoot> would silently lose content when a table splits.
+      const rows = [...tbl.querySelectorAll("tbody tr, tfoot tr")];
+      if (!rows.length) return null; // atomic path: never let an unsplittable table vanish
+      const caption = tbl.querySelector(":scope > caption");
+      return {
+        shellProto: makeTableShell(tbl),
+        units: rows.map(r => r.cloneNode(true)),
+        table:true,
+        decorateFirstShell: caption ? shell => {
+          const t = shell.querySelector("table");
+          if (t && !t.querySelector(":scope > caption")) t.insertBefore(caption.cloneNode(true), t.firstChild);
+        } : null
+      };
+    }
+    if (node.tagName === "P" || node.tagName === "BLOCKQUOTE" || node.tagName === "PRE" || node.tagName === "FIGURE"){
+      const shell = node.cloneNode(false);
+      // units = child nodes; text nodes expanded word-by-word; <pre> by lines.
+      // A single oversized token (long URL, minified code, huge hash) has no
+      // whitespace split point, so chunk it by characters — otherwise it is one
+      // unsplittable unit that overflows and gets clipped by overflow:hidden.
+      let units = [];
+      const CHUNK = 120;
+      const pushText = txt => {
+        if (!txt) return;
+        if (txt.length > CHUNK){
+          for (let i = 0; i < txt.length; i += CHUNK) units.push(document.createTextNode(txt.slice(i, i + CHUNK)));
+        } else units.push(document.createTextNode(txt));
+      };
+      if (node.tagName === "PRE"){
+        node.textContent.split("\n").forEach(line => pushText(line + "\n"));
+      } else {
+        [...node.childNodes].forEach(ch => {
+          if (ch.nodeType === 3) ch.textContent.split(/(?<=\s)/).forEach(pushText);
+          else units.push(ch.cloneNode(true));
+        });
+      }
+      if (units.length < 2) return null;
+      return { shellProto: shell, units };
+    }
+    return null;
+  }
+  function makeTableShell(tbl){
+    const shellTbl = tbl.cloneNode(false);
+    const cg = tbl.querySelector("colgroup"), th = tbl.querySelector("thead");
+    if (cg) shellTbl.appendChild(cg.cloneNode(true));
+    if (th) shellTbl.appendChild(th.cloneNode(true));
+    shellTbl.appendChild(document.createElement("tbody"));
+    const wrap = document.createElement("div"); wrap.className = "table-wrap"; wrap.appendChild(shellTbl);
+    // make cloneNode(false) on the wrapper produce a fresh full shell:
+    wrap.cloneNode = () => { const w = document.createElement("div"); w.className = "table-wrap"; w.appendChild(shellTbl.cloneNode(true)); return w; };
+    return wrap;
+  }
+}
+
+/* Last line of defence against clipped text. The packer works from the boxes it
+   can see; ink can still reach past a column's last box (tall fractions, very
+   tight line-height, a table's final row, sub/superscripts). Anything that ends
+   up below a column is handed to the next column here — silently losing content
+   is never acceptable, and a slightly short column is invisible. */
+function enforceColumnFit(){
+  const trueBottom = (col) => {
+    const cb = col.getBoundingClientRect();
+    let deepest = 0;
+    for (const el of col.querySelectorAll("*")){
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      if (el.closest("svg") || (el.classList && el.classList.contains("katex-mathml"))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height && r.bottom - cb.top > deepest) deepest = r.bottom - cb.top;
+    }
+    const w = document.createTreeWalker(col, NodeFilter.SHOW_TEXT);
+    let tn;
+    while ((tn = w.nextNode())){
+      if (!tn.textContent.trim()) continue;
+      const rg = document.createRange(); rg.selectNodeContents(tn);
+      for (const r of rg.getClientRects()) if (r.height && r.bottom - cb.top > deepest) deepest = r.bottom - cb.top;
+    }
+    return deepest;
+  };
+  const columnAt = (pi, ci) => {
+    const page = pagesEl.querySelectorAll(".page")[pi];
+    if (!page) return null;
+    const cols = [...page.querySelectorAll(".col")];
+    if (ci < cols.length - 1) return cols[ci + 1];
+    const nextPage = pagesEl.querySelectorAll(".page")[pi + 1];
+    if (nextPage) return nextPage.querySelector(".col");
+    const made = newPage(pagesEl, pagesEl.querySelectorAll(".page").length + 1);
+    return made[0];
+  };
+  const pages = () => [...pagesEl.querySelectorAll(".page")];
+  for (let pi = 0; pi < pages().length; pi++){
+    const cols = [...pagesEl.querySelectorAll(".page")[pi].querySelectorAll(".col")];
+    for (let ci = 0; ci < cols.length; ci++){
+      const col = pagesEl.querySelectorAll(".page")[pi].querySelectorAll(".col")[ci];
+      let guard = 0;
+      while (guard++ < 80){
+        const over = trueBottom(col) - col.clientHeight;
+        if (over <= 0.5 || !col.lastElementChild) break;
+        const last = col.lastElementChild;
+        const target = columnAt(pi, ci);
+        if (!target) break;
+        if (col.children.length > 1){ target.insertBefore(last, target.firstChild); continue; }
+        /* one over-tall block left: move its tail, keeping the head in place */
+        if (last.children.length > 1){
+          let moved = 0;
+          while (last.children.length > 1 && moved < 40){
+            target.insertBefore(last.lastElementChild, target.firstChild);
+            moved++;
+            if (trueBottom(col) - col.clientHeight <= 0.5) break;
+          }
+          if (last.children.length <= 1 && trueBottom(col) - col.clientHeight > 0.5){
+            target.insertBefore(last, target.firstChild);
+          }
+        }
+        break;
+      }
+    }
+  }
+  /* nothing should be left holding a page open on its own */
+  const all = pages();
+  if (all.length > 1){
+    all.forEach(pg => {
+      const cols = [...pg.querySelectorAll(".col")];
+      if (cols.every(c => !c.childNodes.length)) pg.remove();
+    });
+  }
+}
+
+/* shrink any display equation / table wider than its column */
+function fitWideMath(){
+  document.querySelectorAll(".col .math-display").forEach(d => {
+    d.style.fontSize = "";
+    let guard = 0;
+    while (d.scrollWidth > d.clientWidth + 1 && guard++ < 12){
+      const cur = parseFloat(getComputedStyle(d).fontSize);
+      d.style.fontSize = (cur * 0.92) + "px";
+    }
+  });
+  // Inline formulas need the same horizontal protection; otherwise one long
+  // fraction can be clipped by the fixed-width, overflow-hidden column.
+  document.querySelectorAll(".col .katex").forEach(k => {
+    if (k.closest(".math-display")) return;
+    k.style.fontSize = "";
+    const col = k.closest(".col");
+    if (!col) return;
+    let guard = 0;
+    while (k.getBoundingClientRect().width > col.clientWidth + 1 && guard++ < 16){
+      const cur = parseFloat(getComputedStyle(k).fontSize);
+      if (!Number.isFinite(cur) || cur <= 1) break;
+      k.style.fontSize = (cur * 0.92) + "px";
+    }
+  });
+  document.querySelectorAll(".col table").forEach(t => {
+    t.style.fontSize = "";
+    let guard = 0;
+    while (t.scrollWidth > t.clientWidth + 1 && guard++ < 8){
+      const cur = parseFloat(getComputedStyle(t).fontSize);
+      t.style.fontSize = (cur * 0.93) + "px";
+    }
+  });
+}
+
+/* ---------------- stats / errors ---------------- */
+function updateStats(){
+  const text = editor.value;
+  const words = (text.match(/\S+/g) || []).length;
+  const formulas = document.querySelectorAll("#pages .katex").length;
+  const pgs = document.querySelectorAll("#pages .page").length;
+  $("#stats").innerHTML = "<b>" + words.toLocaleString() + "</b> words · <b>" + formulas + "</b> formulas · <b>" + pgs + "</b> page" + (pgs===1?"":"s");
+  const pageInfoEl = $("#pageinfo");
+  if (pageInfoEl) pageInfoEl.textContent = pgs + " page" + (pgs===1?"":"s") + " · " + S.cols + (S.cols===1?" column":" columns") + " · " + (S.paper==="letter"?"US Letter":"A4");
+  const lines = text ? text.split("\n").length : 0;
+  const meta = $("#editor-meta");
+  if (meta) meta.textContent = lines.toLocaleString() + " line" + (lines===1?"":"s");
+  const badge = $("#errbadge");
+  if (renderErrors.length){ badge.style.display = "inline-block"; badge.textContent = "⚠ " + renderErrors.length + " rendering problem" + (renderErrors.length===1?"":"s"); }
+  else badge.style.display = "none";
+  applyZoomScale();     // the wrapper must know the new sheet height
+  syncHeaderHeight();
+}
+$("#errbadge").addEventListener("click", () => {
+  $("#errlist").innerHTML = renderErrors.map(e => "<li>" + escapeHtml(e) + "</li>").join("");
+  $("#errors").showModal();
+});
+$("#btn-close-errors").addEventListener("click", () => $("#errors").close());
+
+/* ---------------- render driver ---------------- */
+let debounce = null;
+/* Wait for images to decode BEFORE paginating — otherwise a not-yet-loaded
+   image measures as 0px tall, gets placed at a column bottom, and is then
+   clipped when its real height arrives. (Classic paste-to-print bug.) */
+async function imagesReady(root, errors, isCurrent){
+  const imgs = [...root.querySelectorAll("img")];
+  const stillCurrent = () => !isCurrent || isCurrent();
+  await Promise.all(imgs.map(async img => {
+    if (img.complete && img.naturalWidth) return;
+    const ev = new Promise(r => { img.addEventListener("load", r, {once:true}); img.addEventListener("error", r, {once:true}); });
+    const dec = (img.decode ? img.decode().catch(() => {}) : Promise.resolve());
+    const finished = await Promise.race([
+      Promise.all([ev, dec]).then(() => true),
+      new Promise(r => setTimeout(() => r(false), 2500))
+    ]);
+    if (!stillCurrent()) return;
+    if (!finished){
+      // We paginate provisionally now; refresh exactly once when this slow
+      // image actually arrives (normal-speed images never take this path).
+      if (img.complete && img.naturalWidth) queueRepaginate();
+      else if (!img.complete) img.addEventListener("load", () => { if (stillCurrent()) queueRepaginate(); }, { once:true });
+    }
+    if (!img.naturalWidth){
+      const src = (img.getAttribute("src") || "").slice(0, 90);
+      errors.push((finished || img.complete)
+        ? "Image failed to load (check the URL or re-paste it): " + src
+        : "Image is still loading; the preview will refresh when it arrives: " + src);
+    }
+  }));
+}
+let renderSequence = 0;
+async function renderNow(){
+  const mySequence = ++renderSequence;
+  await ensureSheetFontReady();   // measure with the chosen face, not its fallback
+  await IMG_READY;   // embedded-image tags resolve against the loaded browser store
+  await imgEnsure(imgIdsIn(editor.value));   // page back in only what this note uses
+  if (mySequence !== renderSequence) return false;
+  const myErrors = [];
+  const root = renderMarkdown(editor.value || "", myErrors);
+  await imagesReady(root, myErrors, () => mySequence === renderSequence);
+  if (mySequence !== renderSequence) return false; // a newer edit superseded this render
+  renderErrors = myErrors;
+  paginate(root);
+  if (anchorPending){
+    restorePreviewAnchor();
+    /* the browser may lay out once more after zoom is restored */
+    requestAnimationFrame(() => { if (!anchorPending) return; });
+  }
+  return true;
+}
+/* ---------------- keep your place across a re-pagination ----------------
+   Opening or closing a side panel changes the column width, so the sheet
+   re-paginates and every heading moves. Without this the reader was thrown back
+   to the top of the sheet by a button that is only supposed to change the
+   chrome. The heading under the top edge is remembered together with its offset,
+   and put back once the new pagination is in place. */
+let anchorPending = null;
+function currentScroller(){
+  const pv = $("#preview-pane");
+  if (!pv) return null;
+  const cs = getComputedStyle(pv);
+  const own = (cs.overflowY === "auto" || cs.overflowY === "scroll" || cs.overflowY === "overlay") &&
+              pv.scrollHeight > pv.clientHeight + 4;
+  return own ? pv : (document.scrollingElement || document.documentElement);
+}
+function scrollPosOf(sc){ return sc === $("#preview-pane") ? sc.scrollTop : Math.max(0, window.pageYOffset || 0); }
+function scrollToPos(sc, y){
+  if (sc === $("#preview-pane")) { sc.scrollTop = y; return; }
+  try { window.scrollTo(0, y); } catch(_) { sc.scrollTop = y; }
+}
+function computePreviewAnchor(){
+  const pv = $("#preview-pane");
+  if (!pv || pv.classList.contains("empty")) return null;
+  const sc = currentScroller();
+  if (!sc) return null;
+  const heads = [...pv.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  if (!heads.length) return null;
+  const line = sc === pv ? pv.getBoundingClientRect().top : 0;
+  let best = null, bestTop = -Infinity;
+  for (const h of heads){
+    const r = h.getBoundingClientRect();
+    if (r.top <= line + 2 && r.top > bestTop){ best = h; bestTop = r.top; }
+  }
+  if (!best) best = heads[0], bestTop = best.getBoundingClientRect().top;
+  return { index: heads.indexOf(best), text: best.textContent.trim(), offset: Math.round(bestTop - line),
+           atTop: scrollPosOf(sc) < 2 };
+}
+function applyPreviewAnchor(a){
+  if (!a) return;
+  const pv = $("#preview-pane");
+  if (!pv) return;
+  const sc = currentScroller();
+  if (!sc) return;
+  /* reading from the very top: stay at the very top, never scroll down to line
+     the first heading up with the edge */
+  if (a.atTop){ scrollToPos(sc, 0); return; }
+  const heads = [...pv.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  if (!heads.length) return;
+  let target = heads[a.index];
+  if (!target || target.textContent.trim() !== a.text) target = heads.find(h => h.textContent.trim() === a.text) || null;
+  if (!target) return;
+  const line = sc === pv ? pv.getBoundingClientRect().top : 0;
+  const delta = Math.round(target.getBoundingClientRect().top - line) - a.offset;
+  if (Math.abs(delta) < 2) return;
+  scrollToPos(sc, Math.max(0, scrollPosOf(sc) + delta));
+}
+function capturePreviewAnchor(){
+  const a = computePreviewAnchor();
+  if (!a) return null;
+  anchorPending = a;
+  /* if no render lands (nothing actually changed), never apply this to a much
+     later edit */
+  clearTimeout(capturePreviewAnchor._t);
+  capturePreviewAnchor._t = setTimeout(() => { if (anchorPending === a) anchorPending = null; }, 4000);
+  return a;
+}
+function restorePreviewAnchor(){
+  const a = anchorPending;
+  anchorPending = null;
+  applyPreviewAnchor(a);
+}
+function showFatalError(error){
+  const message = error && error.message ? error.message : String(error || "Unknown render error");
+  renderErrors = [message];
+  pagesEl.innerHTML = '<div class="fatal-error" role="alert"><strong>The preview could not be rendered.</strong>' +
+    escapeHtml(message) + '<br>Your editor content is untouched. Fix the problem above, then edit or reload to render again.</div>';
+  try { updateStats(); } catch(_){}
+}
+function reportRenderError(error){
+  console.error(error);
+  showFatalError(error);
+  try { toast("Render error: " + (error && error.message ? error.message : error)); } catch(_){}
+}
+/* A 3,000-heading sheet takes seconds to paginate; re-running that after every
+   pause turned typing into a slideshow. The debounce now follows the measured
+   cost of the last render: the heavier the sheet, the longer the preview waits
+   for a real pause. Small sheets keep the snappy 220 ms. */
+let renderCostMs = 0;
+function renderDelay(){
+  if (renderCostMs > 2500) return 1400;
+  if (renderCostMs > 1200) return 900;
+  if (renderCostMs > 600) return 450;
+  return 220;
+}
+/* ---------------- Export/print freeze ----------------
+   Opening the browser's print preview emulates a different viewport, which fires
+   this page's own `resize` handlers — and those re-paginate, i.e. they destroy and
+   rebuild the very DOM the print compositor is snapshotting. Nothing may re-render
+   between the hand-off to the browser and the moment its dialog closes, so the
+   whole render pipeline is held still for that window instead of racing it. */
+var printHold = false, printHoldPending = false, printHoldWatchdog = null;
+function holdRenderForPrint(hold){
+  if (hold){
+    if (printHold) return;
+    printHold = true;
+    if (debounce){ clearTimeout(debounce); debounce = null; }   // drop the queued render
+    repaginateQueued = false;
+    renderSequence++;        // any render still awaiting a promise stops at its next checkpoint
+    /* safety valve: if a browser never fires afterprint, the editor must not
+       stay frozen for the rest of the session */
+    clearTimeout(printHoldWatchdog);
+    printHoldWatchdog = setTimeout(() => holdRenderForPrint(false), 120000);
+    return;
+  }
+  if (!printHold) return;
+  printHold = false;
+  clearTimeout(printHoldWatchdog); printHoldWatchdog = null;
+  if (printHoldPending){ printHoldPending = false; queueRender(); }  // sheet went stale while held
+}
+function queueRender(){
+  if (printHold){ printHoldPending = true; return; }   // refresh once, after the print dialog closes
+  clearTimeout(debounce);
+  debounce = setTimeout(async () => {
+    debounce = null;
+    const t0 = (performance && performance.now) ? performance.now() : Date.now();
+    try { await renderNow(); } catch(e) { reportRenderError(e); }
+    const cost = ((performance && performance.now) ? performance.now() : Date.now()) - t0;

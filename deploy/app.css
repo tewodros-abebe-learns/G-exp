@@ -49,7 +49,7 @@
   --text-main:#1f1f1f;
   --text-muted:#444746;
   --text-dim:#5f6368;
-  --text-faint:#80868b;
+  --text-faint:#696e73;
   --border-subtle:#dadce0;
   --border-strong:#c4c7c5;
   --accent:#1a73e8;
@@ -65,6 +65,16 @@
   --scrim-blur:8px;
   --glass:rgba(255,255,255,.92);
   --selection:rgba(26,115,232,.28);
+  /* surfaces and messages that used to be hard-coded white / cream / dark red, so
+     they now follow the theme and stay legible in all three variants */
+  --shadow-sm:0 1px 3px rgba(0,0,0,.07);
+  --knob-shadow:0 1px 4px rgba(0,0,0,.30);
+  --toast-bg:#1f1f1f;
+  --toast-ink:#f8f9fa;
+  --toast-line:rgba(255,255,255,.16);
+  --danger-text:#b3261e;
+  --on-danger:#ffffff;
+  --drop-bg:rgba(26,115,232,.14);
   --radius-pill:28px;
   --radius-card:20px;
   --bg-wash:radial-gradient(1300px circle at 50% -120px, var(--accent-glow), transparent 70%),
@@ -238,7 +248,7 @@ body.design-closed .inspector{display:none}
 
 .pane-head{
   min-height:44px;padding:7px 10px 7px 14px;display:flex;align-items:center;gap:8px;
-  border-bottom:1px solid var(--line);background:#fff;
+  border-bottom:1px solid var(--line);background:var(--bg-surface);
 }
 .pane-title{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto}
 .pane-kicker{font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--accent);font-weight:800}
@@ -246,7 +256,7 @@ body.design-closed .inspector{display:none}
 .pane-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}
 
 /* editor */
-.editor-pane{min-width:0;min-height:0;display:flex;flex-direction:column;background:#fff;border-right:1px solid var(--line);position:relative}
+.editor-pane{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg-surface);border-right:1px solid var(--line);position:relative}
 #editor{
   flex:1;min-height:0;width:100%;border:0;outline:none;resize:none;
   padding:18px 18px 22px;background:var(--bg-surface);color:var(--text-main);caret-color:var(--accent);
@@ -269,7 +279,7 @@ body.design-closed .inspector{display:none}
 .editor-footer .editor-meta{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 body.dragging .editor-pane::after{
   content:"Drop to add";position:absolute;inset:52px 12px 44px;border:1.5px dashed var(--accent);
-  border-radius:16px;background:rgba(253,240,213,.8);display:grid;place-items:center;
+  border-radius:16px;background:var(--drop-bg);display:grid;place-items:center;
   color:var(--accent-hover);font-weight:700;pointer-events:none;z-index:2;
 }
 
@@ -278,8 +288,11 @@ body.dragging .editor-pane::after{
   min-width:0;min-height:0;overflow-y:auto;overscroll-behavior:contain;
   background:var(--panel-2);border-right:1px solid var(--line);scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;
 }
+/* The head is opaque on purpose. It used to be translucent glass, so every
+   slider scrolled visibly *through* it - the settings appeared to glide under
+   the sidebar's own title. A sticky header has to hide what passes behind it. */
 .inspector-head{
-  position:sticky;top:0;z-index:4;background:rgba(255,250,242,.94);backdrop-filter:blur(10px);
+  position:sticky;top:0;z-index:4;background:var(--panel-2);
   padding:14px 16px 10px;border-bottom:1px solid var(--line);
 }
 .inspector-head-row{display:flex;align-items:flex-start;gap:8px}
@@ -290,15 +303,19 @@ body.dragging .editor-pane::after{
 .preset-label{margin:13px 0 7px;color:var(--accent);font-size:10px;text-transform:uppercase;letter-spacing:.1em;font-weight:800}
 .preset-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .preset-chip{
-  border:1px solid var(--line-strong);background:#fff;color:var(--ink-2);border-radius:999px;
+  border:1px solid var(--line-strong);background:var(--bg-surface);color:var(--ink-2);border-radius:999px;
   padding:6px 3px;font-size:10.5px;font-weight:650;transition:.15s;
 }
 .preset-chip:hover{border-color:var(--border-strong);background:var(--bg-hover)}
 .preset-chip.active{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .design-section{border-bottom:1px solid var(--line)}
+/* A group's label stays put while its own settings scroll, so "Page margin" and
+   everything under it never lose the heading that says what they belong to.
+   Stacked below the inspector head, which is measured into --insp-head-h. */
 .design-section>summary{
   list-style:none;cursor:pointer;padding:13px 16px;display:flex;align-items:center;gap:7px;
   font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--ink);user-select:none;
+  position:sticky;top:var(--insp-head-h,0px);z-index:3;background:var(--panel-2);
 }
 .design-section>summary::-webkit-details-marker{display:none}
 .design-section>summary::after{content:"";margin-left:auto;width:7px;height:7px;border-right:1.6px solid var(--faint);border-bottom:1.6px solid var(--faint);transform:rotate(45deg);transition:.16s}
@@ -322,19 +339,19 @@ body.dragging .editor-pane::after{
 input[type="range"]{appearance:none;-webkit-appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;display:block}
 input[type="range"]::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:linear-gradient(to right,var(--brand-strong) var(--fill,50%),var(--bg-hover) var(--fill,50%))}
 input[type="range"]::-webkit-slider-thumb{
-  -webkit-appearance:none;width:16px;height:16px;margin-top:-5.5px;border-radius:50%;background:#fff;
-  border:1.5px solid var(--border-strong);box-shadow:0 1px 4px rgba(0,0,0,.18);
+  -webkit-appearance:none;width:16px;height:16px;margin-top:-5.5px;border-radius:50%;background:var(--bg-surface);
+  border:1.5px solid var(--border-strong);box-shadow:var(--knob-shadow);
 }
 input[type="range"]::-moz-range-track{height:5px;border-radius:99px;background:var(--bg-hover)}
 input[type="range"]::-moz-range-progress{height:5px;border-radius:99px;background:var(--brand-strong)}
-input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:1.5px solid var(--border-strong);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--bg-surface);border:1.5px solid var(--border-strong);box-shadow:var(--knob-shadow)}
 .segmented{display:flex;gap:3px;padding:3px;background:var(--bg-hover);border-radius:999px}
 .segmented button{
   flex:1;border:0;background:transparent;color:var(--muted);padding:6px 5px;border-radius:999px;
   font-size:11.5px;font-weight:650;transition:.14s;white-space:nowrap;
 }
 .segmented button:hover{color:var(--ink)}
-.segmented button[aria-pressed="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 5px rgba(0,0,0,.18)}
+.segmented button[aria-pressed="true"]{background:var(--bg-surface);color:var(--ink);box-shadow:var(--shadow-sm)}
 .seg-fonts{flex-wrap:wrap;border-radius:16px}
 .seg-fonts button{flex:1 1 42%;font-size:11px}
 .swatches{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -357,12 +374,12 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .switch{position:relative;width:34px;height:20px;flex:0 0 auto}
 .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
 .switch i{position:absolute;inset:0;border-radius:99px;background:var(--border-strong);transition:.18s;pointer-events:none}
-.switch i::after{content:"";position:absolute;width:16px;height:16px;left:2px;top:2px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:.18s}
+.switch i::after{content:"";position:absolute;width:16px;height:16px;left:2px;top:2px;border-radius:50%;background:var(--bg-surface);box-shadow:var(--knob-shadow);transition:.18s}
 .switch input:checked+i{background:var(--brand-strong)}
-.switch input:checked+i::after{transform:translateX(14px)}
+.switch input:checked+i::after{transform:translateX(14px);background:var(--on-accent)}
 .switch input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
 .text-input{
-  width:100%;border:1px solid var(--line-strong);background:#fff;border-radius:12px;
+  width:100%;border:1px solid var(--line-strong);background:var(--bg-surface);border-radius:12px;
   min-height:34px;padding:7px 10px;color:var(--ink);font-size:12px;outline:none;
 }
 .text-input:focus{border-color:var(--brand-strong);box-shadow:0 0 0 3px var(--accent-glow)}
@@ -409,7 +426,7 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
 .hero-title em{font-style:normal;font-family:"Playfair Display",Georgia,serif;font-weight:600;color:var(--brand-strong)}
 .hero-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:17px;position:relative;z-index:1}
 .home-search{display:flex;align-items:center;gap:9px;margin:17px 0 4px;padding:9px 12px;border:1px solid var(--line-strong);
-  border-radius:14px;background:var(--panel);box-shadow:0 2px 10px rgba(60,42,14,.05)}
+  border-radius:14px;background:var(--panel);box-shadow:var(--shadow-sm)}
 .home-search input{flex:1;min-width:0;border:0;background:transparent;outline:none;font:inherit;font-size:13.5px;color:var(--ink)}
 .home-search input::placeholder{color:var(--muted)}
 .kbd{border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:6px;background:var(--panel-2);color:var(--muted);
@@ -420,8 +437,34 @@ input[type="range"]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;b
   background:var(--brand-soft);border:1px solid var(--accent-glow);border-radius:999px;padding:3px 9px}
 .home-sec .chip button{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;padding:0 0 0 5px}
 .rows{display:flex;flex-direction:column;gap:8px}
+/* The folder tree: depth becomes an indent, a branch gets a twisty, and the
+   folder you are inside is marked. All colours are tokens, so the tree reads
+   the same in light, dark and full dark. */
+.rows.tree .row{padding-left:calc(12px + var(--row-indent,0px));transition:padding-left .18s ease-out}
+.folder-row.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.folder-row.active .row-title{color:var(--accent)}
+.row-twisty{width:22px;height:22px;flex:0 0 22px;border:0;background:transparent;color:var(--muted);
+  border-radius:7px;display:grid;place-items:center;cursor:pointer;padding:0;margin-left:-4px}
+.row-twisty:hover{color:var(--ink);background:var(--panel-2)}
+.row-twisty .icon{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;
+  stroke-linecap:round;stroke-linejoin:round;transition:transform .18s ease-out}
+.row-twisty[aria-expanded="true"] .icon{transform:rotate(90deg)}
+.row-twisty.none{cursor:default;visibility:hidden}
+.home-crumbs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;letter-spacing:.02em;
+  text-transform:none;font-size:11.5px;font-weight:700}
+.crumb{border:0;background:transparent;color:var(--muted);font:inherit;font-size:11.5px;font-weight:700;
+  cursor:pointer;padding:2px 5px;border-radius:7px}
+.crumb:hover{color:var(--accent);background:var(--panel-2)}
+.crumb.here{color:var(--ink);cursor:default;padding-left:0}
+.crumb-sep{color:var(--muted);opacity:.6;font-size:10px}
+.move-sub{font-size:11.5px;color:var(--muted);margin:5px 0 12px}
+.move-label{display:block;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--muted);margin:0 0 6px}
+#move-target{width:100%;padding:9px 10px;border:1px solid var(--line-strong);border-radius:11px;
+  background:var(--panel-2);color:var(--ink);font:inherit;font-size:13px}
+#move-target:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .row{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;
-  background:var(--panel);box-shadow:0 1px 3px rgba(60,42,14,.04);transition:border-color .15s}
+  background:var(--panel);box-shadow:var(--shadow-sm);transition:border-color .15s}
 .row:hover{border-color:var(--line-strong)}
 .row-ico{width:33px;height:33px;flex:0 0 33px;border-radius:10px;display:grid;place-items:center;
   background:var(--accent-glow);color:var(--accent);border:1px solid var(--border-subtle)}
@@ -636,6 +679,39 @@ dialog.pop::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-bl
 .pop-empty{font-size:12.5px;color:var(--text-dim);line-height:1.6;padding:6px 2px}
 
 /* ---------- Uni.note-style inline editor, inside the reading view ---------- */
+/* Section switcher + outline: the reading view's own navigation chrome. Every
+   colour comes from the same --rd-* tokens as the rest of the view, so both
+   light and dark modes stay legible without a single literal. */
+.rd-section{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0}
+.rd-section-label{font-size:9.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--rd-mut)}
+.rd-section-select{max-width:min(30ch,32vw);padding:6px 8px;border-radius:10px;border:1px solid var(--rd-line);
+  background:var(--rd-bg);color:var(--rd-ink);font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
+.rd-section-select:hover{border-color:var(--rd-accent)}
+.rd-section-select:focus-visible{outline:2px solid var(--rd-accent);outline-offset:1px}
+.rd-pos{flex:0 0 auto;font-size:10.5px;font-weight:700;color:var(--rd-mut);font-variant-numeric:tabular-nums;
+  padding:5px 8px;border:1px solid var(--rd-line);border-radius:999px;background:var(--rd-bg)}
+.read-outline{flex:0 0 auto;max-height:46vh;overflow-y:auto;border-bottom:1px solid var(--rd-line);
+  background:var(--rd-card)}
+.rd-out-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--rd-line);
+  position:sticky;top:0;background:var(--rd-card);z-index:2}
+.rd-out-head span{flex:1;font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--rd-mut)}
+.rd-out-list{padding:6px 8px 10px;display:flex;flex-direction:column;gap:1px}
+.rd-out-btn{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--rd-soft);
+  font-family:inherit;font-size:12px;line-height:1.4;padding:6px 9px;border-radius:9px;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-out-btn:hover{background:var(--rd-bg);color:var(--rd-ink)}
+.rd-out-btn[aria-current="true"]{color:var(--rd-accent);font-weight:700;background:var(--rd-bg)}
+.rd-out-btn[data-lv="1"]{font-weight:800;color:var(--rd-ink)}
+.rd-out-btn[data-lv="2"]{padding-left:20px}
+.rd-out-btn[data-lv="3"]{padding-left:32px;font-size:11.5px}
+.rd-out-btn[data-lv="4"],.rd-out-btn[data-lv="5"],.rd-out-btn[data-lv="6"]{padding-left:44px;font-size:11px}
+.rd-out-empty{padding:10px 12px;font-size:11.5px;color:var(--rd-mut)}
+.read-page .rd-flash{background:var(--rd-card);transition:background .5s ease-out}
+@media (max-width:720px){
+  .rd-section-label{display:none}
+  .rd-section-select{max-width:34vw}
+}
+@media print{.read-outline,.rd-section,.rd-pos{display:none !important}}
 .read-edit{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
 .re-toolbar{
   display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:9px 12px;
@@ -655,7 +731,7 @@ dialog.pop::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-bl
 .re-pill[aria-pressed="true"],.re-pill[aria-expanded="true"]{
   background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .re-pill .icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.re-pill.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700;margin-left:auto}
+.re-pill.accent{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
 .re-pill.accent:hover{filter:brightness(1.08)}
 .re-btn{border:1px solid transparent;background:transparent;color:var(--rd-soft);border-radius:9px;min-width:30px;height:30px;
   padding:0 9px;font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer;
@@ -664,7 +740,17 @@ dialog.pop::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-bl
 .re-btn[aria-pressed="true"]{background:var(--rd-accent);border-color:var(--rd-accent);color:var(--on-accent)}
 .re-btn.primary{background:var(--rd-accent);border-color:var(--rd-accent);color:var(--on-accent);margin-left:auto}
 .re-btn .icon{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.re-sep{width:1px;height:18px;background:var(--rd-line);margin:0 3px}
+/* Controls are grouped, and the groups are labelled for a screen reader: history,
+   insert, format, where you are, and commit. The commit group is pushed to the
+   right so "Save" is always in the same place however narrow the bar gets. */
+.re-group{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.re-group.re-commit{margin-left:auto}
+.re-status{gap:8px;min-width:0}
+.re-stat{font-size:11px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:22ch;border:1px solid var(--rd-line);border-radius:999px;padding:5px 10px;background:var(--rd-bg)}
+.re-stat.strong{color:var(--rd-ink);font-weight:700}
+@media (max-width:900px){.re-stat{display:none}}
+.re-sep{width:1px;height:18px;background:var(--rd-line);margin:0 3px;flex:0 0 auto}
 /* the layout badge tells you which photo or player the size buttons will move */
 .re-badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-dim);
   border:1px dashed var(--border-subtle);border-radius:999px;padding:5px 10px;white-space:nowrap;flex:0 0 auto}

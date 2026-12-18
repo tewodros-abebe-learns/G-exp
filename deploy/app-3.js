@@ -1,771 +1,3 @@
-  finally { pulling = false; }
-}
-function startPullHeartbeat(){
-  stopPullHeartbeat();
-  pullTimer = setInterval(() => {
-    if (!CLOUD_ON || document.hidden) return;
-    cloudPull().catch(() => {});
-  }, 60000);
-}
-function stopPullHeartbeat(){ if (pullTimer) clearInterval(pullTimer); pullTimer = null; }
-
-/* ---------------- realtime: another device changed something ---------------- */
-function subscribeRealtime(){
-  if (!CLOUD_ON || !cloudReady() || rtChannel) return;
-  try {
-    rtChannel = SB.channel("gnote-notes-" + PROFILE)
-      .on("postgres_changes", { event: "*", schema: "public", table: "notes" }, (payload) => {
-        const id = payload && payload.new && payload.new.id;
-        if (id && REV.has(id) && payload.new && payload.new.rev) REV.set(id, payload.new.rev);
-        /* a short settle delay: a burst of edits on the other device should
-           produce one pull, not ten */
-        clearTimeout(subscribeRealtime._t);
-        subscribeRealtime._t = setTimeout(() => { cloudPull().catch(() => {}); }, 900);
-      })
-      .subscribe();
-  } catch(_){ rtChannel = null; }
-}
-function unsubscribeRealtime(){
-  if (!rtChannel || !SB) { rtChannel = null; return; }
-  try { SB.removeChannel(rtChannel); } catch(_){}
-  rtChannel = null;
-}
-
-/* ---------------- images ---------------- */
-function dataUriToBlob(uri){
-  try {
-    const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(String(uri));
-    if (!m) return null;
-    const type = m[1] || "application/octet-stream";
-    if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type });
-    const bin = atob(m[3]);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type });
-  } catch(_){ return null; }
-}
-function blobToDataUri(blob){
-  return new Promise((resolve, reject) => {
-    try {
-      const fr = new FileReader();
-      fr.onload = () => resolve(String(fr.result));
-      fr.onerror = () => reject(fr.error || new Error("read failed"));
-      fr.readAsDataURL(blob);
-    } catch(e){ reject(e); }
-  });
-}
-const IMG_UPLOADS = new Map();     // id -> promise, so a retry cannot double-upload
-/* The bucket rejects anything over 10 MB (file_size_limit = 10485760). The app's
-   own fitImageData only shrinks a picture when *local* browser storage is tight,
-   so on a roomy device a 12 MB paste stored fine locally and then failed to
-   upload with a generic error — the picture simply never reached the cloud, and
-   showed as broken on every other device. Shrinking here keeps the full-quality
-   original on this device and guarantees a copy always lands in the bucket. */
-const CLOUD_MAX_BYTES = 10 * 1024 * 1024;
-async function shrinkForCloud(uri){
-  try {
-    const img = await loadImageEl(uri);
-    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
-    if (!w0 || !h0) return null;
-    const png = /^image\/png/i.test(String(dataUriToBlob(uri)?.type || ""));
-    let maxSide = 2400;
-    for (let attempt = 0; attempt < 5; attempt++){
-      const k = Math.min(1, maxSide / Math.max(w0, h0));
-      const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
-      const cv = document.createElement("canvas");
-      cv.width = w; cv.height = h;
-      const cx = cv.getContext("2d");
-      if (!cx) return null;
-      cx.imageSmoothingQuality = "high";
-      if (!png){ cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h); }
-      cx.drawImage(img, 0, 0, w, h);
-      /* A PNG that big almost never fits: keep the format on the first attempt
-         (transparency matters), then fall back to JPEG, which always will. */
-      const out = (png && attempt === 0) ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.88);
-      const ob = dataUriToBlob(out);
-      if (ob && ob.size <= CLOUD_MAX_BYTES) return out;
-      maxSide = Math.round(maxSide * 0.65);
-    }
-  } catch(_){}
-  return null;
-}
-function queueImageUpload(id, dataUri){
-  if (!CLOUD_ON || !cloudReady() || !id || typeof dataUri !== "string") return;
-  if (IMG_UPLOADS.has(id)) return;
-  const p = (async () => {
-    let blob = dataUriToBlob(dataUri);
-    if (!blob) return false;
-    if (blob.size > CLOUD_MAX_BYTES){
-      const small = await shrinkForCloud(dataUri);
-      blob = small ? dataUriToBlob(small) : null;
-      if (!blob){
-        handleCloudError({ status: 413, message: "The object exceeded the maximum allowed size" });
-        return false;
-      }
-    }
-    const path = PROFILE + "/" + id;
-    const { error } = await SB.storage.from(CLOUD_CFG.bucket).upload(path, blob, {
-      contentType: blob.type || "image/png", upsert: true,
-    });
-    if (error){ handleCloudError(error); return false; }
-    if (imgCloudIds) imgCloudIds.add(id);
-    return true;
-  })();
-  IMG_UPLOADS.set(id, p);
-  p.catch(() => {}).then(() => { setTimeout(() => IMG_UPLOADS.delete(id), 4000); });
-}
-/* The bucket is listed a page at a time. A single 1000-object page used to be
-   the whole answer, which silently broke the 1001st picture: cloudEnsureImages
-   trusts this list, so an image missing from it was never downloaded and showed
-   as broken on every other device. 5000 is a generous ceiling — at the free
-   tier's 1 GB bucket, 5000 photos would already be far over quota. */
-async function listCloudImages(){
-  const names = [];
-  const opts = { sortBy: { column: "name", order: "asc" } };
-  for (let page = 0; page < 5; page++){
-    const o = { limit: 1000, offset: page * 1000, ...opts };
-    let res = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, o);
-    /* An empty folder is a normal first-run state, not an error worth reporting. */
-    if (res.error && page === 0 && !isMissingFolder(res.error)){
-      delete o.sortBy;                                   // retry once, plain order
-      res = await SB.storage.from(CLOUD_CFG.bucket).list(PROFILE, o);
-    }
-    if (res.error){ if (!isMissingFolder(res.error)) handleCloudError(res.error); return null; }
-    const batch = res.data || [];
-    batch.forEach(f => { if (f && f.name) names.push(f.name); });
-    if (batch.length < 1000) break;
-  }
-  return names;
-}
-async function refreshCloudImageIds(){
-  if (!CLOUD_ON || !cloudReady()) return;
-  try {
-    const names = await listCloudImages();
-    /* Keep the previous list if this pass failed: throwing it away would make
-       pushMissingImages re-upload the whole library on the next pull. */
-    if (names === null) return;
-    imgCloudIds = new Set(names);
-    try { lsSet(LS_IMGCACHE, JSON.stringify([...imgCloudIds]), false); } catch(_){}
-  } catch(_){}
-}
-/* The persisted list is only ever a fallback for the *upload* side, never for
-   downloads: a stale cache must not stop a second device from fetching a picture
-   that really is in the bucket. cloudEnsureImages keeps trusting imgCloudIds. */
-function loadCloudImageCache(){
-  imgCloudCache = null;
-  try {
-    const arr = JSON.parse(lsGet(LS_IMGCACHE) || "null");
-    if (Array.isArray(arr)) imgCloudCache = new Set(arr.filter(x => typeof x === "string"));
-  } catch(_){ imgCloudCache = null; }
-}
-/* Read one image straight from this browser's own store, without asking the
-   cloud — pushMissingImages wants bytes the cloud provably does not have. */
-async function localImageBytes(id){
-  if (typeof IMG_MAP.get(id) === "string") return IMG_MAP.get(id);
-  if (imgBackend === "idb" && imgDb){
-    try { const d = await imgIdbGet(imgDb, id); if (typeof d === "string") return d; } catch(_){}
-  }
-  try { const dump = imgLsDump(); if (typeof dump[id] === "string") return dump[id]; } catch(_){}
-  return null;
-}
-/* Everything this browser holds that the bucket does not goes up now.
-   This is the gap that otherwise loses pictures: an image pasted while signed
-   out, while offline, or in the second before a restored session finished
-   adopting, is a no-op for queueImageUpload and nothing ever retried it. It runs
-   after every pull, so the set self-heals without the owner doing anything. */
-async function pushMissingImages(alreadyRefreshed){
-  if (!CLOUD_ON || !cloudReady()) return 0;
-  if (!alreadyRefreshed) await refreshCloudImageIds();
-  const known = imgCloudIds || imgCloudCache;
-  if (!known) return 0;                       // listing failed: try again next pull
-  const ids = new Set();
-  ((NOTES_STORE && NOTES_STORE.notes) || []).forEach(n => { try { imgIdsIn(n.content).forEach(i => ids.add(i)); } catch(_){} });
-  const todo = [...ids].filter(id => !known.has(id) && !IMG_UPLOADS.has(id));
-  if (!todo.length) return 0;
-  let queued = 0;
-  for (const id of todo.slice(0, 200)){       // bounded: a big library uploads over a few pulls
-    const data = await localImageBytes(id);
-    if (typeof data !== "string") continue;
-    queueImageUpload(id, data);
-    queued++;
-  }
-  if (queued) setCloudStatus("sync");
-  return queued;
-}
-/* Pull the pictures this note needs but this browser does not have — a second
-   device, or a fresh sign-in. Anything already cached costs nothing. */
-async function cloudEnsureImages(ids){
-  if (!CLOUD_ON || !cloudReady() || !ids || !ids.length) return;
-  const missing = ids.filter(id => !IMG_MAP.has(id) && (!imgCloudIds || imgCloudIds.has(id)));
-  if (!missing.length) return;
-  for (const id of missing.slice(0, 24)){
-    try {
-      const { data, error } = await SB.storage.from(CLOUD_CFG.bucket).download(PROFILE + "/" + id);
-      if (error || !data) continue;
-      const uri = await blobToDataUri(data);
-      if (typeof uri !== "string") continue;
-      IMG_MAP.set(id, uri);
-      try { if (imgDb) await imgIdbPut(imgDb, id, uri); } catch(_){}
-    } catch(_){}
-  }
-  imgMemTrim(new Set(ids));
-}
-
-/* ---------------- error handling ---------------- */
-function isMissingRow(err){ return /0 rows|no rows|Not found|406/i.test(String((err && err.message) || "")); }
-function isUniqueViolation(err){ return (err && (err.code === "23505" || /duplicate key/i.test(String(err.message || "")))); }
-function isMissingFolder(err){ return /not found|Bucket not found|404/i.test(String((err && err.message) || "")); }
-function handleCloudError(err){
-  const status = err && (err.status || (err.originalError && err.originalError.status));
-  const msg = String((err && (err.message || err)) || "");
-  if (status === 401 || /invalid token|token expired|JWT/i.test(msg)){
-    /* The session died. Local work is untouched; the next click reconnects. */
-    CLOUD_ON = false; CLOUD_USER = null;
-    DIRTY.clear(); DEAD.clear(); imgCloudIds = null; imgCloudCache = null;
-    unsubscribeRealtime(); stopPullHeartbeat();
-    clearTimeout(pushTimer); pushTimer = null;
-    cloudNote("Session expired — sign in again to sync.");
-    setCloudStatus("off"); renderCloudUI();
-    return;
-  }
-  if (status === 402 || /payment required|restricted/i.test(msg)){
-    setCloudStatus("asleep");
-    cloudNote("Cloud storage is paused. Your work stays safe in this browser.");
-    return;
-  }
-  if (status === 413 || /exceeded the maximum allowed size|payload too large|too large/i.test(msg)){
-    cloudNote("An image is bigger than the 10 MB cloud limit.");
-    setCloudStatus("error", "An image is too big for the cloud — it stays saved in this browser");
-    try { toast("That image is over the 10 MB cloud limit. It is still saved here; a smaller copy will sync next time."); } catch(_){}
-    return;
-  }
-  if (status === 429 || /rate limit|too many/i.test(msg)){
-    setCloudStatus("queue");
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => { cloudPush().catch(() => {}); }, 15000);   // back off
-    return;
-  }
-  if (/Failed to fetch|NetworkError|timeout|ECONN/i.test(msg) || navigator.onLine === false){
-    setCloudStatus("queue");
-    return;
-  }
-  console.error("cloud:", err);
-  setCloudStatus("error");
-}
-
-/* ---------------- boot ---------------- */
-async function cloudBoot(){
-  if (cloudBooted) return;
-  cloudBooted = true;
-  loadPending();
-  setCloudStatus("off");
-  renderCloudUI();
-  if (!cloudReady()){ setCloudStatus("off"); return; }
-  try {
-    /* Restore whoever was signed in on this browser. The local notes for that
-       profile were already loaded synchronously at boot, so the app was usable
-       while this round-trip happened. */
-    const { data } = await SB.auth.getSession();
-    /* adoptSession owns the whole profile switch (seed from cloud → reload →
-       pending queue → one-time adoption of pre-account notes). Switching the
-       profile here first made that block look already-done and silently skipped
-       the seed, so a restored session on a fresh device would not pull the
-       account's notes down before initNotes() ran. */
-    if (data && data.session && data.session.user){
-      await adoptSession(data.session);
-    } else {
-      /* No live session. Deliberately NOT switching the profile: an explicit
-         sign-out already did that, and wiping the namespace here would hide
-         notes this browser holds perfectly good copies of. The app stays fully
-         usable offline; signing in again resumes syncing. */
-      cloudNote("Sign in to sync across devices.");
-      setCloudStatus("off");
-      renderCloudUI();
-    }
-    SB.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT"){ CLOUD_ON = false; CLOUD_USER = null; setCloudStatus("off"); renderCloudUI(); return; }
-      if (event === "TOKEN_REFRESHED") return;      // nothing to do, still signed in
-      if (session && session.user) adoptSession(session, "").catch(() => {});
-    });
-  } catch(e){
-    console.error("cloud boot:", e);
-    setCloudStatus("error");
-  }
-}
-
-/* ---------------- cloud UI ---------------- */
-function renderCloudUI(){
-  const out = $("#cloud-signedout"), inn = $("#cloud-signedin");
-  if (!out || !inn) return;
-  const on = !!CLOUD_ON;
-  out.hidden = on; inn.hidden = !on;
-  const g = $("#cloud-google");
-  if (g) g.hidden = !(CLOUD_CFG.google && !on);
-  const btn = $("#btn-cloud");
-  if (btn){
-    const label = btn.querySelector(".btn-label");
-    if (label) label.textContent = on ? "Cloud" : "Sign in";
-    btn.title = on ? "Cloud sync — " + (CLOUD_USER ? CLOUD_USER.email : "signed in")
-                   : "Sign in to sync";
-  }
-  if (on && CLOUD_USER){
-    const nameEl = $("#cloud-name"), mailEl = $("#cloud-acct-email");
-    if (nameEl) nameEl.textContent = CLOUD_USER.name || CLOUD_USER.email;
-    if (mailEl) mailEl.textContent = CLOUD_USER.email;
-    const av = $("#cloud-avatar");
-    if (av){
-      const initial = String(CLOUD_USER.name || CLOUD_USER.email || "?").charAt(0).toUpperCase();
-      if (CLOUD_USER.avatar){
-        const img = document.createElement("img");
-        img.id = "cloud-avatar"; img.className = "cloud-avatar";   // keep the round crop
-        img.src = CLOUD_USER.avatar; img.alt = "";
-        av.replaceWith(img);
-      } else if (av.tagName === "IMG"){
-        const d = document.createElement("div");
-        d.id = "cloud-avatar"; d.className = "cloud-avatar"; d.textContent = initial;
-        av.replaceWith(d);
-      } else av.textContent = initial;
-    }
-    const cnt = $("#cloud-counts");
-    if (cnt){
-      const n = NOTES_STORE ? NOTES_STORE.notes.length : 0;
-      const pend = DIRTY.size + DEAD.size;
-      cnt.textContent = n + " note" + (n === 1 ? "" : "s") + " on this device · "
-        + (imgCloudIds ? imgCloudIds.size + " image" + (imgCloudIds.size === 1 ? "" : "s") + " in the cloud"
-                       : "images upload as you add them")
-        + (pend ? " · " + pend + " change" + (pend === 1 ? "" : "s") + " waiting to send" : "");
-    }
-  }
-  const pill = document.getElementById("cloud-state");
-  if (pill) pill.hidden = !cloudReady();
-}
-function cloudSetError(msg){
-  const el = $("#cloud-err");
-  if (!el) return;
-  el.textContent = String(msg || "");
-  el.hidden = !msg;
-}
-function openCloudDialog(){
-  const dlg = $("#clouddlg");
-  if (!dlg) return;
-  renderCloudUI();
-  cloudSetError("");
-  try { dlg.showModal(); } catch(e){ dlg.setAttribute("open", ""); }
-  setTimeout(() => {
-    const f = CLOUD_ON ? $("#cloud-syncnow") : $("#cloud-email");
-    if (f) f.focus();
-  }, 0);
-}
-function closeCloudDialog(){
-  const dlg = $("#clouddlg");
-  if (!dlg) return;
-  try { dlg.close(); } catch(_){ dlg.removeAttribute("open"); }
-}
-function cloudDownload(blob, filename){
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-async function cloudExportAll(){
-  if (!NOTES_STORE || !NOTES_STORE.notes.length){ toast("Nothing to export yet."); return; }
-  /* Gather every image the notes reference so the archive is self-contained. */
-  const ids = new Set();
-  NOTES_STORE.notes.forEach(n => imgIdsIn(n.content).forEach(i => ids.add(i)));
-  try { await imgEnsure([...ids]); } catch(_){}
-  const images = {};
-  ids.forEach(id => { const d = IMG_MAP.get(id); if (typeof d === "string") images[id] = d; });
-  const missing = [...ids].filter(id => !images[id]);
-  const archive = {
-    app: "G/note.", archive: 1,
-    exported: new Date().toISOString(),
-    account: (CLOUD_USER && CLOUD_USER.email) || "this browser",
-    notes: NOTES_STORE.notes.map(n => ({ id: n.id, title: n.title, content: n.content, created: n.created, updated: n.updated })),
-    images,
-  };
-  const when = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
-  cloudDownload(new Blob([JSON.stringify(archive)], { type: "application/json" }),
-                "g-note-backup-" + when + ".json");
-  toast("Exported " + archive.notes.length + " note(s)" + (missing.length ? " — " + missing.length + " image(s) were unavailable" : ""));
-}
-async function cloudRestoreAll(file){
-  let text = "";
-  try { text = await file.text(); } catch(e){ toast("Could not read that file."); return; }
-  let arc = null;
-  try { arc = JSON.parse(text); } catch(e){ toast("That is not a G/note. backup file."); return; }
-  if (!arc || !Array.isArray(arc.notes) || !arc.notes.length){ toast("That file has no notes in it."); return; }
-  const imgCount = arc.images ? Object.keys(arc.images).length : 0;
-  if (!await askConfirm("Restore " + arc.notes.length + " note(s)" + (imgCount ? " and " + imgCount + " image(s)" : "")
-      + " from " + (arc.exported ? new Date(arc.exported).toLocaleString() : "this backup")
-      + "? Notes already here are kept — a restored note only replaces its own older copy.",
-      { title: "Restore this backup?", okLabel: "Restore" })) return;
-  if (!NOTES_STORE) NOTES_STORE = { v: 1, current: "", notes: [] };
-  if (imgCount){
-    for (const [id, data] of Object.entries(arc.images)){
-      if (typeof data !== "string") continue;
-      try { await imgPut(id, data); } catch(_){}
-    }
-  }
-  let added = 0, replaced = 0;
-  arc.notes.forEach(raw => {
-    if (!raw || typeof raw.id !== "string" || typeof raw.content !== "string") return;
-    const n = { id: raw.id, title: String(raw.title || deriveTitle(raw.content)).slice(0, 120),
-                content: raw.content, created: +raw.created || Date.now(), updated: +raw.updated || Date.now() };
-    const mine = NOTES_STORE.notes.find(x => x.id === n.id);
-    if (!mine){ NOTES_STORE.notes.push(n); added++; DIRTY.add(n.id); }
-    else if ((n.updated || 0) > (mine.updated || 0)){ Object.assign(mine, n); replaced++; DIRTY.add(n.id); }
-  });
-  if (NOTES_STORE.notes.length && !NOTES_STORE.notes.some(x => x.id === NOTES_STORE.current)){
-    NOTES_STORE.current = NOTES_STORE.notes[0].id;
-  }
-  if (!added && !replaced){ toast("Nothing in that backup could be used."); return; }
-  saveNotesStore(); renderNotesList(); persistPending();
-  renderNow().catch(reportRenderError);
-  cloudPush().catch(() => {});
-  try { await pushMissingImages(true); } catch(_){}
-  toast("Restored: " + added + " added, " + replaced + " updated.");
-}
-(async function wireCloudUI(){
-  const btn = $("#btn-cloud"), pill = document.getElementById("cloud-state"), dlg = $("#clouddlg");
-  if (btn) btn.addEventListener("click", openCloudDialog);
-  if (pill) pill.addEventListener("click", openCloudDialog);
-  const c1 = $("#cloud-close"), c2 = $("#cloud-close2");
-  if (c1) c1.addEventListener("click", closeCloudDialog);
-  if (c2) c2.addEventListener("click", closeCloudDialog);
-  if (dlg) dlg.addEventListener("cancel", () => cloudSetError(""));
-
-  const busy = (on, label) => {
-    ["#cloud-signin", "#cloud-signup", "#cloud-google"].forEach(sel => {
-      const b = $(sel); if (!b) return;
-      b.disabled = !!on;
-      if (on && sel === label) b.textContent = "Working…";
-    });
-  };
-  const restoreLabels = () => {
-    const si = $("#cloud-signin"), su = $("#cloud-signup"), gg = $("#cloud-google");
-    if (si){ si.disabled = false; si.textContent = "Sign in"; }
-    if (su){ su.disabled = false; su.textContent = "Create account"; }
-    if (gg){ gg.disabled = false; gg.textContent = "Continue with Google"; }
-  };
-  async function attempt(fn, label){
-    cloudSetError(""); busy(true, label);
-    /* restoreLabels must run on success too: a successful sign-in closes the
-       dialog while the button still read "Working…" and stayed disabled, so the
-       next time it opened (after a sign-out) Sign in was dead. */
-    try { await fn(); closeCloudDialog(); }
-    catch(e){ cloudSetError((e && e.message) || "That did not work."); }
-    finally { restoreLabels(); }
-  }
-  const si = $("#cloud-signin");
-  if (si) si.addEventListener("click", () => {
-    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
-    if (!email.trim() || !pass) { cloudSetError("Enter your email and password."); return; }
-    attempt(() => cloudSignIn(email, pass), "#cloud-signin");
-  });
-  const su = $("#cloud-signup");
-  if (su) su.addEventListener("click", () => {
-    const email = ($("#cloud-email") || {}).value || "", pass = ($("#cloud-pass") || {}).value || "";
-    if (!email.trim()) { cloudSetError("Enter an email address."); return; }
-    if (String(pass).length < 6) { cloudSetError("Use a password of at least 6 characters."); return; }
-    attempt(() => cloudSignUp(email, pass), "#cloud-signup");
-  });
-  const gg = $("#cloud-google");
-  if (gg) gg.addEventListener("click", () => attempt(() => cloudSignInGoogle(), "#cloud-google"));
-  const pass = $("#cloud-pass");
-  if (pass) pass.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const b = $("#cloud-signin"); if (b) b.click(); } });
-
-  const sn = $("#cloud-syncnow");
-  if (sn) sn.addEventListener("click", async () => {
-    sn.disabled = true; sn.textContent = "Syncing…";
-    try { await cloudPull(); await statePull(); await cloudPush(); await statePush(); await refreshCloudImageIds(); }
-    catch(_){}
-    sn.disabled = false; sn.textContent = "Sync now";
-    renderCloudUI();
-    toast(DIRTY.size || DEAD.size ? "Some changes could not be sent yet — they are queued." : "Up to date.");
-  });
-  const ea = $("#cloud-exportall");
-  if (ea) ea.addEventListener("click", () => { cloudExportAll().catch(e => toast("Export failed: " + e.message)); });
-  const ra = $("#cloud-restoreall"), rf = $("#cloud-restore-file");
-  if (ra && rf) ra.addEventListener("click", () => { try { rf.click(); } catch(_){} });
-  if (rf) rf.addEventListener("change", async () => {
-    const f = rf.files && rf.files[0];
-    rf.value = "";
-    if (f) await cloudRestoreAll(f);
-  });
-  const so = $("#cloud-signout");
-  if (so) so.addEventListener("click", async () => {
-    const who = CLOUD_USER ? CLOUD_USER.email : "this account";
-    if (!await askConfirm("Sign out of " + who + "? Their notes stay safe in the cloud and this browser goes back to the notes stored locally on it.",
-        { title: "Sign out?", okLabel: "Sign out", danger: true })) return;
-    so.disabled = true;
-    try { await cloudSignOut(); } finally { so.disabled = false; }
-    closeCloudDialog();
-  });
-})();
-
-/* ---------------- boot ---------------- */
-applySettingsToControls(); applyCSSVars();
-initNotes();                        // notes library + content mirror (synchronous → refresh-safe)
-HIST_STORE = loadHistoryStore();
-committedBase = editor.value;
-updateHistUI();
-/* Cloud restore is deliberately async and after the local boot: the notes above
-   are already on screen from this browser's own store, so a slow or dead network
-   cannot delay or break the app. */
-cloudBoot().catch(() => {});
-/* Embedded images: let the browser store open (short grace period), migrate any
-   legacy inline base64 blobs into stored tags, then render ONCE. Migrating
-   before the first render keeps the preview from flickering or re-paginating
-   after load. */
-IMG_READY.then(async () => {
-  try {
-    const migrated = await extractInlineImages(editor.value);
-    if (migrated !== editor.value){
-      editor.value = migrated; committedBase = migrated; saveContent();
-    }
-  } catch(e){ console.error(e); }
-  renderNow().catch(reportRenderError);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => queueRepaginate()).catch(() => {});
-});
-/* Last-resort flush: a tab close, refresh or backgrounding can never cost a
-   keystroke, an undo step or the note library. */
-function flushEverything(){
-  commitPendingEdit(); persistHistory(); flushNotesSave();
-  const payload = JSON.stringify({ v: MIRROR_V, id: (curNote && curNote.id) || "", text: editor.value });
-  lsSet(LS_CONTENT, payload, false);
-}
-/* pagehide fires for a close, a reload and a bfcache freeze — including on iOS,
-   where beforeunload does not. Registering beforeunload as well only cost us the
-   back/forward cache, so it is gone. */
-window.addEventListener("pagehide", flushEverything);
-/* Two tabs used to fight silently: whichever one saved last won, and closing a
-   stale tab could overwrite newer work. Now the tab with nothing unsaved adopts
-   what the other one wrote, and a tab with unsaved edits is warned instead of
-   being clobbered without a word. */
-lastWrittenValue = editor.value;
-/* Two tabs must never overwrite each other's *notes*.
-   - A mirror write belongs to a note id: if it is not the note open here, it is
-     ignored. (It used to be a bare string, so tab A showed and then saved tab
-     B's different note over its own.)
-   - A library write is merged when this tab is clean (adopt) or dirty (fold the
-     other tab's notes in and keep typing), never written back blindly. */
-function onForeignMirror(newValue){
-  const parsed = (() => {
-    try { const o = JSON.parse(newValue); if (o && o.v === MIRROR_V && typeof o.text === "string") return o; } catch(_){}
-    return { id: "", text: newValue };
-  })();
-  if (parsed.id && curNote && parsed.id !== curNote.id) return;   // another note's text
-  if (parsed.text === editor.value || parsed.text === lastWrittenValue) return;
-  if (editor.value === lastWrittenValue){
-    editor.value = parsed.text;
-    committedBase = parsed.text;
-    lastWrittenValue = parsed.text;
-    queueRender();
-    try { toast("This note was updated in another tab."); } catch(_){}
-  } else {
-    try { toast("Another tab changed this note — your unsaved edits here will overwrite it."); } catch(_){}
-  }
-}
-function onForeignNotes(newValue){
-  const remote = parseNotesStore(newValue);
-  if (!remote) return;
-  lastNotesRaw = newValue;
-  const clean = editor.value === lastWrittenValue;
-  const mineId = curNote && curNote.id;
-  if (clean){
-    /* Nothing unsaved here, so take the other tab's library — but stay on the
-       note this tab is reading unless that note is gone. Jumping to a different
-       note just because another tab opened one is jarring, and it is how the
-       old code let one note's text land in another note's page. */
-    const remoteMine = mineId ? remote.notes.find(n => n.id === mineId) : null;
-    NOTES_STORE = remote;
-    pruneHistory(HIST_STORE, NOTES_STORE);
-    let msg = "";
-    if (remoteMine){
-      curNote = remoteMine;
-      NOTES_STORE.current = remoteMine.id;
-      if (remoteMine.content !== editor.value){
-        editor.value = remoteMine.content;
-        committedBase = remoteMine.content;
-        lastWrittenValue = remoteMine.content;
-        queueRender();
-        msg = "This note was updated in another tab.";
-      }
-    } else {
-      curNote = NOTES_STORE.notes.find(n => n.id === NOTES_STORE.current) || NOTES_STORE.notes[0];
-      NOTES_STORE.current = curNote.id;
-      editor.value = curNote.content;
-      committedBase = curNote.content;
-      lastWrittenValue = curNote.content;
-      queueRender();
-      msg = "That note was deleted in another tab — showing \"" + curNote.title + "\".";
-    }
-    const titleEl = $("#note-title"); if (titleEl) titleEl.value = curNote.title;
-    writeMirror(curNote.content);
-    updateHistUI(); renderNotesList();
-    if (msg){ try { toast(msg); } catch(_){} }
-  } else {
-    // keep typing, but do not lose the other tab's notes
-    NOTES_STORE = mergeNotesStore(NOTES_STORE, remote);
-    curNote = NOTES_STORE.notes.find(n => n.id === (curNote && curNote.id)) || curNote;
-    renderNotesList();
-    try { toast("Another tab changed your notes — both sets kept."); } catch(_){}
-  }
-}
-window.addEventListener("storage", e => {
-  if (e.newValue === null) return;
-  /* Compared against this profile's keys, so a second tab signed into a
-     different account is (correctly) ignored instead of merging its notes in. */
-  if (e.key === nsKey(LS_CONTENT)) return onForeignMirror(e.newValue);
-  if (e.key === nsKey(LS_NOTES)) return onForeignNotes(e.newValue);
-  if (e.key === nsKey(LS_HISTORY)){
-    try {
-      const parsed = JSON.parse(e.newValue);
-      if (parsed && parsed.notes && typeof parsed.notes === "object" && editor.value !== lastWrittenValue){
-        HIST_STORE = loadHistoryStore(); updateHistUI();   // adopt theirs, no merge fight over undo steps
-      }
-    } catch(_){}
-  }
-});
-/* No connection is a normal state here: every asset is local and the service
-   worker keeps them. Say so plainly instead of letting people wonder whether
-   their work is still going anywhere. */
-function setNetState(){
-  const el = document.getElementById("net-state");
-  if (!el) return;
-  const offline = navigator.onLine === false;
-  el.hidden = !offline;
-  document.documentElement.classList.toggle("is-offline", offline);
-}
-window.addEventListener("online", () => {
-  setNetState();
-  try { retryPendingWrites(); } catch(_){}
-  try { toast("Back online."); } catch(_){}
-  /* Anything queued while offline goes now, and the cloud copy is re-read in
-     case another device wrote in the meantime. */
-  try { if (CLOUD_ON){
-    cloudPush().catch(() => {});
-    cloudPull().catch(() => {});            // pull also re-queues never-uploaded images
-  } } catch(_){}
-});
-window.addEventListener("offline", () => { setNetState(); try { toast("No connection — editing and Export still work."); } catch(_){} });
-/* Retries also run when the reader comes back to the tab: storage that was full
-   a moment ago may have room now, and the values are still in memory. */
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible"){ try { retryPendingWrites(); } catch(_){} }
-});
-window.addEventListener("beforeunload", e => {
-  if (!hasPendingLocalWrites()) return;
-  e.preventDefault();
-  e.returnValue = "Some changes could not be saved in this browser yet. Leave anyway?";
-  return e.returnValue;
-});
-try { setNetState(); } catch(_){}
-
-/* A back/forward cache restore brings the page back without re-reading storage. */
-window.addEventListener("pageshow", e => {
-  if (!e.persisted) return;
-  const disk = lsGet(LS_NOTES);
-  if (disk && disk !== lastNotesRaw) onForeignNotes(disk);
-  const mirror = readMirror();
-  if (mirror && !mirror.legacy && mirror.id === (curNote && curNote.id) && mirror.text !== editor.value && editor.value === lastWrittenValue){
-    editor.value = mirror.text; lastWrittenValue = mirror.text; committedBase = mirror.text; queueRender();
-  }
-});
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushEverything(); });
-
-/* ---------------- editor find bar (Ctrl/Cmd+F) ----------------
-   Read-only: it never touches editor.value or the document model. Hits are
-   painted in a metrics-matched overlay above the textarea, and every jump also
-   selects the hit in the field so Escape lands you on the found words. */
-(function editorFindBar(){
-  const bar = $("#editor-search");
-  const input = $("#editor-search-input");
-  const countEl = $("#editor-search-count");
-  const caseBtn = $("#editor-search-case");
-  const prevBtn = $("#editor-search-prev");
-  const nextBtn = $("#editor-search-next");
-  const closeBtn = $("#editor-search-close");
-  const findBtn = $("#btn-find");
-  const mirror = $("#editor-highlights");
-  if (!bar || !input || !countEl || !caseBtn || !prevBtn || !nextBtn || !closeBtn || !mirror) return;
-
-  const ResizeObserverCtor = typeof window.ResizeObserver === "function" ? window.ResizeObserver : null;
-  const MAX_MATCHES = 5000;   // total hits we count
-  const MAX_MARKS = 1200;     // hits we paint (keeps huge documents responsive)
-  let isOpen = false;
-  let matches = [];
-  let index = -1;
-  let caseSensitive = false;
-  let lastValue = null;
-  let inputTimer = null;
-  let docTimer = null;
-  let watchTimer = null;
-
-  function lineHeight(){
-    const lh = parseFloat(getComputedStyle(editor).lineHeight);
-    return isFinite(lh) && lh > 0 ? lh : 20;
-  }
-
-  /* keep the overlay box and its scroll position glued to the textarea */
-  function syncOverlay(){
-    mirror.style.width = editor.clientWidth + "px";
-    mirror.style.height = editor.clientHeight + "px";
-    mirror.scrollTop = editor.scrollTop;
-  }
-
-  /* Safety net: if this browser ever wraps the mirror differently from the
-     textarea, hide the marks rather than showing misplaced ones. Find and
-     navigation keep working either way. */
-  function verifyOverlay(){
-    let ok = true;
-    try {
-      if (editor.scrollHeight > editor.clientHeight + 2){
-        ok = Math.abs(mirror.scrollHeight - editor.scrollHeight) <= Math.max(40, lineHeight() * 2);
-      }
-    } catch(_) { ok = false; }
-    mirror.classList.toggle("off", !ok);
-  }
-
-  function collect(query){
-    const out = [];
-    if (!query) return out;
-    const raw = editor.value;
-    let hay = raw, needle = query;
-    if (!caseSensitive){
-      const lowerHay = raw.toLowerCase(), lowerNeedle = query.toLowerCase();
-      // only fold case when it does not shift offsets (rare characters can)
-      if (lowerHay.length === raw.length && lowerNeedle.length === query.length){
-        hay = lowerHay; needle = lowerNeedle;
-      }
-    }
-    if (!needle) return out;
-    const step = Math.max(1, needle.length);
-    let at = hay.indexOf(needle);
-    while (at !== -1 && out.length < MAX_MATCHES){
-      out.push({ start: at, end: at + needle.length });
-      at = hay.indexOf(needle, at + step);
-    }
-    return out;
-  }
-
-  function paint(){
-    const text = editor.value;
-    const limit = Math.min(matches.length, MAX_MARKS);
-    let html = "", pos = 0;
-    for (let i = 0; i < limit; i++){
-      const m = matches[i];
-      if (m.start < pos) continue;
-      html += escapeHtml(text.slice(pos, m.start));
-      html += i === index ? '<mark class="current">' : "<mark>";
-      html += escapeHtml(text.slice(m.start, m.end));
-      html += "</mark>";
-      pos = m.end;
-    }
-    html += escapeHtml(text.slice(pos));
-    if (text.slice(-1) === "\n") html += "\u200b";   // the textarea keeps the trailing empty line
-    mirror.innerHTML = html;
     syncOverlay();
     verifyOverlay();
   }
@@ -1533,7 +765,17 @@ function saveReadPrefs(patch){
   READ_PREFS = normalizeReadPrefs({ ...READ_PREFS, ...(patch || {}) });
   READ_UPDATED = Date.now();
   try { lsSet(READ_KEY, JSON.stringify(READ_PREFS)); } catch(_){}
+  /* a new size, font or zoom reflows the page: hold the reader on the same block
+     instead of letting the reflow slide them somewhere else */
+  const sc = $("#read-scroll"), page = $("#read-page");
+  const off = (sc && !sc.hidden) ? anchorOffsetOf(sc, page) : null;
   applyReadPrefs();
+  if (off != null){
+    const restore = () => { try { scrollToOffset(sc, page, off); } catch(_){} };
+    restore();
+    try { requestAnimationFrame(restore); } catch(_){}
+    try { setTimeout(restore, 220); } catch(_){}
+  }
   try { scheduleStatePush(); } catch(_){}
 }
 
@@ -1549,9 +791,30 @@ function normalizeHome(raw){
     if (!id || folders.some(x => x.id === id)) return;
     if (folders.length >= 200) return;
     const nm = String(f.name == null ? "" : f.name).trim().slice(0, 80);
-    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i });
+    const parent = f.parentId == null ? null : String(f.parentId).slice(0, 64);
+    folders.push({ id, name: nm || "Untitled folder", order: Number.isFinite(+f.order) ? +f.order : i,
+                   parentId: parent });
   });
   folders.sort((a, b) => a.order - b.order);
+  /* A folder tree has to survive bad data: an unknown or self parent becomes the
+     top level, a loop is cut at the folder that closes it, and nothing may sit
+     deeper than the limit. All three are fixed here, once, so no caller has to
+     defend itself. */
+  const byId = {};
+  folders.forEach(f => { byId[f.id] = f; });
+  folders.forEach(f => { if (f.parentId && !byId[f.parentId]) f.parentId = null; });
+  folders.forEach(f => {
+    if (!f.parentId) return;
+    let cur = f.parentId, steps = 0;
+    const seen = {};
+    seen[f.id] = true;
+    while (cur){
+      if (seen[cur] || steps >= FOLDER_MAX_DEPTH){ f.parentId = null; return; }
+      seen[cur] = true;
+      cur = byId[cur] ? byId[cur].parentId : null;
+      steps++;
+    }
+  });
   const folderOf = {};
   const map = (src.folderOf && typeof src.folderOf === "object" && !Array.isArray(src.folderOf)) ? src.folderOf : {};
   Object.keys(map).forEach(k => {
@@ -1559,6 +822,92 @@ function normalizeHome(raw){
     if (v && folders.some(f => f.id === v)) folderOf[String(k).slice(0, 64)] = v;
   });
   return { v:1, folders, folderOf, updated: Number.isFinite(+src.updated) ? +src.updated : 0 };
+}
+/* Folders nest. These are the only functions that walk the tree, so the guards
+   live in one place and every caller sees the same answer. FOLDER_MAX_DEPTH is
+   declared with the other early state, because boot() reaches normalizeHome()
+   long before this line is evaluated. */
+function folderById(fid){
+  if (!fid) return null;
+  return homeState().folders.find(f => f.id === fid) || null;
+}
+function folderChildren(fid){
+  const want = fid || null;
+  return homeState().folders.filter(f => (f.parentId || null) === want);
+}
+function folderParentId(fid){
+  const f = folderById(fid);
+  return f && f.parentId ? f.parentId : null;
+}
+function folderAncestors(fid){
+  /* root first, so the list reads as a breadcrumb trail */
+  const out = [];
+  let cur = folderParentId(fid), steps = 0;
+  const seen = {};
+  while (cur && steps++ < FOLDER_MAX_DEPTH){
+    if (seen[cur]) break;
+    seen[cur] = true;
+    out.unshift(cur);
+    cur = folderParentId(cur);
+  }
+  return out;
+}
+function folderDepth(fid){ return folderAncestors(fid).length; }
+function folderDescendants(fid){
+  const out = [];
+  const walk = id => {
+    folderChildren(id).forEach(c => {
+      if (out.indexOf(c.id) !== -1) return;
+      out.push(c.id); walk(c.id);
+    });
+  };
+  if (fid) walk(fid);
+  return out;
+}
+/* Moving a folder into itself or into one of its own descendants would detach
+   the whole branch, so it is refused; moving to the top level always works. */
+function canMoveFolder(fid, newParentId){
+  const id = String(fid || "");
+  const target = newParentId ? String(newParentId) : null;
+  if (!id || !folderById(id)) return false;
+  if (!target) return true;
+  if (target === id) return false;
+  if (!folderById(target)) return false;
+  if (folderDescendants(id).indexOf(target) !== -1) return false;
+  /* the branch below the folder keeps its own depth, so measure the whole thing */
+  const below = folderDescendants(id).reduce((deep, d) => {
+    let n = 0, cur = d;
+    const seen = {};
+    while (cur && cur !== id && n < FOLDER_MAX_DEPTH){ if (seen[cur]) break; seen[cur] = true; cur = folderParentId(cur); n++; }
+    return Math.max(deep, n);
+  }, 0);
+  return folderAncestors(target).length + 1 + below <= FOLDER_MAX_DEPTH;
+}
+function moveFolder(fid, newParentId){
+  const target = newParentId ? String(newParentId) : null;
+  if (!canMoveFolder(fid, target)) return false;
+  saveHome({ folders: homeState().folders.map(f =>
+    f.id === fid ? Object.assign({}, f, { parentId: target }) : f) });
+  return true;
+}
+function folderNoteCount(fid, deep){
+  const ids = deep ? [fid].concat(folderDescendants(fid)) : [fid];
+  return homeNotes().filter(n => ids.indexOf(noteFolder(n.id)) !== -1).length;
+}
+/* Which folders a search should reveal: a match, or an ancestor of a match. */
+function foldersVisibleToQuery(q){
+  if (!q) return null;
+  const keep = {};
+  homeState().folders.forEach(f => {
+    if (f.name.toLowerCase().indexOf(q) !== -1) keep[f.id] = true;
+  });
+  Object.keys(keep).slice().forEach(id => folderAncestors(id).forEach(a => { keep[a] = true; }));
+  homeNotes().forEach(n => {
+    if (!homeMatches(n, q)) return;
+    const fid = noteFolder(n.id);
+    if (fid) folderAncestors(fid).concat([fid]).forEach(a => { keep[a] = true; });
+  });
+  return keep;
 }
 function homeState(){
   let k = HOME_KEY;
@@ -1584,12 +933,16 @@ function folderName(fid){
   const f = homeState().folders.find(x => x.id === fid);
   return f ? f.name : "";
 }
-function createFolder(name){
+/* A new folder is created inside whatever folder Home is showing, so building a
+   tree does not mean moving things afterwards. */
+function createFolder(name, parentId){
   const nm = String(name || "").trim().slice(0, 80) || "Untitled folder";
   const st = homeState();
   const id = uid("fld");
   const order = st.folders.length ? Math.max(...st.folders.map(f => f.order)) + 1 : 0;
-  saveHome({ folders: st.folders.concat([{ id, name: nm, order }]) });
+  const parent = parentId && st.folders.some(f => f.id === String(parentId)) ? String(parentId) : null;
+  saveHome({ folders: st.folders.concat([{ id, name: nm, order, parentId: parent }]) });
+  if (parent) HOME_OPEN.add(parent);
   return id;
 }
 function renameFolder(fid, name){
@@ -1602,7 +955,15 @@ function deleteFolder(fid){
   const st = homeState();
   const folderOf = { ...st.folderOf };
   Object.keys(folderOf).forEach(k => { if (folderOf[k] === fid) delete folderOf[k]; });
-  saveHome({ folders: st.folders.filter(f => f.id !== fid), folderOf });
+  /* its sub-folders move up to where it was rather than falling to the top, so
+     deleting one folder cannot flatten a tree */
+  const gone = st.folders.find(f => f.id === fid);
+  const parent = gone && gone.parentId ? gone.parentId : null;
+  saveHome({
+    folders: st.folders.filter(f => f.id !== fid)
+      .map(f => f.parentId === fid ? Object.assign({}, f, { parentId: parent }) : f),
+    folderOf,
+  });
 }
 function noteFolder(fid){ return fid ? homeState().folderOf[fid] || "" : ""; }
 /* Moving a note is validated before it is written: an unknown note or an
@@ -1665,6 +1026,21 @@ function uniCall(name, ...args){
 /* ---------- Home ---------- */
 let homeQuery = "";
 let homeFolderFilter = "";
+/* Which branches are open. Kept beside the view rather than in the synced home
+   state: it is this reader's own preference, not part of the library. Both the
+   set and its key live with the other early state for the same reason. */
+try {
+  JSON.parse(localStorage.getItem(HOME_TREE_KEY) || "[]").forEach(id => HOME_OPEN.add(String(id)));
+} catch(_){}
+function saveHomeTree(){
+  try { lsSet(HOME_TREE_KEY, JSON.stringify(Array.from(HOME_OPEN).slice(0, 400))); } catch(_){}
+}
+function toggleFolderOpen(fid){
+  const id = String(fid || "");
+  if (!id) return;
+  if (HOME_OPEN.has(id)) HOME_OPEN.delete(id); else HOME_OPEN.add(id);
+  saveHomeTree();
+}
 
 function homeNotes(){
   const list = (NOTES_STORE && Array.isArray(NOTES_STORE.notes)) ? NOTES_STORE.notes.slice() : [];
@@ -1704,12 +1080,1028 @@ function rowHtml(opts){
 const ICO_NOTE = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg>';
 const ICO_FOLDER = '<svg class="icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 
+/* One folder row of the tree. Depth becomes an indent, a branch that has
+   children gets a twisty, and the count says plainly how many notes are here
+   and how many are further down, so a collapsed branch never looks empty. */
+function folderRowHtml(f, q, depth, keep){
+  const kids = folderChildren(f.id);
+  const own = folderNoteCount(f.id, false);
+  const below = folderNoteCount(f.id, true) - own;
+  const open = HOME_OPEN.has(f.id);
+  if (keep && !keep[f.id]) return "";
+  const twisty = kids.length
+    ? `<button class="row-twisty" type="button" data-act="toggle-folder" data-id="${escHtml(f.id)}"
+        aria-expanded="${open ? "true" : "false"}" aria-label="${open ? "Collapse" : "Expand"} ${escHtml(f.name)}">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>`
+    : '<span class="row-twisty none" aria-hidden="true"></span>';
+  const meta = [own + (own === 1 ? " note" : " notes")]
+    .concat(below ? [below + (below === 1 ? " more below" : " more in sub-folders")] : [])
+    .concat(kids.length ? [kids.length + (kids.length === 1 ? " sub-folder" : " sub-folders")] : [])
+    .join(" · ");
+  const active = homeFolderFilter === f.id;
+  return `<div class="row folder-row${active ? " active" : ""}" data-row="${escHtml(f.id)}" data-depth="${depth}"
+      style="--row-indent:${depth * 16}px" aria-level="${depth + 1}"${kids.length ? ' aria-expanded="' + (open ? "true" : "false") + '"' : ""}>
+    ${twisty}
+    <span class="row-ico" aria-hidden="true">${ICO_FOLDER}</span>
+    <span class="row-main" data-act="open-folder" data-id="${escHtml(f.id)}" role="button" tabindex="0">
+      <span class="row-title">${highlight(f.name, q)}</span>
+      <span class="row-meta">${escHtml(meta)}</span>
+    </span>
+    <span class="row-acts">
+      <button class="btn small ghost" type="button" data-act="open-folder" data-id="${escHtml(f.id)}" title="Show the notes in ${escHtml(f.name)}"><span class="btn-label">Open</span></button>
+      <button class="btn small ghost" type="button" data-act="move-folder" data-id="${escHtml(f.id)}" title="Move this folder into another folder"><span class="btn-label">Move</span></button>
+      <button class="btn small ghost" type="button" data-act="rename-folder" data-id="${escHtml(f.id)}" title="Rename this folder"><span class="btn-label">Rename</span></button>
+      <button class="row-del" type="button" data-act="del-folder" data-id="${escHtml(f.id)}" aria-label="Delete ${escHtml(f.name)}">
+        <svg class="icon" viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </span>
+  </div>` + (open ? kids.map(c => folderRowHtml(c, q, depth + 1, keep)).join("") : "");
+}
+function homeCrumbsHtml(fid){
+  const trail = folderAncestors(fid).concat([fid]);
+  const parts = ['<button class="crumb" type="button" data-act="clear-folder" title="Show every note">All notes</button>'];
+  trail.forEach((id, i) => {
+    const last = i === trail.length - 1;
+    parts.push('<span class="crumb-sep" aria-hidden="true">/</span>');
+    parts.push(last
+      ? `<span class="crumb here" aria-current="true">${escHtml(folderName(id) || "folder")}</span>`
+      : `<button class="crumb" type="button" data-act="open-folder" data-id="${escHtml(id)}" title="Show the notes in ${escHtml(folderName(id))}">${escHtml(folderName(id) || "folder")}</button>`);
+  });
+  return parts.join("");
+}
 function renderHome(){
   const recent = $("#home-recent"), folders = $("#home-folders");
   if (!recent || !folders) return;
   const q = homeQuery.trim().toLowerCase();
   const st = homeState();
   const all = homeNotes();
+  /* a filter that no longer exists (deleted here or on another device) is dropped
+     rather than showing an empty page with no way back */
+  if (homeFolderFilter && !folderById(homeFolderFilter)) homeFolderFilter = "";
 
   /* recent notes, optionally narrowed to one folder */
   let notes = all.filter(n => homeMatches(n, q));
+  if (homeFolderFilter) notes = notes.filter(n => noteFolder(n.id) === homeFolderFilter);
+  const label = $("#home-recent-label");
+  if (label){
+    label.innerHTML = homeFolderFilter
+      ? `<span class="home-crumbs">${homeCrumbsHtml(homeFolderFilter)}</span>`
+      : "Recent notes";
+  }
+  if (!notes.length){
+    recent.innerHTML = `<div class="home-empty">${
+      all.length ? "Nothing matches that search." : "No notes yet."
+    }</div>`;
+  } else {
+    recent.innerHTML = notes.slice(0, 30).map(n => {
+      const w = noteWords(n), fld = folderName(noteFolder(n.id));
+      const meta = [fmtWhen(n.updated), w + (w === 1 ? " word" : " words")].concat(fld ? [fld] : []).join(" · ");
+      return rowHtml({
+        id: n.id, icon: ICO_NOTE, openAct: "open-note", deleteAct: "del-note", deletable: true,
+        title: highlight(String(n.title || "Untitled note").slice(0, 90), q),
+        meta: escHtml(meta),
+        actions: [{ act:"open-note", label:"Open" }, { act:"full-edit", label:"Full edit" }]
+      });
+    }).join("");
+  }
+
+  /* folders, as a tree: top level first, each branch's children under it */
+  const keep = foldersVisibleToQuery(q);
+  const roots = folderChildren(null).filter(f => !keep || keep[f.id]);
+  if (!roots.length){
+    folders.innerHTML = `<div class="home-empty">${
+      st.folders.length ? "No folder matches that search." : "No folders yet."
+    }</div>`;
+  } else {
+    folders.innerHTML = roots.map(f => folderRowHtml(f, q, 0, keep)).join("")
+      || `<div class="home-empty">No folder matches that search.</div>`;
+  }
+  const secLabel = $("#home-folders-label");
+  if (secLabel){
+    const total = st.folders.length;
+    secLabel.textContent = q ? "Folders matching that search"
+      : total ? "Folders - " + total + (total === 1 ? " folder" : " folders") + ", nested"
+              : "Folders";
+  }
+}
+function showHome(){
+  const v = $("#view-home");
+  if (!v) return;
+  renderHome();
+  v.hidden = false;
+  document.documentElement.classList.add("on-home");
+}
+function showEditor(){
+  const v = $("#view-home");
+  if (v) v.hidden = true;
+  document.documentElement.classList.remove("on-home");
+}
+function homeIsOpen(){
+  const v = $("#view-home");
+  return !!(v && !v.hidden);
+}
+/* Open = the reading experience (Uni.note's default); Full edit = the design studio. */
+function openNoteInRead(id){
+  const n = homeNotes().find(x => x.id === id);
+  if (!n) return false;
+  uniCall("switchToNote", id);
+  uniCall("renderNotesList");
+  openRead();
+  return true;
+}
+function openNoteFromHome(id){
+  const n = homeNotes().find(x => x.id === id);
+  if (!n) return false;
+  showEditor();
+  uniCall("switchToNote", id);
+  uniCall("renderNotesList");
+  return true;
+}
+function newNoteFromHome(){
+  showEditor();
+  uniCall("createNote");
+  homeFolderFilter && curNote && setNoteFolder(curNote.id, homeFolderFilter);
+  renderHome();
+}
+
+/* ================= Recently deleted: 30 days, per account =================
+   Deleting used to be final. It is not any more: the note is copied into a
+   per-account trash before it leaves the library, kept for 30 days, and can be
+   put back — with its folder — from Home. The cloud still gets a tombstone, so
+   the delete reaches other devices; a restore pushes the note back with
+   deleted:false, which revives it everywhere. */
+const TRASH_KEY = "cs-studio:trash:v1";
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const TRASH_CAP = 200;
+try { ACCOUNT_SCOPED.add(TRASH_KEY); } catch(_){}
+
+function jsonClone(v){
+  try { return JSON.parse(JSON.stringify(v)); } catch(_){ return null; }
+}
+function normalizeTrash(raw){
+  const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.items) ? raw.items : []);
+  const now = Date.now(), out = [], seen = new Set();
+  list.forEach(e => {
+    if (!e || typeof e !== "object" || !e.note || !e.note.id) return;
+    const id = String(e.note.id).slice(0, 64);
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const at = Number.isFinite(+e.deletedAt) ? +e.deletedAt : now;
+    if (now - at > TRASH_RETENTION_MS) return;        // older than 30 days: gone
+    if (out.length >= TRASH_CAP) return;
+    const note = jsonClone(e.note);
+    if (!note) return;
+    out.push({ note, deletedAt: at, folder: typeof e.folder === "string" ? e.folder.slice(0, 64) : "" });
+  });
+  out.sort((a, b) => b.deletedAt - a.deletedAt);
+  return out;
+}
+function readTrash(){
+  let raw = null;
+  try { raw = JSON.parse(lsGet(TRASH_KEY) || "null"); } catch(_){ raw = null; }
+  return normalizeTrash(raw);
+}
+function writeTrash(list){
+  const next = normalizeTrash(list);
+  writeLocalValue(TRASH_KEY, JSON.stringify(next));
+  return next;
+}
+function listTrash(){ return readTrash(); }
+function addToTrash(note, folder){
+  if (!note || !note.id) return readTrash();
+  const kept = readTrash().filter(e => String(e.note.id) !== String(note.id));
+  const copy = jsonClone(note);
+  if (!copy) return kept;
+  kept.unshift({ note: copy, deletedAt: Date.now(), folder: typeof folder === "string" ? folder : "" });
+  return writeTrash(kept);
+}
+function takeFromTrash(id){
+  const list = readTrash();
+  const hit = list.find(e => String(e.note.id) === String(id));
+  if (!hit) return null;
+  writeTrash(list.filter(e => String(e.note.id) !== String(id)));
+  return hit;
+}
+function removeFromTrash(id){
+  writeTrash(readTrash().filter(e => String(e.note.id) !== String(id)));
+}
+function clearTrash(){ writeTrash([]); }
+/* Restoring is a normal write: the note goes back into the library, keeps its
+   folder, and is marked dirty so the cloud learns it exists again. An id that
+   has been re-used in the meantime gets a fresh id instead of clobbering it. */
+function restoreFromTrash(id){
+  const hit = takeFromTrash(id);
+  if (!hit || !NOTES_STORE) return null;
+  let note = hit.note;
+  if (NOTES_STORE.notes.some(n => n.id === note.id)){
+    note = Object.assign({}, note, { id: uid("n"), title: (note.title || "Untitled note") + " (restored)", updated: Date.now() });
+  }
+  NOTES_STORE.notes.push(note);
+  NOTES_STORE.current = note.id;
+  curNote = note;
+  if (hit.folder && homeState().folders.some(f => f.id === hit.folder)) setNoteFolder(note.id, hit.folder);
+  try { saveNotesStore(); } catch(_){}
+  try { renderNotesList(); } catch(_){}
+  try { if (typeof editor !== "undefined" && editor) editor.value = String(note.content || ""); } catch(_){}
+  try { cloudMarkDirty(note.id); } catch(_){}
+  return note;
+}
+function renderTrashPop(){
+  const box = $("#trash-list");
+  if (!box) return;
+  const items = readTrash();
+  const clear = $("#trash-clear");
+  if (clear) clear.hidden = items.length === 0;
+  box.textContent = "";
+  if (!items.length){
+    const p = document.createElement("p");
+    p.className = "pop-empty";
+    p.textContent = "Nothing here. Deleted notes are kept for 30 days.";
+    box.appendChild(p);
+    return;
+  }
+  items.forEach(e => {
+    const row = document.createElement("div");
+    row.className = "pop-item";
+    row.style.cursor = "default";
+    const days = Math.max(0, Math.ceil((TRASH_RETENTION_MS - (Date.now() - e.deletedAt)) / 86400000));
+    const words = (String(e.note.content || "").match(/\S+/g) || []).length;
+    const main = document.createElement("span");
+    main.style.flex = "1";
+    const b = document.createElement("b");
+    b.textContent = String(e.note.title || "Untitled note");
+    const s = document.createElement("span");
+    s.textContent = words + " words · " + days + " days left" + (e.folder ? " · " + (folderName(e.folder) || "folder") : "");
+    main.appendChild(b); main.appendChild(s);
+    const back = document.createElement("button");
+    back.type = "button"; back.className = "btn small"; back.textContent = "Put back";
+    back.setAttribute("data-trash-restore", String(e.note.id));
+    const gone = document.createElement("button");
+    gone.type = "button"; gone.className = "btn small ghost"; gone.textContent = "Delete forever";
+    gone.setAttribute("data-trash-purge", String(e.note.id));
+    row.appendChild(main); row.appendChild(back); row.appendChild(gone);
+    box.appendChild(row);
+  });
+}
+function openTrashPop(){
+  renderTrashPop();
+  popOpen("trash-pop");
+}
+
+/* ================= Folders and reading preferences follow the account =================
+   Folders used to live in this browser only, so signing in on a second device
+   showed the notes but not the way they were organised. They now travel through
+   the per-account state table, merged so that nothing is ever dropped:
+   folders are unioned by id, filings by note id, and the newer copy of a name
+   wins. Reading preferences take the newer copy outright. */
+let HOME_UPDATED = 0;
+let READ_UPDATED = 0;
+let statePushTimer = null;
+
+function scheduleStatePush(){
+  if (typeof CLOUD_ON === "undefined" || !CLOUD_ON) return;
+  clearTimeout(statePushTimer);
+  statePushTimer = setTimeout(() => { statePush().catch(() => {}); }, 1200);
+}
+async function statePush(){
+  if (!CLOUD_ON || !cloudReady()) return false;
+  const rows = [];
+  try { rows.push({ key: "home", value: homeState(), updated: HOME_UPDATED || Date.now() }); } catch(_){}
+  try { rows.push({ key: "readprefs", value: READ_PREFS, updated: READ_UPDATED || Date.now() }); } catch(_){}
+  let ok = true;
+  for (const r of rows){
+    /* one lane per key: a burst of folder edits cannot interleave two writes */
+    const done = await enqueueWrite("state:" + r.key, async () => {
+      const { error } = await SB.from("app_state")
+        .upsert({ key: r.key, value: r.value, updated: r.updated }, { onConflict: "key" });
+      if (error){ handleCloudError(error); return false; }
+      return true;
+    });
+    if (!done) ok = false;
+  }
+  return ok;
+}
+function mergeHomeState(local, cloud){
+  const base = normalizeHome(local);
+  const other = normalizeHome(cloud);
+  const folders = base.folders.slice();
+  other.folders.forEach(f => {
+    const hit = folders.find(x => x.id === f.id);
+    if (!hit) folders.push(f);
+    else if ((+other.updated || 0) > (+base.updated || 0)) hit.name = f.name;
+  });
+  /* a filing both sides know about follows the newer side, so un-filing a note
+     on this device is not undone by an older copy from the account state */
+  const folderOf = (+other.updated || 0) > (+base.updated || 0)
+    ? Object.assign({}, base.folderOf, other.folderOf)
+    : Object.assign({}, other.folderOf, base.folderOf);
+  /* a filing that points at a folder neither side has is dropped, never shown */
+  Object.keys(folderOf).forEach(k => { if (!folders.some(f => f.id === folderOf[k])) delete folderOf[k]; });
+  return normalizeHome({ folders, folderOf, updated: Math.max(+base.updated || 0, +other.updated || 0) });
+}
+async function statePull(){
+  if (!CLOUD_ON || !cloudReady()) return false;
+  const { data, error } = await SB.from("app_state").select("key, value, updated");
+  if (error){ handleCloudError(error); return false; }
+  const rows = data || [];
+  const home = rows.find(r => r.key === "home");
+  if (home && home.value){
+    if (!rows.length) { /* nothing to do */ }
+    const local = homeState();
+    const localHas = local.folders.length || Object.keys(local.folderOf || {}).length;
+    if (!localHas){
+      _homeCache = null; _homeCacheKey = "";
+      writeLocalValue(HOME_KEY, JSON.stringify(normalizeHome(home.value)));
+      HOME_UPDATED = +home.updated || HOME_UPDATED;
+    } else if ((+home.updated || 0) >= (HOME_UPDATED || 0)){
+      _homeCache = null; _homeCacheKey = "";
+      writeLocalValue(HOME_KEY, JSON.stringify(mergeHomeState(local, home.value)));
+      HOME_UPDATED = +home.updated || HOME_UPDATED;
+    } else {
+      /* this browser is newer: merge so the cloud copy is not lost, then push */
+      _homeCache = null; _homeCacheKey = "";
+      writeLocalValue(HOME_KEY, JSON.stringify(mergeHomeState(local, home.value)));
+      scheduleStatePush();
+    }
+  } else if (CLOUD_ON){
+    scheduleStatePush();               // first device to sign in uploads what it has
+  }
+  const prefs = rows.find(r => r.key === "readprefs");
+  if (prefs && prefs.value && (+prefs.updated || 0) >= (READ_UPDATED || 0)){
+    try { saveReadPrefs(prefs.value, true); } catch(_){}
+    READ_UPDATED = +prefs.updated || READ_UPDATED;
+  }
+  try { renderHome(); } catch(_){}
+  try { uniCall("renderNotesList"); } catch(_){}
+  return true;
+}
+
+/* ---------- Read view ---------- */
+function readMarkdownToNode(md){
+  const errs = [];
+  let out = null;
+  try { out = renderMarkdown(md, errs); } catch(_){ out = null; }
+  if (out && typeof out === "object" && out.nodeType) return out;
+  const holder = document.createElement("div");
+  holder.innerHTML = String(out == null ? "" : out);
+  return holder;
+}
+/* ================= Pop-ups =================
+   Uni.note keeps its toolbar short by moving secondary controls into modals.
+   These helpers are the only way a pop-up is opened or closed, so the "is it
+   open?" question has one answer everywhere (the dialog's own open attribute),
+   which is also what the automated checks read. */
+function popOpen(id){
+  const dlg = typeof id === "string" ? $(id.charAt(0) === "#" ? id : "#" + id) : id;
+  if (!dlg) return null;
+  try { if (typeof dlg.showModal === "function" && !dlg.hasAttribute("open")) dlg.showModal(); else dlg.setAttribute("open", ""); }
+  catch(_){ try { dlg.setAttribute("open", ""); } catch(__){} }
+  document.querySelectorAll('[aria-expanded][data-pop-for]').forEach(b =>
+    b.setAttribute("aria-expanded", b.getAttribute("data-pop-for") === dlg.id ? "true" : "false"));
+  return dlg;
+}
+function popClose(id){
+  const dlg = typeof id === "string" ? $(id.charAt(0) === "#" ? id : "#" + id) : id;
+  if (!dlg) return;
+  try { if (typeof dlg.close === "function" && dlg.hasAttribute("open")) dlg.close(); else dlg.removeAttribute("open"); }
+  catch(_){ try { dlg.removeAttribute("open"); } catch(__){} }
+  document.querySelectorAll('[aria-expanded][data-pop-for]').forEach(b => {
+    if (b.getAttribute("data-pop-for") === dlg.id) b.setAttribute("aria-expanded", "false");
+  });
+}
+function popIsOpen(id){
+  const dlg = typeof id === "string" ? $(id.charAt(0) === "#" ? id : "#" + id) : id;
+  return !!dlg && dlg.hasAttribute("open");
+}
+function anyPopOpen(){
+  return Array.prototype.some.call(document.querySelectorAll("dialog.pop"), d => d.hasAttribute("open"));
+}
+/* A click on any [data-pop-close] dismisses; a click on the backdrop (the dialog
+   element itself, not its card) dismisses too, which is how Uni.note's modals
+   behave. */
+document.addEventListener("click", e => {
+  const btn = e.target.closest && e.target.closest("[data-pop-close]");
+  if (btn){ popClose(btn.getAttribute("data-pop-close")); return; }
+  const dlg = e.target.closest && e.target.closest("dialog.pop");
+  if (dlg && e.target === dlg) popClose(dlg.id);
+});
+/* Escape closes the topmost pop-up only — the reading view stays open behind it.
+   This listener is registered before the reading view's own Escape handler, so
+   it wins while a pop-up is on screen. */
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !anyPopOpen()) return;
+  const open = Array.prototype.filter.call(document.querySelectorAll("dialog.pop"), d => d.hasAttribute("open"));
+  if (open.length){ popClose(open[open.length - 1].id); e.preventDefault(); e.stopImmediatePropagation(); }
+});
+
+/* ================= YouTube: the same pipeline Uni.note runs =================
+   A video can be written three ways and all three become a real player:
+     - [youtube](https://youtu.be/ID)                       the Insert pop-up's form
+     - [Any label](https://www.youtube.com/watch?v=ID&t=90s)
+     - a bare link on its own line
+   extractYouTubeId() also accepts a Shorts URL, an /embed/ URL and a bare
+   11-character ID, and keeps a start time when the link carries one. Playlist
+   and channel links have no 11-character id, so they stay ordinary links. */
+const YT_SIZES = ["small", "medium", "large", "full"];
+const YT_ALIGNS = ["left", "center", "right"];
+const YT_SIZE_PCT = { small: 35, medium: 65, large: 85, full: 100 };
+function ytParseStart(value){
+  const raw = String(value == null ? "" : value).trim();
+  if (!raw) return 0;
+  if (/^\d+$/.test(raw)) return Math.max(0, parseInt(raw, 10));
+  const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+  if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return 0;
+  return (parseInt(m[1] || "0", 10) * 3600) + (parseInt(m[2] || "0", 10) * 60) + parseInt(m[3] || "0", 10);
+}
+function extractYouTubeId(input){
+  const raw = String(input == null ? "" : input).trim();
+  if (!raw) return null;
+  const bare = raw.match(/^([a-zA-Z0-9_-]{11})$/);
+  if (bare) return { videoId: bare[1], startTime: 0, url: "https://www.youtube.com/watch?v=" + bare[1] };
+  let u;
+  try { u = new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) ? raw : "https://" + raw); } catch(_){ return null; }
+  const host = String(u.hostname || "").toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+  if (host !== "youtube.com" && host !== "youtu.be" && host !== "youtube-nocookie.com") return null;
+  let videoId = "", start = 0;
+  if (host === "youtu.be"){
+    videoId = decodeURIComponent(u.pathname.replace(/^\//, "")).split("/")[0];
+    start = ytParseStart(u.searchParams.get("t") || u.searchParams.get("start"));
+  } else {
+    const seg = u.pathname.split("/").filter(Boolean);
+    if (seg[0] === "watch") videoId = u.searchParams.get("v") || "";
+    else if (seg[0] === "embed" || seg[0] === "shorts" || seg[0] === "live" || seg[0] === "v") videoId = seg[1] || "";
+    start = ytParseStart(u.searchParams.get("t") || u.searchParams.get("start"));
+    /* A shared link sometimes carries a second question mark - watch?v=ID?t=90s -
+       which any URL parser reads as part of the value, so the id fails its shape
+       check and a video the reader can plainly see is refused. Split it back
+       apart instead. */
+    const q = String(videoId).indexOf("?");
+    if (q >= 0){
+      const tail = String(videoId).slice(q + 1);
+      videoId = String(videoId).slice(0, q);
+      if (!start){
+        const m = /(?:^|&)(?:t|start)=([^&]*)/.exec(tail);
+        if (m) start = ytParseStart(m[1]);
+      }
+    }
+  }
+  videoId = String(videoId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+  return { videoId, startTime: start, url: raw };
+}
+function ytEmbedSrc(info){
+  const q = [];
+  if (info && info.startTime) q.push("start=" + info.startTime);
+  q.push("rel=0", "modestbranding=1");
+  return "https://www.youtube-nocookie.com/embed/" + info.videoId + "?" + q.join("&");
+}
+function ytWatchUrl(info){
+  return "https://www.youtube.com/watch?v=" + info.videoId + (info.startTime ? "&t=" + info.startTime + "s" : "");
+}
+function gearButton(label, tip){
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "media-adjust-trigger";
+  b.setAttribute("data-media-gear", "1");
+  /* the tooltip says what happens, the accessible name says what it is */
+  b.setAttribute("title", tip || "Resize or move this");
+  b.setAttribute("aria-label", label);
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/>' +
+    '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>';
+  return b;
+}
+function ytPrintCard(info, always){
+  const card = document.createElement("div");
+  card.className = "yt-print-card" + (always ? " always" : "");
+  const b = document.createElement("b");
+  b.textContent = "Watch the video";
+  const a = document.createElement("a");
+  a.className = "yt-print-url";
+  a.href = ytWatchUrl(info);
+  a.textContent = ytWatchUrl(info);
+  const note = document.createElement("span");
+  note.className = "yt-print-note";
+  note.textContent = info.startTime
+    ? "Opens at " + info.startTime + " seconds. A player cannot be printed, so the link is here instead."
+    : "A player cannot be printed, so the link is here instead.";
+  card.appendChild(b); card.appendChild(a); card.appendChild(note);
+  return card;
+}
+function buildYouTubeWrapper(info, align, size, live){
+  const wrap = document.createElement("div");
+  wrap.className = "media-embed-wrapper youtube-embed-wrapper md-media";
+  wrap.setAttribute("data-media-type", "video");
+  wrap.setAttribute("data-video-id", info.videoId);
+  wrap.setAttribute("data-raw-url", ytWatchUrl(info));
+  wrap.setAttribute("data-yt", info.videoId);
+  wrap.setAttribute("data-start", String(info.startTime || 0));
+  wrap.setAttribute("data-align", YT_ALIGNS.indexOf(align) >= 0 ? align : "center");
+  wrap.setAttribute("data-size", YT_SIZES.indexOf(size) >= 0 ? size : "medium");
+  if (live){
+    const f = document.createElement("iframe");
+    f.src = ytEmbedSrc(info);
+    f.title = "YouTube video player";
+    f.setAttribute("loading", "lazy");
+    f.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+    f.setAttribute("allowfullscreen", "");
+    f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    wrap.appendChild(f);
+    wrap.appendChild(gearButton("Adjust video size and alignment", "Resize or move this video"));
+  }
+  /* the sheet is a print preview: it shows the card that will actually print */
+  wrap.appendChild(ytPrintCard(info, !live));
+  return wrap;
+}
+function isReadSurface(root){
+  if (!root) return false;
+  if (root.id === "read-page" || root.id === "re-preview") return true;
+  return !!(root.closest && root.closest(".read-view"));
+}
+/* Walks a rendered tree and turns every YouTube reference into a player (in the
+   reading view) or into the print card (on the sheet). Idempotent: anything
+   already inside a wrapper is skipped, so the reading view's second
+   postProcess() pass cannot nest players. */
+function embedYouTubePlayers(root, live){
+  if (!root || !root.querySelectorAll) return 0;
+  let made = 0;
+  /* A first pass over a detached tree cannot know it is heading for the reading
+     view, so it builds the print card only; this upgrades it to a real player
+     once the tree is on a reading surface. Running twice is therefore safe. */
+  Array.prototype.slice.call(root.querySelectorAll(".youtube-embed-wrapper")).forEach(w => {
+    if (!live || w.querySelector("iframe")) return;
+    const id = w.getAttribute("data-video-id") || "";
+    const info = id ? { videoId: id, startTime: Number(w.getAttribute("data-start")) || 0 } : null;
+    if (!info) return;
+    const f = document.createElement("iframe");
+    f.src = ytEmbedSrc(info);
+    f.title = "YouTube video player";
+    f.setAttribute("loading", "lazy");
+    f.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+    f.setAttribute("allowfullscreen", "");
+    f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    w.insertBefore(f, w.firstChild);
+    w.insertBefore(gearButton("Adjust video size and alignment", "Resize or move this video"), f.nextSibling);
+    const card = w.querySelector(".yt-print-card");
+    if (card) card.classList.remove("always");
+    made++;
+  });
+  const swap = (el, info) => {
+    const wrap = buildYouTubeWrapper(info, "", "", live);
+    const block = el.parentElement;
+    /* "alone" means the block holds nothing but this link — a @@align:size@@
+       marker next to it is real text and must survive the swap */
+    const blockText = String(block ? block.textContent || "" : "");
+    const elText = String(el.textContent || "");
+    const at = elText ? blockText.indexOf(elText) : -1;
+    const rest = at >= 0 ? blockText.slice(0, at) + blockText.slice(at + elText.length) : blockText;
+    const alone = !!block && block.children.length === 1 && !rest.trim()
+                  && block.tagName !== "LI" && block.tagName !== "TD" && block.tagName !== "TH"
+                  && !block.classList.contains("md-media");
+    if (alone && block.parentNode) block.parentNode.replaceChild(wrap, block);
+    else if (el.parentNode) el.parentNode.replaceChild(wrap, el);
+    made++;
+  };
+  const MARKER = /@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/;
+  Array.prototype.slice.call(root.querySelectorAll("a[href]")).forEach(a => {
+    if (a.closest(".media-embed-wrapper") || a.closest(".yt-print-card")) return;
+    const href = String(a.getAttribute("href") || "").trim();
+    const info = extractYouTubeId(href);
+    if (!info) return;                       // playlists and channels stay plain links
+    const label = String(a.textContent || "").trim();
+    /* Uni.note embeds on three signals only, and so do we: the [youtube](…) /
+       [video](…) marker form, a bare link that is alone on its line, and any
+       link carrying an @@align:size@@ directive — that directive is an explicit
+       instruction about a photo or a player, so the link is media. A link the
+       author labelled with their own words stays a link. */
+    const isMarkerForm = /^(youtube|video)$/i.test(label);
+    const block = a.parentElement;
+    const blockText = String(block ? block.textContent || "" : "");
+    const at = label ? blockText.indexOf(label) : -1;
+    const rest = at >= 0 ? blockText.slice(0, at) + blockText.slice(at + label.length) : blockText;
+    const bareAlone = !rest.replace(MARKER, "").trim() && extractYouTubeId(label) !== null
+                      && extractYouTubeId(label).videoId === info.videoId;
+    if (!isMarkerForm && !bareAlone && !MARKER.test(rest)) return;
+    swap(a, info);
+  });
+  /* a bare URL on its own line that marked left as plain text (no autolink) */
+  Array.prototype.slice.call(root.querySelectorAll("p")).forEach(p => {
+    if (p.closest(".media-embed-wrapper") || p.querySelector("img,iframe,svg,a")) return;
+    const txt = String(p.textContent || "").trim();
+    if (!txt || txt.length > 220) return;
+    const info = extractYouTubeId(txt.replace(MARKER, "").trim());
+    if (info) swap(p, info);
+  });
+  return made;
+}
+
+/* ================= Media layout: size + alignment =================
+   The marker in the markdown is the source of truth. A resize therefore writes
+   @@align:size@@ back into the text (Uni.note's updateMediaMarker) and lets the
+   normal render pipeline redraw — the DOM is never the only copy, so a resize
+   survives a reload, an export and a sync to another device. */
+let MEDIA_TARGET = null;        // the wrapper the pop-ups are pointing at
+function activeTextSurface(){
+  const reEd = $("#read-edit"), reTa = $("#re-input");
+  if (reEd && !reEd.hidden && reTa) return { kind: "read-edit", el: reTa };
+  const rv = $("#view-read");
+  if (rv && !rv.hidden && curNote) return { kind: "read-page", el: null };
+  const ed = $("#editor");
+  if (ed) return { kind: "desk", el: ed };
+  return null;
+}
+function surfaceText(s){
+  if (!s) return "";
+  if (s.kind === "read-page") return String((curNote && curNote.content) || "");
+  return String(s.el.value || "");
+}
+function setSurfaceText(s, text){
+  if (!s) return;
+  if (s.kind === "read-page"){
+    if (curNote){ curNote.content = text; curNote.updated = Date.now(); }
+    /* the desk's textarea is the store's source for the open note, so it has to
+       carry the same text — otherwise the save below would write the pre-resize
+       copy back over the change */
+    try { const ed = $("#editor"); if (ed) ed.value = text; } catch(_){}
+    try { saveNotesStore(); } catch(_){}
+    try { renderNotesList(); } catch(_){}
+    try { renderReadKeeping(); } catch(_){}
+    return;
+  }
+  const ta = s.el;
+  ta.value = text;
+  /* the textarea's own input handler owns the dirty flag, snapshots, autosave
+     and re-render — dispatching it keeps every guarantee in one place */
+  try { ta.dispatchEvent(new Event("input", { bubbles: true })); } catch(_){}
+  if (s.kind === "read-edit"){
+    const pv = $("#re-preview");
+    if (pv && !pv.hidden){ try { setRawMode(false); } catch(_){} }
+  }
+}
+function mediaLineMatches(line, hint){
+  if (!line || !hint || !hint.src) return false;
+  return line.indexOf(hint.src) !== -1;
+}
+function mediaMarker(align, size){
+  return "@@" + (YT_ALIGNS.indexOf(align) >= 0 ? align : "center") + ":" +
+                (YT_SIZES.indexOf(size) >= 0 ? size : "medium") + "@@";
+}
+/* Rewrites (or adds) the marker on the line that owns this photo or player.
+   Returns the new text, or null when the line could not be found — in which
+   case the caller must not pretend the resize was saved. */
+function updateMediaMarker(text, hint, align, size){
+  if (!hint) return null;
+  const lines = String(text == null ? "" : text).split("\n");
+  let idx = -1;
+  if (Number.isFinite(hint.line) && hint.line >= 0 && hint.line < lines.length
+      && mediaLineMatches(lines[hint.line], hint)) idx = hint.line;
+  if (idx < 0){ for (let i = 0; i < lines.length; i++){ if (mediaLineMatches(lines[i], hint)){ idx = i; break; } } }
+  if (idx < 0) return null;
+  const stripped = lines[idx].replace(/@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/g, "").replace(/\s+$/, "");
+  lines[idx] = stripped + " " + mediaMarker(align, size);
+  return lines.join("\n");
+}
+/* Which line of the markdown owns this photo or player, and what to look for on
+   that line. Both are stamped during render (see stampMediaLines) because an
+   image's on-screen src is a data URL that never appears in the text. */
+function hintForWrapper(wrap){
+  if (!wrap) return null;
+  const ref = wrap.getAttribute("data-src-ref") || "";
+  const line = Number(wrap.getAttribute("data-src-line"));
+  const videoId = wrap.getAttribute("data-video-id") || "";
+  const src = ref || videoId;
+  if (!src) return null;
+  return { videoId, src, line: Number.isFinite(line) ? line : NaN };
+}
+function mediaKeyOf(wrap){
+  if (!wrap) return "";
+  const v = wrap.getAttribute("data-video-id");
+  if (v) return "yt:" + v;
+  const ref = wrap.getAttribute("data-src-ref");
+  if (ref) return "ref:" + ref;
+  const img = wrap.querySelector("img");
+  return img ? "src:" + String(img.getAttribute("src") || "").slice(-48) : "";
+}
+function findWrapperByKey(key, root){
+  if (!key) return null;
+  const scope = root || document;
+  const all = scope.querySelectorAll ? scope.querySelectorAll(".media-embed-wrapper") : [];
+  for (let i = 0; i < all.length; i++) if (mediaKeyOf(all[i]) === key) return all[i];
+  return null;
+}
+/* The media tokens in a markdown source, line by line, in document order. Block
+   media keeps its order through marked, so the Nth wrapper in the rendered tree
+   belongs to the Nth token here — that is how a photo's gear finds its own line
+   without ever comparing data URLs. */
+function mediaTokensByLine(md){
+  const MARKER = /@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/;
+  const target = m => { const inner = /\(([^)]*)\)/.exec(m); return inner ? inner[1] : ""; };
+  const out = [];
+  String(md == null ? "" : md).split("\n").forEach((line, i) => {
+    /* Only what will actually become a wrapper is counted, and in the same order
+       the render produces: every image, the [youtube](…) / [video](…) marker
+       form, a bare video link alone on its line, and a labelled link only when a
+       directive on that line says it is media. Counting a labelled link without
+       a directive would shift every later photo onto the wrong line. */
+    const tokens = [];
+    (line.match(/!\[[^\]]*\]\(([^)]*)\)/g) || []).forEach(m => tokens.push(target(m)));
+    (line.match(/\[(?:youtube|video)\]\(([^)]*)\)/gi) || []).forEach(m => {
+      const info = extractYouTubeId(target(m));
+      if (info) tokens.push(info.videoId);
+    });
+    if (!tokens.length){
+      const bare = extractYouTubeId(line.replace(MARKER, "").trim());
+      if (bare) tokens.push(bare.videoId);
+      else if (MARKER.test(line)){
+        const labelled = (line.match(/\[[^\]]*\]\(([^)]*)\)/g) || [])
+          .map(m => extractYouTubeId(target(m))).filter(Boolean);
+        if (labelled.length) tokens.push(labelled[0].videoId);
+      }
+    }
+    tokens.forEach(tk => out.push({ line: i, ref: tk }));
+  });
+  return out;
+}
+function stampMediaLines(root, md){
+  if (!root || !root.querySelectorAll || md == null) return 0;
+  const tokens = mediaTokensByLine(md);
+  const wraps = root.querySelectorAll(".media-embed-wrapper");
+  let n = 0;
+  for (let i = 0; i < wraps.length && i < tokens.length; i++){
+    wraps[i].setAttribute("data-src-line", String(tokens[i].line));
+    if (tokens[i].ref) wraps[i].setAttribute("data-src-ref", String(tokens[i].ref));
+    n++;
+  }
+  return n;
+}
+function setMediaLayout(wrap, align, size){
+  if (!wrap) return false;
+  const a = YT_ALIGNS.indexOf(align) >= 0 ? align : (wrap.getAttribute("data-align") || "center");
+  const s = YT_SIZES.indexOf(size) >= 0 ? size : (wrap.getAttribute("data-size") || "medium");
+  const surface = activeTextSurface(), hint = hintForWrapper(wrap);
+  const text = surfaceText(surface);
+  /* the element answers immediately, then the markdown is made to agree */
+  wrap.setAttribute("data-align", a);
+  wrap.setAttribute("data-size", s);
+  const key = mediaKeyOf(wrap), scope = wrap.closest("#read-page") || wrap.closest("#re-preview") || wrap.parentNode;
+  const next = updateMediaMarker(text, hint, a, s);
+  if (next !== null && next !== text){
+    setSurfaceText(surface, next);
+    /* the re-render replaced every node, so re-select the same media by identity */
+    selectMedia(findWrapperByKey(key, scope) || findWrapperByKey(key, document));
+    return true;
+  }
+  /* nothing to write back to (a detached preview, or a line we could not find):
+     the wrapper has already changed on screen, and says so honestly */
+  selectMedia(wrap);
+  return false;
+}
+function selectMedia(wrap){
+  MEDIA_TARGET = (wrap && wrap.classList && wrap.classList.contains("media-embed-wrapper")) ? wrap : null;
+  syncMediaUi(MEDIA_TARGET);
+  return MEDIA_TARGET;
+}
+function syncMediaUi(wrap){
+  const badge = $("#re-media-badge");
+  if (badge){
+    if (!wrap) badge.hidden = true;
+    else {
+      badge.hidden = false;
+      const kind = wrap.getAttribute("data-media-type") === "video" ? "Video" : "Photo";
+      const pct = YT_SIZE_PCT[wrap.getAttribute("data-size")] || 100;
+      const b = badge.querySelector("b");
+      if (b) b.textContent = kind + " · " + (wrap.getAttribute("data-align") || "center") + " · " + pct + "%";
+    }
+  }
+  [["#fmt-sizes", "media-size", "data-size"], ["#fmt-aligns", "media-align", "data-align"],
+   ["#mp-sizes", "mp-size", "data-size"], ["#mp-aligns", "mp-align", "data-align"],
+   ["#yt-sizes", "yt-size", null], ["#yt-aligns", "yt-align", null]].forEach(([sel, attr, from]) => {
+    const box = $(sel); if (!box) return;
+    const want = (from && wrap) ? wrap.getAttribute(from) : null;
+    Array.prototype.forEach.call(box.querySelectorAll("[data-" + attr + "]"), b => {
+      if (!want) return;
+      b.setAttribute("aria-checked", b.getAttribute("data-" + attr) === want ? "true" : "false");
+    });
+  });
+  const chip = $("#fmt-target");
+  if (chip){
+    chip.textContent = "";
+    const c = document.createElement("span");
+    c.className = "pop-chip";
+    c.textContent = wrap
+      ? (wrap.getAttribute("data-media-type") === "video" ? "Video player" : "Photo") + " — " +
+        (YT_SIZE_PCT[wrap.getAttribute("data-size")] || 100) + "% · " + (wrap.getAttribute("data-align") || "center")
+      : "Nothing selected — tap the gear on a photo or a player";
+    chip.appendChild(c);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".active-media-selected"), el => el.classList.remove("active-media-selected"));
+  if (wrap && wrap.classList) wrap.classList.add("active-media-selected");
+  const sub = $("#media-pop-sub");
+  if (sub) sub.textContent = !wrap ? "Applies to the photo or player you tapped."
+    : (wrap.getAttribute("data-media-type") === "video" ? "Applies to the video player you tapped." : "Applies to the photo you tapped.");
+}
+/* The gear on every photo and player — and a click on the media itself — opens
+   the same pop-up: one control surface for both media types. */
+document.addEventListener("click", e => {
+  const gear = e.target.closest && e.target.closest(".media-adjust-trigger");
+  const wrap = gear ? gear.closest(".media-embed-wrapper")
+                    : (e.target.closest && e.target.closest(".media-embed-wrapper"));
+  if (!wrap || !isReadSurface(wrap)) return;              // the sheet has no controls
+  if (!gear && e.target.closest("iframe,a,button,input")) return;
+  e.preventDefault();
+  selectMedia(wrap);
+  popOpen("media-pop");
+});
+/* Gives every photo in the reading view the same wrapper, gear and size rules a
+   video has — that is what makes images resizable exactly like Uni.note's. */
+function decorateMedia(root){
+  if (!root || !root.querySelectorAll || !isReadSurface(root)) return;
+  Array.prototype.forEach.call(root.querySelectorAll(".media-embed-wrapper"), w => {
+    if (w.getAttribute("data-media-type") === "video") return;
+    w.setAttribute("data-media-type", "image");
+    if (!w.classList.contains("image-embed-wrapper")) w.classList.add("image-embed-wrapper");
+    if (!w.querySelector("[data-media-gear]")) w.appendChild(gearButton("Adjust photo size and alignment", "Resize or move this photo"));
+  });
+  Array.prototype.forEach.call(root.querySelectorAll("img"), img => {
+    if (img.closest(".media-embed-wrapper") || img.closest(".yt-print-card")) return;
+    const host = img.parentElement;
+    if (!host || host.tagName === "TD" || host.tagName === "TH" || host.tagName === "LI") return;
+    if (host.tagName === "FIGURE" && host.querySelector("figcaption")) return;   // a captioned figure stays as it is
+    /* an @@align:size@@ directive already boxed this photo: upgrade that box into
+       the Uni.note wrapper instead of nesting a second one inside it. A directive
+       next to the picture makes the box an inline span, which cannot carry a
+       width, so it is turned into a block here. */
+    const boxed = img.closest(".md-media");
+    if (boxed){
+      boxed.classList.add("media-embed-wrapper", "image-embed-wrapper");
+      boxed.setAttribute("data-media-type", "image");
+      if (boxed.tagName === "SPAN") boxed.style.display = "block";
+      if (!boxed.querySelector("[data-media-gear]")) boxed.appendChild(gearButton("Adjust photo size and alignment", "Resize or move this photo"));
+      return;
+    }
+    /* No size or alignment is invented here: a photo the author gave no
+       @@align:size@@ directive to keeps filling the measure exactly as before,
+       and the gear is what adds a directive when they want one. */
+    const wrap = document.createElement("div");
+    wrap.className = "media-embed-wrapper image-embed-wrapper md-media";
+    wrap.setAttribute("data-media-type", "image");
+    host.insertBefore(wrap, img);
+    wrap.appendChild(img);
+    wrap.appendChild(gearButton("Adjust photo size and alignment", "Resize or move this photo"));
+  });
+}
+
+
+/* @@align:size@@ — attach the directive to the nearest media element and clean the marker */
+function findMediaForTextNode(tn){
+  const sel = ".media-embed-wrapper, img, .yt-card, [data-yt], a[href*='youtube.com'], a[href*='youtu.be']";
+  let node = tn.parentElement;
+  for (let guard = 0; node && node.id !== "read-page" && guard < 8; guard++, node = node.parentElement){
+    const kids = Array.from(node.children);
+    const idx = kids.indexOf(tn.parentElement);
+    for (let i = (idx === -1 ? kids.length - 1 : idx - 1); i >= 0; i--){
+      if (kids[i].matches && kids[i].matches(sel)) return kids[i];
+      const hit = kids[i].querySelector && kids[i].querySelector(sel);
+      if (hit) return hit;
+    }
+    if (node.matches && node.matches(sel)) return node;
+    const own = node.querySelector && node.querySelector(sel);
+    if (own) return own;
+  }
+  return null;
+}
+function wrapMedia(el, align, size){
+  if (!el || !el.parentElement) return;
+  /* a photo or player that already wears Uni.note's wrapper is sized in place —
+     wrapping it again would apply the size twice */
+  const existing = el.closest ? el.closest(".media-embed-wrapper") : null;
+  if (existing){
+    if (align) existing.setAttribute("data-align", align);
+    if (size) existing.setAttribute("data-size", size);
+    existing.classList.add("md-media");
+    return;
+  }
+  let box = el.closest ? el.closest(".md-media") : null;
+  if (!box){
+    const block = el.parentElement;
+    const only = block && block.children.length === 1 && !String(block.textContent || "").trim();
+    if (only && block.tagName !== "LI" && block.tagName !== "TD"){
+      box = block;
+    } else {
+      box = document.createElement("span");
+      el.parentElement.insertBefore(box, el);
+      box.appendChild(el);
+    }
+  }
+  box.classList.add("md-media");
+  if (align) box.setAttribute("data-align", align);
+  if (size) box.setAttribute("data-size", size);
+}
+function applyMediaDirectives(root){
+  if (!root) return 0;
+  const hits = [];
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let tn;
+    while ((tn = walker.nextNode())){
+      if (tn.nodeValue && tn.nodeValue.indexOf("@@") !== -1) hits.push(tn);
+    }
+  } catch(_){ /* no TreeWalker: markers simply stay inert text */ }
+  let applied = 0;
+  hits.forEach(tn => {
+    const re = /@@\s*([a-zA-Z]*)\s*(?::\s*([a-zA-Z]*)\s*)?@@/g;
+    const text = tn.nodeValue;
+    let m, align = "", size = "";
+    while ((m = re.exec(text))){
+      const a = String(m[1] || "").toLowerCase(), b = String(m[2] || "").toLowerCase();
+      if (/^(left|center|right)$/.test(a)) align = a;
+      if (/^(small|medium|large|full)$/.test(b)) size = b;
+      else if (/^(small|medium|large|full)$/.test(a)) size = a;
+    }
+    tn.nodeValue = text.replace(/@@\s*[a-zA-Z]*\s*(?::\s*[a-zA-Z]*\s*)?@@/g, "");
+    if (!align && !size) return;
+    const target = findMediaForTextNode(tn);
+    if (target){ wrapMedia(target, align, size); applied++; }
+  });
+  root.querySelectorAll("p, div").forEach(p => {
+    if (p.classList.contains("md-media")) return;
+    if (!String(p.textContent || "").trim() && !p.querySelector("img,svg,iframe,video,a")) p.remove();
+  });
+  return applied;
+}
+
+/* =================================================================== *
+ * Segment anchors: reading, editing and previewing stay in one place
+ * ---------------------------------------------------------------------
+ * The reading view, its inline editor and the editor's preview all show the same
+ * markdown. Switching between them used to throw the reader back to the top of the
+ * note, so every rendered block now learns which span of the source produced it, and
+ * each surface hands the next one an offset to land on. The mapping is derived from
+ * the markdown (blank-line blocks, fence- and LaTeX-aware) rather than stored, so it
+ * can never disagree with the note.
+ * =================================================================== */
+function mdBlocks(md){
+  const src = String(md == null ? "" : md);
+  const lines = [];
+  let p = 0;
+  src.split("\n").forEach(text => { lines.push({ text, start: p, end: p + text.length }); p += text.length + 1; });
+  const out = [];
+  let cur = null, fence = null, latexClose = null, envs = 0;
+  const flush = () => { if (cur){ out.push(cur); cur = null; } };
+  lines.forEach((ln, i) => {
+    const t = ln.text.trim();
+    const fm = /^(`{3,}|~{3,})/.exec(t);
+    if (fm && !fence){                       // a fence always starts its own block
+      flush();
+      cur = { start: ln.start, end: ln.end, line: i, text: ln.text };
+      fence = fm[1];
+      return;
+    }
+    if (fence){
+      cur.end = ln.end; cur.text = src.slice(cur.start, ln.end);
+      if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length){ fence = null; flush(); }
+      return;
+    }
+    const inside = envs > 0 || !!latexClose;
+    if (!inside && t === ""){ flush(); return; }
+    if (!inside && !cur){
+      if (t.startsWith("$$") && !(t.length > 2 && t.endsWith("$$"))) latexClose = "$$";
+      else if (t.startsWith("\\[") && !t.endsWith("\\]")) latexClose = "\\]";
+    }
+    for (const m of ln.text.matchAll(/\\(begin|end)\{([^}]+)\}/g)){
+      if (m[1] === "begin") envs++; else if (envs > 0) envs--;
+    }
+    if (latexClose === "$$" && (t === "$$" || (t.length > 2 && t.endsWith("$$")))) latexClose = null;
+    else if (latexClose === "\\]" && t.endsWith("\\]")) latexClose = null;
+    if (!cur) cur = { start: ln.start, end: ln.end, line: i, text: ln.text };
+    else { cur.end = ln.end; cur.text = src.slice(cur.start, ln.end); }
+  });
+  flush();
+  return out;
+}
+/* Which block holds a character offset? Pure, so it can be tested without layout. */
+function blockAtOffset(blocks, offset){
+  const list = Array.isArray(blocks) ? blocks : [];
+  const at = Number(offset) || 0;
+  for (let i = 0; i < list.length; i++){
+    const b = list[i];
+    if (at >= (b.start || 0) && at <= (b.end || 0)) return b;
+    if ((b.start || 0) > at) return list[Math.max(0, i - 1)];
+  }
+  return list.length ? list[list.length - 1] : null;
+}
+/* Stamp every top-level rendered block with the source span it came from. */
+function stampBlocks(root, md){
+  if (!root || !root.children) return 0;
+  const blocks = mdBlocks(md);
+  if (!blocks.length) return 0;
+  const norm = s => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  const kids = Array.from(root.children);
+  let bi = 0, done = 0;
+  kids.forEach(el => {
+    if (bi >= blocks.length) return;
+    const b = blocks[bi];
+    /* a media wrapper's text is the print card's, not the source's, so its own
+       line stamp decides; everything else is matched on its first words and falls
+       back to document order */
+    const lineStamp = el.getAttribute && el.getAttribute("data-src-line");

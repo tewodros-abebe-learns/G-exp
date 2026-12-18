@@ -338,8 +338,9 @@ left/centre/right, underline (`<u>`), highlight (`<mark>`), `π` (`$…$`), imag
 **Preference panel (`#read-prefs`)** gained: **Zoom level** (70–160 %, clamped, applied as `zoom` on both
 the page and the editor preview), a **storage meter** (`refreshUsageMeter` counts every `cs-studio:*`
 localStorage entry — keys keep their prefix through `nsKey`, so account-scoped keys are included — against
-the 5 MB budget), **Toggle fullscreen**, **Vault export (.json)** (all notes + folders), **This note (.md)**
-and **This note (.json)**, and **Full edit in the design studio**. Font cards now show Uni.note's
+the 5 MB budget), **Toggle fullscreen**, **Export this note or one section**, **Import a .md, .json or
+.html file** — the three separate export buttons became one pop-up with a scope and a format, see §13 — and
+**Full edit in the design studio**. Font cards now show Uni.note's
 *`Name — The quick brown fox jumps over the lazy dog`* line plus a description of what each face is for.
 `READ_DEFAULTS` gained `zoom:100, align:"left", editSize:"m"` and `normalizeReadPrefs` clamps/validates all
 three, so an older saved preference object still loads.
@@ -372,9 +373,9 @@ and `build_online.py` still reassembles `app.js` byte-identically (the new CSS s
 
 §9–§11 ported Uni.note's *features*. This pass ports its **look and its forgiving behaviour**, and removes
 the last places where this app still felt like a different product. Everything below is gated by
-`tools/tests/test_uninative_jsdom.mjs` (**52 checks**) plus new gates in the existing suites; the whole
-set is **277 checks across six suites**, all `CLEAN`, and 19 deliberate regressions (mutants) were each
-verified to be caught by at least one gate.
+`tools/tests/test_uninative_jsdom.mjs` (**52 checks**, since grown to **93** by §13) plus new gates in the
+existing suites; the whole set was **277 checks across six suites** (now **323**), all `CLEAN`, and 19
+deliberate regressions (mutants) were each verified to be caught by at least one gate.
 
 **Design system — one theme, three variants, no warm palette left.**
 
@@ -409,8 +410,9 @@ clamps to the same ranges, so an old saved sheet still loads inside them.
 **Pop-up editors.** Uni.note's dialogs replace the inline rows: `#re-insert-pop` (photo · video ·
 formula), `#re-format-pop`, `#re-color-pop` (six highlight colours + custom), `#re-youtube-pop`
 (URL validation, thumbnail, size and alignment chips) and `#media-pop` (the gear's own editor), plus
-`#trash-pop`. The toolbar stays **eight controls on one row** — three carry `data-pop-for` and
-`aria-expanded`; none of the old S/M/L/align buttons moved into a pop-up. `wirePopControls()` is
+`#trash-pop`. The toolbar stayed **eight controls on one row** — three carry `data-pop-for` and
+`aria-expanded`; none of the old S/M/L/align buttons moved into a pop-up. (§13 has since grouped the bar
+into five labelled groups of ten, adding Bold and Italic and a status read-out.) `wirePopControls()` is
 idempotent (`dataset.popWired`), runs after every dialog exists, and closing works by X, Escape,
 backdrop click and *Cancel* — never by leaving the reading view open behind a dismissed pop-up.
 jsdom has no `dialog.showModal`, so the gates open pop-ups through `setAttribute("open","")` and drive
@@ -447,3 +449,100 @@ folder or note and unfiles on `""`; the app's last `placeholder=` attribute is g
 `aria-describedby`); no tooltip merely repeats its control's accessible name; and `decorateMedia` upgrades
 an ancestor `.md-media` box — including an inline `SPAN` produced by a directive, which is turned into a
 block so it can carry a width.
+
+## 13. Sections, a real export/import, nested folders, and the last of the jank (2026-12-18)
+
+§12 made the app *look* like Uni.note. This round makes it *behave* like it where the behaviour was still
+missing, and fixes the two things that felt broken on screen. Nothing here needed a migration: sections are
+derived, folders stay in `app_state`'s `home` row, and exports are files.
+
+**Sections are derived from the note, never stored.** The owner's rule was explicit: no `sections[]` in the
+store. `mdHeadings(md)` finds ATX and setext headings while ignoring anything inside a fence, and
+`parseSections(md, fallbackTitle)` turns them into contiguous spans — `level` is 1 when the note has any H1,
+otherwise 2 when it has any H2, otherwise 0 ("Whole note"); text before the first heading is a section of its
+own. Each section carries `{index, level, text, line, start, end, blockStart, headings[]}`, and slicing the
+source by `start`/`end` gives the markdown back byte for byte, which is what makes *Export this section*
+honest. `paintSectionChrome()` rebuilds the `<option>` list only when a `level|text` pair actually changed
+(so typing does not throw the dropdown away), hides the whole chrome for a one-section note, and writes
+"3 / 7". The **Outline** drawer (`#read-outline`) lists every heading at its own indent, `readScrollSpy()`
+marks the current one from the block under the viewport top, and `jumpToHeading()` scrolls, flashes
+`.rd-flash` for 1800 ms and puts the caret on the source offset. `selectSection(i, opts)` jumps **unless**
+`opts.jump === false`, which is what lets the editor open on the right section without yanking the page.
+`Alt+↑/↓` walks sections from the caret — a reverse loop, because the forward scan landed on the section the
+caret was already in. Open/closed state persists in `cs-studio:readoutline:v1`.
+
+**Export and import are one pop-up each, and they round-trip.** The three dead-end buttons (vault `.json`,
+note `.md`, note `.json`) became `#export-pop` with a scope (**this section / the whole note / everything**)
+and a format (**Markdown / JSON / Web page**), plus `#pf-import` for a file. `buildExport(scope, format)`
+returns `{name, mime, text, scope, format, label}` or `{error}` — section scope on a note with no sections
+says *"This note has no sections yet. Add a heading with # to split it."* rather than silently exporting
+everything. JSON carries `{app:"G/note.", version:1, kind:"note|note-section|vault", …}`; the vault form adds
+`notes[]` and `folders`. Markdown for a vault starts `<!-- gnote-vault 1 -->` and joins notes with
+`\n\n---\n\n`, prefixing `# title` when the note has no H1. The HTML export is a **self-contained page**:
+a CSP that allows no script and no connect, `:root` rebuilt from `exportTokenBlock()`'s thirteen computed
+tokens, KaTeX's CSS with `url(fonts/…)` rewritten to the pinned jsDelivr path, the same `.doc-head/-body/-foot`
+chrome, and the source markdown in a `<script type="application/json" id="gnote-source">` with `<` escaped as
+`\u003c` so the block cannot be closed early. `renderForExport(md)` builds a hidden `.export-stage`, runs the
+real `readMarkdownToNode` + `postProcess` chain and then strips every editing affordance
+(`.media-adjust-trigger`, `[data-pop-for]`, buttons, `data-blk-*`), so the page shows what Read shows minus
+the controls. On the way back, `htmlToMarkdown` skips `script|style|noscript|template` **at block level** and
+converts a block-level `iframe` to `[youtube](…?t=Ns)` (or `[src](src)`) and an `img` to `![alt](src)` —
+without that, importing someone else's page buried live script tags in the note. `planImport(text, fileName)`
+returns `{ok, kind, notes[], folders[], errors[], warnings[]}` for `markdown|vault|note|html`, refuses with
+exactly *"That file is empty." / "That is not valid JSON." / "No notes were found in that file." / "That file
+has more than 2000 notes."*, and warns (never fails) on a duplicate id. `applyImport(plan)` awaits
+`extractInlineImages`, adds folders at `order = max+1`, appends notes with fresh `uidFor("note")` ids and
+`isImported:true`, writes the filings, saves, switches to the first note, schedules the cloud push and
+re-renders Home. A Uni.note vault (`{format:"uninote-vault", version:2}`) imports too, with a nested parent
+remapped to the new ids.
+
+**Folders nest.** `homeState()` is now `{folders:[{id, name, order, parentId}], folderOf:{noteId:fid}}` in
+the same `HOME_KEY`, so an existing store loads unchanged. `normalizeHome` is the only place that defends
+against bad data, and it defends against all of it: an unknown or self parent becomes the top level, a cycle
+is cut at the folder that closes it, anything deeper than `FOLDER_MAX_DEPTH = 50` is flattened to the limit
+(all 60 folders of a 60-deep chain survive), the list caps at 200 and names at 80 characters. Helpers:
+`folderChildren` (sorted by `order`), `folderParentId`, `folderAncestors` (root-first), `folderDepth`,
+`folderDescendants`, `canMoveFolder(fid, target)` — false for self, for any descendant, for an unknown
+folder, for an empty id, and also false when the branch below would exceed the depth limit — `moveFolder`,
+`folderNoteCount(fid, deep)`, `foldersVisibleToQuery(q)` and `folderRowHtml(f, depth, q, keep)`.
+`createFolder(name, parentId)` opens the branch it just made; `deleteFolder` re-parents children upward and
+un-files its notes, never deleting one. Branch state is a `HOME_OPEN` Set persisted in
+`cs-studio:hometree:v1`. **Breadcrumbs** (`homeCrumbsHtml`) sit above the list — `All notes / Maths /
+Algebra / Quadratics` — and each crumb is a filter. *Move* opens `#movedlg`, whose `<select>` is built by
+`moveTargets(fid)`: top level first, then every folder indented by depth with `↳`, **excluding the folder and
+everything under it**, with the current parent pre-selected. Filing still runs through the same account-scoped
+`app_state` mirror, so `mergeHomeState` needed no change.
+
+**The inspector stopped gliding.** `.inspector-head` was `position:sticky` with translucent glass and a
+backdrop blur, so every slider scrolled visibly *through* the sidebar's own title — the settings appeared to
+slide under it. A sticky header has to hide what passes behind it: the head is opaque `var(--panel-2)` now.
+Each group's label is sticky too, at `top:var(--insp-head-h,0px)`, so a long group keeps the heading that
+says what its settings belong to; `syncHeaderHeight()` measures the head into that variable next to
+`--header-h`, on resize, on open/close, and on any group `toggle` (capture phase, because `toggle` does not
+bubble), since the head re-wraps on a narrow sidebar.
+
+**Dragging a slider costs one repaint, not sixty.** Profiling found `readControls()` running on every
+`input` event: nineteen sliders read back, every range fill and output label rewritten, preset chips
+re-marked, the theme button restyled, ~40 custom properties set on `<html>` and the settings written to
+storage — 5.4 ms of DOM churn per event before the browser had recalculated style or laid out a page, with
+sixty events a second on a drag. The sheet still follows the thumb (`applyCSSVars()` stays synchronous, and
+the dragged control keeps its own fill and readout), but the panel repaint is coalesced to one per animation
+frame (`applySettingsToControlsSoon`), the storage write to one per drag (`persistSettingsSoon`, 260 ms), and
+`change` — which fires when you let go — flushes both, as does `flushEverything()` on `pagehide`. The same
+drag now costs 2.5 ms a tick and writes once.
+
+**Gates.** `test_uninative_jsdom.mjs` grew to **93 checks** (§8 sections and outline, §9 export, §10 import,
+§11 the folder tree), `test_features_jsdom.mjs` to **56** (drag coalescing, the sticky offset being
+re-measured on a group toggle), `test_polish_jsdom.mjs` to **26** (the head is opaque and its group labels
+stick below it — a CSS-text gate, because jsdom has no layout to show the gliding), `test_uniparity_jsdom.mjs`
+rewrote its two toolbar gates for the five labelled groups (**32**), and `test_unimerge_jsdom.mjs` rewrote its
+flat-folder gate for breadcrumbs (**53**). **323 checks across six suites, all `CLEAN`.** Twenty deliberate
+regressions were run against them and nineteen were caught; the survivor is provably equivalent —
+`moveTargets()` lists a folder's descendants in `blocked`, but `walk()` never descends into a blocked folder,
+so they cannot be offered either way, confirmed by diffing both builds' output.
+
+**Also in this round:** two product bugs found by probing rather than by reading. A shared YouTube link with
+a second `?` (`watch?v=ID?foo=1`) parsed `v` as `"ID?foo=1"` and produced a dead player — `extractYouTubeId`
+now splits the tail. And the reading editor's word count claimed *"0 min read"* for an empty note; it is
+`max(1, ceil(words / 180))`, because a reader is never told there is nothing to read while they are looking
+at the page.

@@ -33,8 +33,8 @@
 .pagefoot{position:absolute;left:calc(var(--margin-mm)*1mm);right:calc(var(--margin-mm)*1mm);bottom:4.5mm;display:flex;justify-content:space-between;gap:6mm;font-size:7pt;color:#333;pointer-events:none}
 .pagefoot span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pagefoot span:last-child{flex:0 0 auto}
-.fatal-error{width:min(var(--page-w),100%);margin:0 auto;background:var(--bg-surface);border:1px solid var(--danger);border-radius:14px;padding:22px 24px;color:#7a2020;box-shadow:var(--shadow);line-height:1.55}
-.fatal-error strong{display:block;font-size:15px;margin-bottom:6px;color:#8d2626}
+.fatal-error{width:min(var(--page-w),100%);margin:0 auto;background:var(--bg-surface);border:1px solid var(--danger);border-radius:14px;padding:22px 24px;color:var(--danger-text);box-shadow:var(--shadow);line-height:1.55}
+.fatal-error strong{display:block;font-size:15px;margin-bottom:6px;color:var(--danger-text)}
 .sheet{
   font-family:var(--sheet-font);
   font-weight:var(--body-weight);
@@ -105,7 +105,7 @@ dialog#clouddlg::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scr
 .cloud-lede{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
 .cloud-field{display:block;margin:0 0 10px}
 .cloud-field span{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2);margin-bottom:4px}
-.cloud-field input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2,#fff);color:var(--ink);font:inherit;font-size:13.5px}
+.cloud-field input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);color:var(--ink);font:inherit;font-size:13.5px}
 .cloud-field input:focus{outline:2px solid var(--accent);outline-offset:1px}
 .cloud-err{margin:2px 0 10px;font-size:12.5px;color:var(--danger);font-weight:600}
 .cloud-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px}
@@ -125,10 +125,10 @@ dialog#clouddlg::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scr
 .ask-card h2{margin:0;font-size:15px;line-height:1.3;color:var(--ink)}
 .ask-card p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
 .ask-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
-#ask-ok.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+#ask-ok.danger{background:var(--danger);border-color:var(--danger);color:var(--on-danger)}
 dialog#errors::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scrim-blur));-webkit-backdrop-filter:blur(var(--scrim-blur))}
 dialog#errors li{margin:.35em 0;font-family:ui-monospace,monospace;font-size:12px;word-break:break-word}
-.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,8px);background:var(--ink);color:#fff3d6;padding:9px 16px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:200;box-shadow:0 10px 28px rgba(0,0,0,.3);border:1px solid rgba(249,198,92,.25)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,8px);background:var(--toast-bg);color:var(--toast-ink);padding:9px 16px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:200;box-shadow:0 10px 28px rgba(0,0,0,.3);border:1px solid var(--toast-line);max-width:min(92vw,52ch)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* ============================= Note name + notes library ============================= */
@@ -177,7 +177,7 @@ dialog#notesdlg::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scr
   --text-main:#e3e3e3;
   --text-muted:#c4c7c5;
   --text-dim:#9aa0a6;
-  --text-faint:#80868b;
+  --text-faint:#8f959b;
   --border-subtle:#3c4043;
   --border-strong:#4a4e52;
   --accent:#8ab4f8;
@@ -192,6 +192,14 @@ dialog#notesdlg::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scr
   --scrim:rgba(0,0,0,.7);
   --glass:rgba(30,31,32,.92);
   --selection:rgba(138,180,248,.32);
+  --shadow-sm:0 1px 3px rgba(0,0,0,.45);
+  --knob-shadow:0 1px 4px rgba(0,0,0,.55);
+  --toast-bg:#28292a;
+  --toast-ink:#e3e3e3;
+  --toast-line:rgba(255,255,255,.14);
+  --danger-text:#f28b82;
+  --on-danger:#20070a;
+  --drop-bg:rgba(138,180,248,.16);
   --bg-wash:radial-gradient(1200px circle at 50% -140px, rgba(138,180,248,.10), transparent 70%);
 }
 :root[data-theme="black"]{
@@ -217,6 +225,14 @@ dialog#notesdlg::backdrop{background:var(--scrim);backdrop-filter:blur(var(--scr
   --scrim:rgba(0,0,0,.8);
   --glass:rgba(10,10,10,.92);
   --selection:rgba(138,180,248,.36);
+  --shadow-sm:0 1px 3px rgba(0,0,0,.60);
+  --knob-shadow:0 1px 4px rgba(0,0,0,.70);
+  --toast-bg:#171717;
+  --toast-ink:#f2f2f2;
+  --toast-line:rgba(255,255,255,.14);
+  --danger-text:#f28b82;
+  --on-danger:#20070a;
+  --drop-bg:rgba(138,180,248,.18);
   --bg-wash:none;                        /* true black stays flat, as Uni.note does */
 }
 /* Share: the "PDF ready" sheet (its tap is the user gesture the OS needs) */
@@ -451,7 +467,7 @@ body.outline-closed .outline-pane{display:none}
 .editor-search .btn.icon-only{width:28px}
 #editor-search-case{width:auto;padding:0 7px;font-size:11px;font-weight:800;letter-spacing:.02em}
 .editor-search .btn.active{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.editor-search .btn.active:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+.editor-search .btn.active:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:var(--on-accent)}
 
 /* Metrics-matched overlay that paints find hits above the textarea. It is
    empty (and therefore invisible) unless the find bar has matches. */

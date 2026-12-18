@@ -116,7 +116,7 @@ $$\vec{F}=m\vec{a}$$
 
   </div>
 
-  <input type="file" id="file-md" aria-label="Choose a Markdown file" accept=".md,.markdown,.txt,text/plain" hidden>
+  <input type="file" id="file-md" aria-label="Choose a Markdown, JSON or HTML file to import" accept=".md,.markdown,.txt,.json,.html,.htm,text/plain,application/json,text/html" hidden>
   <input type="file" id="file-img" aria-label="Choose images to insert" accept="image/*" hidden>
 </header>
 
@@ -162,7 +162,7 @@ $$\vec{F}=m\vec{a}$$
           <svg class="icon" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
           <span class="btn-label">Sample</span>
         </button>
-        <button class="btn small ghost" id="btn-import" title="Import a Markdown or text file">
+        <button class="btn small ghost" id="btn-import" title="Import a .md, .json or .html file">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7 9 5-5 5 5"/><path d="M4 19h16"/></svg>
           <span class="btn-label">Import</span>
         </button>
@@ -540,8 +540,8 @@ $$\vec{F}=m\vec{a}$$
     <div class="home-sec" id="home-recent-label">Recent notes</div>
     <div class="rows" id="home-recent"></div>
 
-    <div class="home-sec">Folders</div>
-    <div class="rows" id="home-folders"></div>
+    <div class="home-sec" id="home-folders-label">Folders</div>
+    <div class="rows tree" id="home-folders" role="tree" aria-label="Folders"></div>
   </div>
 </section>
 
@@ -551,6 +551,15 @@ $$\vec{F}=m\vec{a}$$
       <svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <div class="read-title" id="read-title">Reading</div>
+    <label class="rd-section" id="rd-section-wrap" title="This note is split into sections at its top headings">
+      <span class="rd-section-label" id="rd-section-label">Section</span>
+      <select class="rd-section-select" id="rd-section" aria-label="Jump to a section"></select>
+    </label>
+    <span class="rd-pos" id="rd-pos" aria-live="off">1 / 1</span>
+    <button class="rbtn icon" id="btn-read-outline" type="button" aria-label="Outline" aria-expanded="false"
+            title="Outline - every heading in this note">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+    </button>
     <button class="rbtn" id="btn-read-edit" type="button" title="Edit this note">
       <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
       <span>Edit</span>
@@ -563,22 +572,48 @@ $$\vec{F}=m\vec{a}$$
     </button>
   </div>
 
+  <nav class="read-outline" id="read-outline" hidden aria-label="Outline">
+    <div class="rd-out-head">
+      <span id="rd-out-count">No headings yet</span>
+      <button class="rbtn icon" id="btn-read-outline-close" type="button" aria-label="Close the outline">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="rd-out-list" id="rd-out-list"></div>
+  </nav>
+
   <div class="read-edit" id="read-edit" hidden>
     <div class="re-toolbar" role="toolbar" aria-label="Editing tools">
+      <div class="re-group" role="group" aria-label="Undo and redo">
       <button class="re-pill" id="re-undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/></svg></button>
-      <button class="re-pill" id="re-redo" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h3"/></svg></button>
+      <button class="re-pill" id="re-redo" type="button" aria-label="Redo" title="Redo (Ctrl+Y)"><svg class="icon" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4"/><path d="M20 9h-9a6 6 0 0 0 0 12h-2"/></svg></button>
+      </div>
       <span class="re-sep" aria-hidden="true"></span>
+      <div class="re-group" role="group" aria-label="Insert and place media">
       <button class="re-pill" id="re-insert" type="button" data-pop-for="re-insert-pop" aria-expanded="false" aria-haspopup="dialog" title="Insert a photo, a video or a formula">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="re-pill-label">Insert</span>
       </button>
       <button class="re-pill" id="re-layout" type="button" data-pop-for="re-format-pop" aria-expanded="false" aria-haspopup="dialog" title="Size and alignment">
         <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/></svg><span class="re-pill-label">Layout</span>
       </button>
+      </div>
+      <span class="re-sep" aria-hidden="true"></span>
+      <div class="re-group" role="group" aria-label="Format the selected words">
+      <button class="re-pill" id="re-bold" type="button" aria-label="Bold" title="Bold the selected words"><b>B</b></button>
+      <button class="re-pill" id="re-italic" type="button" aria-label="Italic" title="Italicise the selected words"><i>I</i></button>
       <button class="re-pill" id="re-underline" type="button" aria-label="Underline" title="Underline the selected words"><span style="text-decoration:underline">U</span></button>
       <button class="re-pill" id="re-highlight" type="button" data-pop-for="re-color-pop" aria-expanded="false" aria-haspopup="dialog" aria-label="Highlight" title="Highlight colour"><svg class="icon" viewBox="0 0 24 24"><path d="m5 19 3-1 10-10-2-2L6 16z"/><path d="M4 21h6"/></svg></button>
+      </div>
+      <span class="re-sep" aria-hidden="true"></span>
+      <div class="re-group re-status" role="group" aria-label="Where you are in the note">
       <span class="re-badge" id="re-media-badge" hidden><i class="dot" aria-hidden="true"></i><b>No photo or video selected</b></span>
+      <span class="re-stat" id="re-stat-section" title="The section you are editing">Whole note</span>
+      <span class="re-stat" id="re-stat-words" title="Words in this note, and how long it takes to read">0 words</span>
+      </div>
+      <div class="re-group re-commit" role="group" aria-label="View and save">
       <button class="re-pill" id="re-raw" type="button" aria-pressed="true">Preview</button>
       <button class="re-pill accent" id="re-save" type="button">Save</button>
+      </div>
     </div>
     <textarea class="re-input" id="re-input" spellcheck="false" aria-label="Note markdown"></textarea>
     <div class="read-page re-preview" id="re-preview" hidden></div>
@@ -619,11 +654,14 @@ $$\vec{F}=m\vec{a}$$
       <button class="pf-btn" id="pf-fullscreen" type="button">
         <svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Toggle fullscreen
       </button>
-      <button class="pf-btn primary" id="pf-vault" type="button">
-        <svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>Vault export (.json)
+      <button class="pf-btn primary" id="pf-export" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 19h16"/></svg>
+        Export this note or one section
       </button>
-      <button class="pf-btn" id="pf-md" type="button">This note (.md)</button>
-      <button class="pf-btn" id="pf-json" type="button">This note (.json)</button>
+      <button class="pf-btn" id="pf-import" type="button">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 19h16"/></svg>
+        Import a .md, .json or .html file
+      </button>
       <button class="pf-btn" id="pf-desk" type="button">Full edit in the design studio</button>
     </div>
   </div>
@@ -636,6 +674,34 @@ $$\vec{F}=m\vec{a}$$
 <!-- ========== Pop-ups: the editor's secondary controls (Uni.note's modal language) ==========
      Nothing here is a new surface: these are the size, alignment, colour, video and
      photo controls that used to crowd the toolbar, moved behind one tap each. -->
+
+<dialog id="export-pop" class="pop" aria-labelledby="export-title">
+  <div class="pop-head">
+    <div><h2 class="pop-title" id="export-title">Export</h2>
+      <p class="pop-sub">Take one section, the whole note, or everything with you.</p></div>
+    <button class="pop-x" type="button" data-pop-close="export-pop" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="pop-body">
+    <div class="pop-label">What to export</div>
+    <div class="pop-grid" id="ex-scope" role="radiogroup" aria-label="What to export">
+      <button class="pop-card" type="button" role="radio" data-ex-scope="section" aria-checked="false"><b>This section</b><span id="ex-scope-name">No sections yet</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-scope="note" aria-checked="true"><b>The whole note</b><span>Every section, in order</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-scope="vault" aria-checked="false"><b>Everything</b><span>All notes and folders</span></button>
+    </div>
+    <div class="pop-label">Format</div>
+    <div class="pop-grid" id="ex-format" role="radiogroup" aria-label="Export format">
+      <button class="pop-card" type="button" role="radio" data-ex-format="md" aria-checked="true"><b>Markdown</b><span>.md - plain text, editable anywhere</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-format="json" aria-checked="false"><b>JSON</b><span>.json - imports back exactly</span></button>
+      <button class="pop-card" type="button" role="radio" data-ex-format="html" aria-checked="false"><b>Web page</b><span>.html - opens in any browser, plays videos</span></button>
+    </div>
+    <p class="pop-hint" id="ex-hint" role="status">Choose a scope and a format.</p>
+  </div>
+  <div class="pop-foot">
+    <button class="btn ghost" type="button" data-pop-close="export-pop">Cancel</button>
+    <button class="btn primary" type="button" id="ex-go">Export</button>
+  </div>
+</dialog>
+
 <dialog id="re-insert-pop" class="pop" aria-labelledby="re-insert-title">
   <div class="pop-head">
     <div><h2 class="pop-title" id="re-insert-title">Insert</h2>
@@ -785,10 +851,24 @@ $$\vec{F}=m\vec{a}$$
 <dialog id="folderdlg" aria-labelledby="folderdlg-title">
   <form method="dialog" class="folder-card" id="folder-form">
     <h2 id="folderdlg-title">New folder</h2>
+    <p class="move-sub" id="folderdlg-sub"></p>
     <input id="folder-name" type="text" maxlength="80" aria-label="Folder name" autocomplete="off">
     <div class="folder-actions">
       <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
       <button type="submit" value="ok" class="btn small primary" id="folder-ok">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="movedlg" aria-labelledby="movedlg-title">
+  <form method="dialog" class="folder-card" id="move-form">
+    <h2 id="movedlg-title">Move folder</h2>
+    <p class="move-sub" id="move-sub">Choose where this folder belongs.</p>
+    <label class="move-label" for="move-target">Move into</label>
+    <select id="move-target" aria-label="Move into"></select>
+    <div class="folder-actions">
+      <button type="submit" value="cancel" class="btn small ghost">Cancel</button>
+      <button type="submit" value="ok" class="btn small primary" id="move-ok">Move</button>
     </div>
   </form>
 </dialog>

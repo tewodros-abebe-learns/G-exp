@@ -11,7 +11,7 @@
  *     makes vendor/ and the fonts instant on later visits.
  * Bump VERSION when the shell changes shape; old caches are dropped on activate.
  */
-const VERSION = "6";   // v6 adds the Uni.note-native design system, media players, pop-ups, Recently deleted and the storage retry lane
+const VERSION = "7";   // v7 adds derived sections and the outline, the export/import pop-ups, nested folders, the grouped editor toolbar and the opaque sticky inspector head
 const CACHE = "gnote-shell-v" + VERSION;
 const CORE = [
   "./",

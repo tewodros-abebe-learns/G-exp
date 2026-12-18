@@ -106,12 +106,16 @@ for t in targets:
 parts = [app_js[:cuts[0]], app_js[cuts[0]:cuts[1]], app_js[cuts[1]:cuts[2]], app_js[cuts[2]:]]
 assert ''.join(parts) == app_js
 
-# Share loads its PDF engine at runtime from vendor/; the CDN build has no
-# vendor folder, so point those two paths at the pinned jsdelivr builds.
+# Share loads its PDF engine at runtime from vendor/, and the HTML export fetches
+# KaTeX's stylesheet to inline it; the CDN build has no vendor folder, so point
+# those paths at the pinned jsdelivr builds. (The fetched katex.min.css is then
+# rewritten to absolute jsdelivr font URLs by katexCssForExport either way, so an
+# exported page renders math from the same 0.16.11 release in both flavours.)
 lib_map = {
     'vendor/html2canvas.min.js': 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',
     'vendor/jspdf.umd.min.js':   'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js',
     'vendor/supabase.min.js':    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
+    'vendor/katex.min.css':      'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css',
 }
 def _cdn(part):
     for local, cdn in lib_map.items():
