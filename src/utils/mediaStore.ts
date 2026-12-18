@@ -136,6 +136,45 @@ export async function getLocalMediaBlob(id: string): Promise<Blob | null> {
   return null;
 }
 
+/** Metadata only (id, age, size) — never keeps every Blob in memory. */
+export async function listLocalMediaMeta(): Promise<{ id: string; createdAt: number; size: number }[]> {
+  try {
+    const db = await openVault();
+    return await new Promise((resolve, reject) => {
+      const out: { id: string; createdAt: number; size: number }[] = [];
+      const tx = db.transaction(STORE, 'readonly');
+      const request = tx.objectStore(STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(out); return; }
+        const record = cursor.value as MediaRecord;
+        out.push({ id: record.id, createdAt: Number(record.createdAt) || 0, size: record.blob?.size || 0 });
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Drop one stored image. Only for blobs nothing references (see mediaCleanup). */
+export async function deleteLocalMediaBlob(id: string): Promise<void> {
+  const db = await openVault();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error || new Error('Could not remove the image'));
+  });
+  const url = resolved.get(id);
+  if (url) {
+    for (const [key, value] of [...resolved]) if (value === url) resolved.delete(key);
+    try { URL.revokeObjectURL(url); } catch { /* already gone */ }
+  }
+  notify();
+}
+
 export async function getAllLocalMediaBlobs(): Promise<{ id: string; blob: Blob; filename?: string }[]> {
   try {
     const db = await openVault();

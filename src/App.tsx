@@ -5,13 +5,13 @@ import { READING_FONTS, normalizeReadingFont, readingFontStack } from './lib/rea
 import { backupHtml } from './lib/htmlExport';
 import { getPwaState, subscribePwa, installPwa, applyPwaUpdate } from './lib/pwa';
 import { getMediaReferences, rewriteMediaReferences } from './lib/mediaPromotion';
-import { listTrash, addToTrash, removeFromTrash, takeFromTrash, type TrashEntry } from './lib/trash';
+import { listTrash, listAllTrash, addToTrash, removeFromTrash, takeFromTrash, type TrashEntry } from './lib/trash';
 import { authTransitionGuard } from './lib/cloudSync';
 import { getCloudWarning, subscribeCloudStatus, setCloudWarning } from './lib/cloudStatus';
 import { readLocalValue } from './lib/localPersistence';
 import { useMediaRevision } from './hooks/useMediaRevision';
 import { getStorageWarning, subscribeStorageWarnings, writeLocalValue, retryPendingWrites, hasPendingLocalWrites } from './lib/localPersistence';
-import { vaultPendingWrites, flushVaultWrites } from './lib/localVault';
+import { vaultPendingWrites, flushVaultWrites, listVaultScopes, readNotes } from './lib/localVault';
 import { parseContentIntoSegments, isMediaLine, replaceSegmentText, deleteSegment, updateMediaMarker, insertAtSelection } from './lib/sectionContent';
 export { parseContentIntoSegments } from './lib/sectionContent';
 export type { ContentSegment } from './lib/sectionContent';
@@ -29,7 +29,7 @@ import {
   getAuthUser, observeAuth, logout, retryAccountSync, pushFlaggedLocalNotes, setActiveAccount, subscribeCloudChanges, pullVault,
   createFolder, renameFolder, deleteFolderRecursive, getAllFolders, moveFolder, Folder,
   getAllNotes, createNote, updateNote, deleteNote, Note, NoteSection,
-  uploadImageFile, saveNoteDirect, saveFolderDirect, registerUserDoc, getTimestampMs, saveVaultMediaToCloud, checkMediaHealth, fetchVaultMediaFromCloud, pendingMediaUploads, restoreDeletedNote, pendingCloudChanges, invalidateMediaHealth,
+  uploadImageFile, saveNoteDirect, saveFolderDirect, registerUserDoc, getTimestampMs, saveVaultMediaToCloud, checkMediaHealth, fetchVaultMediaFromCloud, pendingMediaUploads, restoreDeletedNote, pendingCloudChanges, invalidateMediaHealth, mediaReceipts,
   type VaultUser
 } from './lib/backend';
 import {
@@ -52,15 +52,30 @@ import { cn } from './lib/utils';
 import { ConfirmModal, PromptModal, YouTubeModal, ImageModal } from './components/modals';
 import { AuthModal, DeviceStoragePanel } from './components/account';
 import TurndownService from 'turndown';
-import { getLocalMediaBlob, registerLocalImage, resolveLocalImage, forEachLocalMedia, sanitizeContentImages, getMediaCandidates, getPendingMediaWrites, subscribeMedia, compressImageFile, hydrateMedia } from './utils/mediaStore';
+import { getLocalMediaBlob, registerLocalImage, resolveLocalImage, forEachLocalMedia, sanitizeContentImages, getMediaCandidates, getPendingMediaWrites, subscribeMedia, compressImageFile, hydrateMedia, listLocalMediaMeta, deleteLocalMediaBlob } from './utils/mediaStore';
+import { selectOrphanMedia, totalBytes } from './lib/mediaCleanup';
+import { storageEstimate } from './lib/idb';
 
 // --- Custom UI Components ---
 const DEFAULT_AVATAR = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%23f1f5f9"/><rect x="22" y="24" width="22" height="18" rx="2" fill="%23cbd5e1" opacity="0.6"/><path d="M26 30h14M26 34h10" stroke="%2394a3b8" stroke-width="1.5" stroke-linecap="round"/><circle cx="50" cy="38" r="15" fill="%23fcd34d"/><path d="M37 32c0-8 6-14 13-14s13 4 13 10c0 4-2 6-4 8-1 0-3-4-8-4s-8 3-9 4c-3-2-5-3-5-4z" fill="%231e293b"/><circle cx="45" cy="38" r="1.8" fill="%230f172a"/><circle cx="55" cy="38" r="1.8" fill="%230f172a"/><path d="M48 43c1 1 3 1 4 0" stroke="%23b45309" stroke-width="1.5" stroke-linecap="round"/><path d="M28 85c0-18 10-26 22-26s22 8 22 26z" fill="%232563eb"/><path d="M44 59l6 14 6-14" fill="%231d4ed8"/><rect x="34" y="68" width="32" height="20" rx="2.5" fill="%230f172a"/><circle cx="50" cy="77" r="1.8" fill="%23ffffff" opacity="0.9"/><path d="M30 88h40a2 2 0 0 1 2 2v1H28v-1a2 2 0 0 1 2-2z" fill="%2364748b"/></svg>`;
 
 const THEMES_LIST = THEMES;
 
+const snippetCache = new Map<string, string>();
+const SNIPPET_CACHE_LIMIT = 4000;
+/** Snippets are recomputed on every keystroke in a list of hundreds of notes;
+ *  cache them per source string so only the edited note is cleaned again. */
 const cleanSnippet = (content?: string) => {
   if (!content || typeof content !== 'string') return 'Empty note';
+  const cached = snippetCache.get(content);
+  if (cached !== undefined) return cached;
+  const computed = buildSnippet(content);
+  if (snippetCache.size > SNIPPET_CACHE_LIMIT) snippetCache.clear();
+  snippetCache.set(content, computed);
+  return computed;
+};
+const buildSnippet = (content: string) => {
+  if (!content) return 'Empty note';
   const cleaned = content
     .replace(/^#+\s+/gm, '')
     .replace(/\[(?:youtube|video)\]\([^)]+\)(?:[ \t]*@@[a-z0-9-]+@@)?/gi, '')
@@ -73,6 +88,19 @@ const cleanSnippet = (content?: string) => {
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned || 'Empty note';
+};
+
+/** Lower-case search index per note version, so typing in search does not
+ *  re-scan every section of every note on each key. */
+const searchIndexCache = new Map<string, string>();
+const noteSearchText = (note: Note): string => {
+  const key = `${note.id}|${note.updatedAt || note.createdAt}|${note.sections.length}`;
+  const cached = searchIndexCache.get(key);
+  if (cached !== undefined) return cached;
+  const text = `${note.title}\n${note.sections.map(section => section.content).join('\n')}`.toLowerCase();
+  if (searchIndexCache.size > 2000) searchIndexCache.clear();
+  searchIndexCache.set(key, text);
+  return text;
 };
 
 const normalizeNote = (note: Partial<Note>): Note => {
@@ -243,7 +271,7 @@ export default function App() {
   const filteredSearchNotes = useMemo(() => {
     if (!homeSearchQuery.trim()) return [];
     const q = homeSearchQuery.toLowerCase();
-    return allVaultNotes.filter(n => n.title.toLowerCase().includes(q) || n.sections.some(s => s.content.toLowerCase().includes(q)));
+    return allVaultNotes.filter(n => noteSearchText(n).includes(q));
   }, [allVaultNotes, homeSearchQuery]);
 
   const homeSearchInputRef = useRef<HTMLInputElement>(null);
@@ -504,6 +532,7 @@ export default function App() {
   const pendingMediaWrites = React.useSyncExternalStore(subscribeMedia, getPendingMediaWrites, () => 0);
   const storageWarning = React.useSyncExternalStore(subscribeStorageWarnings, getStorageWarning, () => null);
   const [toasts, setToasts] = useState<{ id: string; message: string; type: 'info' | 'success' | 'error' }[]>([]);
+  const [pwaBannerDismissed, setPwaBannerDismissed] = useState(false);
 
   const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -729,15 +758,22 @@ export default function App() {
         claim('notes', n.id);
       }));
     }
-    // Migrate all local media blobs from IndexedDB into the user's cloud media vault.
-    // Failures are reported, never silently swallowed: an unreported failure
-    // would look like a successful migration while images stayed local-only.
-    let failedMedia = 0;
-    await forEachLocalMedia(async item => {
-      try { await saveVaultMediaToCloud(uid, item.id, item.blob, item.filename); }
-      catch { failedMedia++; }
-    });
-    if (failedMedia) showToast(`${failedMedia} image(s) could not be copied to the cloud yet. They remain safe in this browser; use Retry cloud sync when connected.`, 'error');
+    // Copy this browser's images into the account's cloud vault, but only the
+    // ones the account does not have yet: re-uploading every photo on every
+    // sign-in made logging in on mobile data unusably slow. Runs in the
+    // background so the note list appears immediately.
+    void (async () => {
+      const done = mediaReceipts(uid);
+      let failedMedia = 0;
+      await forEachLocalMedia(async item => {
+        if (done.has(item.id)) return;
+        try { await saveVaultMediaToCloud(uid, item.id, item.blob, item.filename); done.add(item.id); }
+        catch { failedMedia++; }
+      });
+      if (failedMedia && getAuthUser()?.uid === uid) {
+        showToast(`${failedMedia} image(s) could not be copied to the cloud yet. They remain safe in this browser; sync retries automatically.`, 'error');
+      }
+    })();
   };
 
   const handleSignIn = async () => {
@@ -770,7 +806,7 @@ export default function App() {
         })();
       }
       // logout() clears this device even when the network refuses.
-      await Promise.race([logout().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 8000))]);
+      await Promise.race([logout().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 7000))]);
       setSyncStatus('local');
       showToast('Signed out. Your notes stay on this device and in your account.', 'info');
     } finally {
@@ -829,6 +865,44 @@ export default function App() {
 
   const handleSyncLocalToCloud = () => { if (user) void runCloudSync(user.uid, { manual: true }); };
 
+  /** Free images nothing references any more (deleted notes, replaced photos).
+   *  Runs at most once a day, in the background, and never touches anything an
+   *  existing note, a trash entry or the open editor still needs. */
+  const runMediaGarbageCollection = useCallback(async (): Promise<number> => {
+    try {
+      const last = Number(readLocalValue('uninote_media_gc_at') || 0);
+      if (Date.now() - last < 24 * 60 * 60 * 1000) return 0;
+      writeLocalValue('uninote_media_gc_at', String(Date.now()));
+      const referenced = new Set<string>();
+      for (const scope of listVaultScopes()) {
+        for (const note of readNotes(scope)) {
+          for (const section of note.sections || []) for (const id of getMediaReferences(section.content || '')) referenced.add(id);
+        }
+      }
+      for (const entry of listAllTrash()) {
+        for (const section of entry.note.sections || []) for (const id of getMediaReferences(section.content || '')) referenced.add(id);
+      }
+      for (const section of selectedNoteRef.current?.sections || []) for (const id of getMediaReferences(section.content || '')) referenced.add(id);
+      const candidates = await listLocalMediaMeta();
+      const orphans = selectOrphanMedia(candidates, referenced);
+      if (!orphans.length) return 0;
+      let removed = 0;
+      for (const orphan of orphans) {
+        try { await deleteLocalMediaBlob(orphan.id); removed++; } catch { /* keep it */ }
+      }
+      if (removed) showToast(`${removed} unused image(s) removed from this device (${Math.round(totalBytes(orphans) / 1024)} KB freed).`, 'info');
+      // With many large images a phone can approach its quota; say so before a
+      // save fails rather than after.
+      const { usage, quota } = await storageEstimate();
+      if (quota > 0 && usage / quota > 0.85) {
+        showToast(`This device is ${Math.round((usage / quota) * 100)}% full for Uni.Note. Export a backup and delete unused notes or images to stay safe.`, 'error');
+      }
+      return removed;
+    } catch {
+      return 0;
+    }
+  }, [showToast]);
+
   /** Keep the account in sync without being asked: immediately after sign-in,
    *  whenever connectivity or visibility returns, and once a minute. */
   useEffect(() => {
@@ -842,12 +916,14 @@ export default function App() {
       void runCloudSync(uid);
     };
     sync();
+    const cleanup = window.setTimeout(() => { void runMediaGarbageCollection(); }, 12000);
     const timer = window.setInterval(sync, 60000);
     const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
     window.addEventListener('online', sync);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stopped = true;
+      window.clearTimeout(cleanup);
       window.clearInterval(timer);
       window.removeEventListener('online', sync);
       document.removeEventListener('visibilitychange', onVisible);
@@ -2839,6 +2915,36 @@ export default function App() {
         onConfirm={promptModal?.onConfirm || (() => {})}
         onCancel={() => setPromptModal(null)}
       />
+
+      {/* A deployed fix only reaches a returning user once the waiting service
+          worker is activated; without this the app could stay on old code for
+          months because the prompt lived only inside the drawer. */}
+      {pwa.updateAvailable && !pwaBannerDismissed && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100001] w-[calc(100%-2rem)] max-w-md">
+          <div className="flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border border-accent/40 bg-surface/95 backdrop-blur-xl text-xs text-text">
+            <Sparkles className="w-4 h-4 text-accent shrink-0" />
+            <span className="flex-1 leading-relaxed">A new Uni.Note version is ready. Your notes are saved first.</span>
+            <button
+              type="button"
+              onClick={async () => {
+                try { await flushVaultWrites(); await applyPwaUpdate(); }
+                catch { showToast('Update could not be applied. Reload the page when you are online.', 'error'); }
+              }}
+              className="px-3 py-1.5 rounded-xl bg-accent text-black font-semibold cursor-pointer shrink-0"
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              onClick={() => setPwaBannerDismissed(true)}
+              className="p-1 text-text/40 hover:text-text rounded-lg hover:bg-white/10 shrink-0 cursor-pointer"
+              aria-label="Dismiss update notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Global Toast Notifications */}
       <div className="fixed bottom-6 right-6 z-[100000] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4">

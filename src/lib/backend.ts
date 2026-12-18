@@ -159,10 +159,10 @@ export async function updatePassword(password: string): Promise<void> {
 export const logout = async () => {
   const client = getSupabase();
   try {
-    const { error } = await withTimeout(client.auth.signOut(), 8000, 'Sign out');
+    const { error } = await withTimeout(client.auth.signOut(), 5000, 'Sign out');
     if (!error) { currentUser = null; return; }
   } catch { /* fall through to the local sign-out */ }
-  try { await withTimeout(client.auth.signOut({ scope: 'local' }) as any, 4000, 'Sign out'); } catch { /* ignore */ }
+  try { await withTimeout(client.auth.signOut({ scope: 'local' }) as any, 2500, 'Sign out'); } catch { /* ignore */ }
   try {
     // Drop any persisted Supabase session keys so a reload cannot resurrect it.
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -388,6 +388,8 @@ const readReceipts = (uid: string): Set<string> => {
     return new Set(Array.isArray(parsed) ? parsed.filter((id: unknown) => typeof id === 'string') : []);
   } catch { return new Set(); }
 };
+/** Ids already confirmed in the account's cloud vault (bounded cache). */
+export const mediaReceipts = (uid: string): Set<string> => readReceipts(uid);
 const addReceipt = (uid: string, id: string) => {
   const receipts = readReceipts(uid);
   receipts.add(id);
@@ -895,9 +897,6 @@ export async function pushFlaggedLocalNotes(uid: string): Promise<number> {
 export async function retryAccountSync(uid: string): Promise<void> {
   if (!isCloudScope(uid)) { setCloudWarning(null); return; }
   assertOwner(uid);
-  // Images first: a note that renders before its image has downloaded looks
-  // broken, and uploads are what actually strand data.
-  await retryMediaUploads(uid).catch(() => undefined);
   const records = await readOutbox(uid);
   for (const record of records) {
     try {
@@ -915,6 +914,9 @@ export async function retryAccountSync(uid: string): Promise<void> {
       console.warn('Outbox item still pending:', record.key, error);
     }
   }
+  // Images come last: note text is the irreplaceable data, and on a slow link
+  // a dozen photos must never hold the notes back.
+  await retryMediaUploads(uid).catch(() => undefined);
   await refreshMediaOutboxMeta(uid);
   const changed = await pullVault(uid, { force: true }).catch(() => false);
   if (changed) emitCloudChange(uid);

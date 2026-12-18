@@ -64,6 +64,15 @@ export function hydrateTrash(): Promise<void> {
   return hydration;
 }
 
+/** Every trash entry in this browser, across all accounts and Guest. */
+export function listAllTrash(now = Date.now()): TrashEntry[] {
+  const out: TrashEntry[] = [];
+  for (const scope of memory.keys()) {
+    for (const entry of listTrash(scope === 'guest' ? null : scope, now)) out.push(entry);
+  }
+  return out;
+}
+
 export function listTrash(uid?: string | null, now = Date.now()): TrashEntry[] {
   const scope = scopeOf(uid);
   const entries = memory.get(scope) || [];
