@@ -113,12 +113,27 @@ export function findAnchorBox(boxes: ViewBox[], anchor: ScrollAnchor): { index: 
   return fallback;
 }
 
-/** Document scrollTop that puts the anchored content back where the reader had it. */
+/** Document scrollTop that puts the anchored content back where the reader had it.
+ *
+ *  Repeated passages ("Worked example" appears five times) are the norm in
+ *  notes, so among all blocks sharing the anchor's words we pick the one whose
+ *  relative position is closest to where the reader was, not simply the first. */
 export function anchorScrollTop(boxes: ViewBox[], anchor: ScrollAnchor, maxScroll: number): number {
-  const match = findAnchorBox(boxes, anchor);
-  if (match) {
-    const top = boxes[match.index].top + (match.atStart ? anchor.offset : 0);
-    return clamp(top, 0, maxScroll);
+  const target = anchor.words.slice(0, 6);
+  const need = Math.min(MATCH_WORDS, target.length);
+  if (need >= 2 && boxes.length) {
+    const last = boxes[boxes.length - 1];
+    const contentHeight = Math.max(1, last.top + last.height);
+    let bestTop = -1;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (const box of boxes) {
+      const at = indexOfWords(normalizeWords(box.text), target, need);
+      if (at < 0) continue;
+      const top = box.top + (at === 0 ? anchor.offset : 0);
+      const score = Math.abs(top / contentHeight - anchor.progress);
+      if (score < bestScore) { bestScore = score; bestTop = top; }
+    }
+    if (bestTop >= 0) return clamp(bestTop, 0, maxScroll);
   }
   return clamp(anchor.progress * maxScroll, 0, maxScroll);
 }
@@ -162,15 +177,21 @@ export function blockIndexAtOffset(blocks: SourceBlock[], offset: number): numbe
   return Math.max(0, blocks.length - 1);
 }
 
-/** Character offset of the first source block whose words match the anchor. */
+/** Character offset of the source block that best matches the anchor. Repeated
+ *  passages are disambiguated by their relative position in the document. */
 export function sourceOffsetForAnchor(markdown: string, anchor: ScrollAnchor): number {
   const target = anchor.words.slice(0, 6);
   const need = Math.min(MATCH_WORDS, target.length);
   if (need < 2) return -1;
+  const length = Math.max(1, markdown.length);
+  let bestOffset = -1;
+  let bestScore = Number.POSITIVE_INFINITY;
   for (const block of splitSourceBlocks(markdown)) {
-    if (indexOfWords(normalizeWords(plainTextForMatching(block.text)), target, need) === 0) return block.start;
+    if (indexOfWords(normalizeWords(plainTextForMatching(block.text)), target, need) !== 0) continue;
+    const score = Math.abs(block.start / length - anchor.progress);
+    if (score < bestScore) { bestScore = score; bestOffset = block.start; }
   }
-  return -1;
+  return bestOffset;
 }
 
 /** Words that identify the source block starting at `offset`. */

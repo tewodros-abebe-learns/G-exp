@@ -85,3 +85,18 @@ test('anchor words skip equations so an equation-only paragraph still resolves b
   const words = anchorWordsForOffset(markdown, markdown.indexOf('$$'));
   assert.deepEqual(words.slice(0, 2), ['text', 'after']);
 });
+
+test('repeated passages resolve to the copy nearest the reader, not the first one', () => {
+  const boxes = [
+    box(0, 100, 'Worked example of a diagonal matrix'),
+    box(100, 400, 'Filler text that separates the two examples'),
+    box(500, 100, 'Worked example of a diagonal matrix'),
+    box(600, 400, 'Closing remarks after the examples'),
+  ];
+  const anchor: ScrollAnchor = { words: ['worked', 'example', 'of', 'a'], offset: 0, progress: 0.8 };
+  assert.equal(anchorScrollTop(boxes, anchor, 5000), 500);
+
+  const markdown = 'Worked example of a diagonal matrix\n\nFiller that separates them\n\nWorked example of a diagonal matrix\n\nClosing remarks';
+  const offset = sourceOffsetForAnchor(markdown, anchor);
+  assert.equal(offset, markdown.lastIndexOf('Worked example'));
+});
