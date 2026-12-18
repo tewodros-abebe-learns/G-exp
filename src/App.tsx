@@ -11,6 +11,7 @@ import { getCloudWarning, subscribeCloudStatus, setCloudWarning } from './lib/cl
 import { readLocalValue } from './lib/localPersistence';
 import { useMediaRevision } from './hooks/useMediaRevision';
 import { getStorageWarning, subscribeStorageWarnings, writeLocalValue, retryPendingWrites, hasPendingLocalWrites } from './lib/localPersistence';
+import { vaultPendingWrites, flushVaultWrites } from './lib/localVault';
 import { parseContentIntoSegments, isMediaLine, replaceSegmentText, deleteSegment, updateMediaMarker, insertAtSelection } from './lib/sectionContent';
 export { parseContentIntoSegments } from './lib/sectionContent';
 export type { ContentSegment } from './lib/sectionContent';
@@ -333,7 +334,7 @@ export default function App() {
       }
     } catch (err) {
       if (!isCurrent()) return;
-      console.warn("Firestore fetch error, falling back to local vault:", err);
+      console.warn("Cloud refresh failed, showing the device vault:", err);
       const allFolderData = loadGuestFolders(uid);
       setAllFolders(allFolderData);
       const allUserNotes = loadGuestNotes(uid).map(normalizeNote);
@@ -767,11 +768,13 @@ export default function App() {
     const currentNotes = loadGuestNotes(uid);
     const currentFolders = loadGuestFolders(uid);
     const noteMap = new Map(currentNotes.map(note => [note.id, note]));
+    const restoredNoteIds: string[] = [];
     let addedNotes = 0;
     for (const note of incomingNotes) {
       const existing = noteMap.get(note.id);
       if (!existing || getTimestampMs(note.updatedAt || note.createdAt) > getTimestampMs(existing.updatedAt || existing.createdAt)) {
         noteMap.set(note.id, note);
+        restoredNoteIds.push(note.id);
         addedNotes++;
       }
     }
@@ -790,6 +793,14 @@ export default function App() {
     saveGuestFolders(nextFolders, uid);
     setAllVaultNotes(nextNotes.map(normalizeNote));
     setAllFolders(nextFolders);
+    // A restore must also reach the cloud for a signed-in account, otherwise
+    // the next pull could look like those notes were deleted elsewhere.
+    if (user) {
+      void Promise.allSettled(restoredNoteIds.map(id => {
+        const note = noteMap.get(id);
+        return note ? saveNoteDirect(user.uid, note) : Promise.resolve(null);
+      }));
+    }
     showToast(`Restored ${addedNotes} note(s), ${addedFolders} folder(s)${mediaCount ? ` and ${mediaCount} image(s)` : ''} from the device folder.`, 'success');
   };
 
@@ -1375,7 +1386,7 @@ export default function App() {
       const notes = exportTarget.notes.map(note => current.find(item => item.id === note.id) || note).map(note => exportCurrentOnly && exportTarget.sectionIndex !== undefined ? { ...note, sections: [note.sections[exportTarget.sectionIndex]] } : note);
       const backup = await createVaultBackup(notes, exportTarget.folders, async id => (await getLocalMediaBlob(id)) || (user ? fetchVaultMediaFromCloud(user.uid, id) : null));
       const content = format === 'json' ? JSON.stringify(backup) : format === 'md' ? backupMarkdown(backup) : backupHtml(backup);
-      if (new TextEncoder().encode(content).length > 50 * 1024 * 1024) throw new Error('Export exceeds 50 MB. Export fewer notes or individual sections.');
+      if (new TextEncoder().encode(content).length > 50 * 1024 * 1024) throw new Error('This export exceeds 50 MB. Use Account & Settings → On-device copy to mirror the whole vault to a phone folder, or export fewer notes.');
       downloadFile(content, `${exportTarget.title}.${format}`, format === 'json' ? 'application/json' : format === 'md' ? 'text/markdown' : 'text/html');
       setExportTarget(null); showToast('Export ready. Local images are included; external image/video URLs still require their hosts.', 'success');
     } catch (err: any) { showToast(`Export failed: ${err.message}`, 'error'); }
@@ -1612,8 +1623,8 @@ export default function App() {
 
             {pwa.updateAvailable && <div role="status" className="my-3 p-3 rounded-xl border border-accent text-sm">A new Uni.Note version is ready. <button className="underline" onClick={async () => {
               editorFlushRef.current?.();
-              if (getPendingMediaWrites() || hasPendingLocalWrites()) { showToast('Finish image saves or export unsaved changes before updating.', 'error'); return; }
-              try { await applyPwaUpdate(); } catch { showToast('Update could not be applied. Keep this tab open and retry when ready.', 'error'); }
+              if (getPendingMediaWrites() || hasPendingLocalWrites() || vaultPendingWrites()) { showToast('Finish image saves or export unsaved changes before updating.', 'error'); return; }
+              try { await flushVaultWrites(); await applyPwaUpdate(); } catch { showToast('Update could not be applied. Keep this tab open and retry when ready.', 'error'); }
             }}>Update and reload</button></div>}
             {importWarning && <div role="alert" className="my-3 p-3 rounded-xl border border-amber-500 text-sm">{importWarning}<button className="ml-3 underline" onClick={() => setImportWarning(null)}>Dismiss</button></div>}
             {cloudWarning && user && <div role="alert" className="my-3 p-4 rounded-xl bg-amber-500/15 border border-amber-500 text-text text-sm">

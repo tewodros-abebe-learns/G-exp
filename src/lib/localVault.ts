@@ -73,6 +73,8 @@ function database(): Promise<IDBDatabase | null> {
 export const readNotes = (scopeOrUser?: string | null): Note[] => snapshotOf(scopeFor(scopeOrUser)).notes.slice();
 export const readFolders = (scopeOrUser?: string | null): Folder[] => snapshotOf(scopeFor(scopeOrUser)).folders.slice();
 
+export const listVaultScopes = (): string[] => [...memory.keys()];
+
 export const countNotes = (scopeOrUser?: string | null): number => snapshotOf(scopeOrUser ? scopeFor(scopeOrUser) : GUEST_SCOPE).notes.length;
 
 export function readMeta(key: string): string | null {

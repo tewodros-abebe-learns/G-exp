@@ -5,6 +5,7 @@ import { hydrateLocalVault, readFolders, readNotes, flushVaultWrites } from './l
 import { registerVaultSource, initDeviceStorage, syncDeviceVault } from './lib/deviceFolder';
 import { reportStorageFailure } from './lib/localPersistence';
 import { hydrateTrash } from './lib/trash';
+import { migrateInlineImages } from './lib/inlineImages';
 import React, { StrictMode, ErrorInfo, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
@@ -120,6 +121,9 @@ async function bootstrap() {
   catch { /* trash is recoverable from backups */ }
   try { await initDeviceStorage(); }
   catch { /* a disconnected folder never blocks startup */ }
+
+  // Background, idempotent: moves any legacy base64 images into the media vault.
+  void migrateInlineImages().catch(() => undefined);
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

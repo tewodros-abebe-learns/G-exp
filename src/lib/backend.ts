@@ -291,8 +291,11 @@ export async function pullVault(uid: string, options: { full?: boolean; force?: 
 
 async function pullVaultNow(uid: string, options: { full?: boolean }): Promise<boolean> {
   const ready = readMeta(readyKey(uid)) === '1';
-  const full = options.full || !ready;
-  const since = full ? 0 : Number(readMeta(cursorKey(uid)) || 0);
+  const lastFull = Number(readMeta(`cloud_full_${uid}`) || 0);
+  // A full pull at least once a day repairs any clock-skew or tombstone edge
+  // cases between devices; incremental pulls overlap by five minutes.
+  const full = options.full || !ready || Date.now() - lastFull > 24 * 60 * 60 * 1000;
+  const since = full ? 0 : Math.max(0, Number(readMeta(cursorKey(uid)) || 0) - 5 * 60 * 1000);
 
   const [noteRows, folderRows] = await Promise.all([
     selectSince<any>('notes', uid, since),
@@ -318,6 +321,7 @@ async function pullVaultNow(uid: string, options: { full?: boolean }): Promise<b
   );
   if (Number.isFinite(newest)) writeMeta(cursorKey(uid), String(newest));
   writeMeta(readyKey(uid), '1');
+  if (full) writeMeta(`cloud_full_${uid}`, String(Date.now()));
   lastPullAt = Date.now();
   return changed;
 }
