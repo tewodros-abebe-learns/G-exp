@@ -174,7 +174,8 @@ absent from upstream too — not regressions.
 | Source | GitHub `tewodros-abebe-learns/G-exp`, branch `arena/9848f99c-g-exp` |
 | First deployment | `dpl_62PZxNnirCcPr5YTx4BVvkiMPZZa` — READY, promoted to production, 2.4 s |
 | Uni.note merge deployment | `dpl_D56DqRthirNfCVwNfQsyNy2nKk6i` @ `4c7d4d6` — READY, promoted to production, 2.3 s |
-| Read-view parity deployment | `dpl_Fh5ZeN5PtCd9cTU9pdrUoMhPoVdb` (mi-note-taking) and `dpl_ECZAjmEjHxTFfJUADBEkgWYGyE4w` (g-note-cloud), both @ `79e87d9` — READY, promoted to production, aliases assigned |
+| Read-view parity deployment | app code `79e87d9`: `dpl_Fh5ZeN5PtCd9cTU9pdrUoMhPoVdb` (mi-note-taking) and `dpl_ECZAjmEjHxTFfJUADBEkgWYGyE4w` (g-note-cloud) |
+| **Live now** | `dpl_7u5tHyn1cRrXHercCD33iovgmYqn` (mi-note-taking) and `dpl_4eUoHRvzWDR24QfeEeVtAv5EyWhg` (g-note-cloud), both @ `1762c28` (that commit adds only these docs) — READY, promoted, clean aliases on both URLs |
 | Aliases | `mi-note-taking.vercel.app` (clean), `mi-note-taking-tewodros-abebe.vercel.app`, plus a per-branch alias |
 
 **About the requested `mi-note.taking.com`.** A name like that is a *custom domain*: it only works if you
