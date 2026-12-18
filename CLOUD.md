@@ -731,7 +731,7 @@ from here because the connected Supabase account no longer has access to project
 **Gates.** `test_cloud_local.mjs` grew 63 → **91** (§12 image health, §13 persistence),
 `test_uninative_jsdom.mjs` 93 → **112** (§12 import destinations, §13 Drive); `test_features_jsdom.mjs` (56),
 `test_unimerge_jsdom.mjs` (53), `test_polish_jsdom.mjs` (26) and `test_uniparity_jsdom.mjs` (32) are
-unchanged. **369 checks across six suites, all `CLEAN`.** Twenty-seven deliberate regressions were run against
+unchanged. **370 checks across six suites (56 + 91 + 53 + 26 + 32 + 112), all `CLEAN`.** Twenty-seven deliberate regressions were run against
 the new code and **all 27 were caught**: the stale-folder leak, imports that never open a note, sibling
 folders sharing one `order`, a lone `.md` eating the editor on Home, unfiled imports, unparented folder
 roots, each of the six image-health verdicts (including the two that must stay silent), the sign-out copy and
